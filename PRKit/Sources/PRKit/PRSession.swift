@@ -230,6 +230,9 @@ final class PRSession: Hashable {
         if let keyLines {
             keyLinesByContext[keyLines.context] = keyLines
         }
+        if let labels = content?.detail.labels {
+            model.recordSeenLabels(labels)
+        }
         model.pendingSync.follow(ref, self)
     }
 
@@ -306,6 +309,7 @@ final class PRSession: Hashable {
         do {
             let fetched = try await model.fetch(ref, row: opening.reads)
             let content = shown(fetched.content)
+            model.recordSeenLabels(content.detail.labels)
             viewedFiles = Set(content.detail.viewedFiles ?? [])
             withAnimation(AppMotion.swap) { state = .ready(content) }
             reportContent(networkMilliseconds: fetched.networkMilliseconds, decodeMilliseconds: fetched.decodeMilliseconds)
@@ -330,6 +334,7 @@ final class PRSession: Hashable {
     /// A newer copy on screen, with this session's drafts, changed-lines choice and open key line.
     private func swapIn(_ fetched: PRContent) {
         let content = shown(fetched)
+        model.recordSeenLabels(content.detail.labels)
         viewedFiles = Set(content.detail.viewedFiles ?? [])
         withAnimation(AppMotion.swap) { state = .ready(content) }
     }

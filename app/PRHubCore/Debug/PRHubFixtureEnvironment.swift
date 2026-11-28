@@ -67,6 +67,7 @@
             )
             resources.isolateAlerts(in: environment)
             askStatus(arguments, in: environment)
+            seedQuickLabels(arguments, in: resources.defaults)
             if let chat = UserDefaults.standard.string(forKey: "PRHubFeedbackPush") {
                 environment.openFeedbackChat(chat)
             }
@@ -87,6 +88,16 @@
             case "answered": environment.prs.showAskActivity(on: ref, answered: true)
             default: break
             }
+        }
+
+        /// `-PRHubQuickLabels auto-merge,bot:*,needs-qa`: seeds Quick Labels rules for fixture runs and screenshots.
+        private static func seedQuickLabels(_ arguments: [String], in defaults: UserDefaults) {
+            guard let index = arguments.firstIndex(of: "-PRHubQuickLabels"),
+                  arguments.indices.contains(index + 1)
+            else {
+                return
+            }
+            PRQuickLabels.parseList(arguments[index + 1]).save(to: defaults)
         }
 
         private static func pairedSamples(_ arguments: [String]) -> PRSampleSet {

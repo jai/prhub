@@ -17,8 +17,6 @@ struct PRDescriptionView: View {
     /// Edit and Rewrite each ask first: a stray tap on either replaced the page with a box (Jai's feedback, build 300).
     @State private var isConfirmingEdit = false
     @State private var isConfirmingRewrite = false
-    /// A label's colour moves toward readable on this page's ground.
-    @Environment(\.colorScheme) private var colorScheme
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
     private static let descriptionEditor = "description-editor"
     private static let pendingList = "pending-list"
@@ -157,42 +155,9 @@ struct PRDescriptionView: View {
         }
     }
 
-    /// Labels, the way in to putting them on and taking them off, first, where it stays whether the PR has any; then a
-    /// red AI trash chip when the summary found the description reads as AI slop, and GitHub's labels with what was
-    /// changed here already on them.
-    @ViewBuilder private var labels: some View {
-        let isSlop = session.summary?.isSlop == true
-        let shown = session.shownLabels(in: detail)
-        let hasChips = isSlop || !shown.isEmpty
-        if hasChips || session.offersLabelEditing {
-            HStack(spacing: Space.sm) {
-                if session.offersLabelEditing {
-                    Button("Labels", systemImage: AppIcon.labels.symbol) { session.openLabels() }
-                        .buttonStyle(PRButtonStyle(.secondary))
-                        .accessibilityIdentifier("pr-labels-edit")
-                }
-                if hasChips {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: Space.xs) {
-                            if isSlop {
-                                StatusChip(text: "AI trash", tint: Color.toneBad)
-                                    .accessibilityIdentifier("pr-ai-slop")
-                            }
-                            ForEach(shown) { label in
-                                StatusChip(
-                                    text: label.name,
-                                    tint: GitHubLabelColor(hex: label.color).readable(dark: colorScheme == .dark).color
-                                )
-                                .accessibilityIdentifier("pr-label-chip-\(label.name)")
-                                .transition(.fold)
-                            }
-                        }
-                    }
-                } else {
-                    Spacer(minLength: 0)
-                }
-            }
-        }
+    /// The circular ellipsis label picker, regular label chips, and Quick Labels checkboxes.
+    private var labels: some View {
+        PRHeaderLabels(session: session, detail: detail)
     }
 
     @ViewBuilder private var composer: some View {

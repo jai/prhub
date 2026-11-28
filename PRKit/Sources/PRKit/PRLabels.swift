@@ -35,7 +35,29 @@ extension PRsModel {
             }
             return samples.repoLabels
         }
-        return try await client.labels(for: ref)
+        let repo = try await client.labels(for: ref)
+        recordSeenLabels(repo.labels)
+        return repo
+    }
+
+    /// Saves labels seen across real repositories so Settings → Quick labels can offer one-tap additions.
+    func recordSeenLabels(_ labels: [PRRepoLabels.Label]) {
+        recordSeenLabels(labels.map { PRSeenLabel(name: $0.name, color: $0.color) })
+    }
+
+    func recordSeenLabels(_ labels: [PullRequestDetail.Label]) {
+        recordSeenLabels(labels.map { PRSeenLabel(name: $0.name, color: $0.color) })
+    }
+
+    func recordSeenLabels(_ incoming: [PRSeenLabel]) {
+        guard samples == nil, !incoming.isEmpty else {
+            return
+        }
+        let current = PRSeenLabels.load(from: settings)
+        let merged = current.merged(with: incoming)
+        if merged != current {
+            merged.save(to: settings)
+        }
     }
 }
 
@@ -53,6 +75,11 @@ extension PRSession {
             return repo.canEdit
         }
         return false
+    }
+
+    /// Whether a write for `name` is currently in flight.
+    func isSendingLabel(_ name: String) -> Bool {
+        labelEditing.sending.contains(name)
     }
 
     /// On the PR as the page draws it: what was changed here, else what GitHub has.
@@ -74,6 +101,32 @@ extension PRSession {
             shown.append(PullRequestDetail.Label(name: name, color: color))
         }
         return shown
+    }
+
+    /// Repo labels matching the user's configured Quick Labels, shown directly as one-tap checkboxes on the PR page.
+    /// Once repo labels load, includes unchecked matching labels so they can be added in one tap; before load finishes,
+    /// shows any matching labels already on the PR.
+    func quickLabelOptions(in detail: PullRequestDetail, rules: PRQuickLabels) -> [PRRepoLabels.Label] {
+        guard !rules.isEmpty, offersLabelEditing else {
+            return []
+        }
+        var options: [PRRepoLabels.Label]
+        if case let .ready(repo) = labelEditing.load {
+            options = repo.labels.filter { rules.matches($0.name) }
+        } else {
+            options = []
+        }
+        var seen = Set(options.map { $0.name.lowercased() })
+        for label in shownLabels(in: detail) where rules.matches(label.name) && seen.insert(label.name.lowercased()).inserted {
+            options.append(PRRepoLabels.Label(name: label.name, color: label.color, description: nil))
+        }
+        return options
+    }
+
+    /// Applied PR labels that are not already displayed as Quick Label checkboxes.
+    func regularLabels(in detail: PullRequestDetail, rules: PRQuickLabels) -> [PullRequestDetail.Label] {
+        let quickNames = Set(quickLabelOptions(in: detail, rules: rules).map { $0.name.lowercased() })
+        return shownLabels(in: detail).filter { !quickNames.contains($0.name.lowercased()) }
     }
 
     func openLabels() {

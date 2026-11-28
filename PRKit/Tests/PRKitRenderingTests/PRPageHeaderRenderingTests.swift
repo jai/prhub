@@ -63,4 +63,43 @@ struct PRPageHeaderRenderingTests {
         let line = try two.pageHeight() - one.pageHeight()
         #expect(line >= PRStyle.rowHeight, "a ticket's line is \(line) pt tall, a finger's height at least")
     }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func quickLabelsRenderAsCheckboxesInTheHeader(_ scheme: ColorScheme) async throws {
+        let suiteName = "PRPageHeaderRenderingTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let detail = try PRSamplePage.detail()
+        let (session, _) = try await PRSamplePage.session(detail)
+        session.labelEditing.load = .ready(PRRepoLabels(labels: PRSampleSet.sampleLabels, canEdit: true))
+
+        func render(named name: String) async throws -> (Bitmap, CGFloat) {
+            let view = NavigationStack {
+                PRDescriptionView(session: session, detail: detail, showDiff: {}, reviewChanges: {})
+                    .navigationTitle(session.label)
+                    .inlineNavigationTitle()
+            }
+            .defaultAppStorage(defaults)
+            .environment(\.loadsAuthorAvatars, false)
+            let window = try DrawnWindow(view, size: Self.size, in: scheme)
+            defer { window.close() }
+            let bitmap = try await window.picture(named: name)
+            return try (bitmap, window.pageHeight())
+        }
+
+        let (withoutQuick, heightWithout) = try await render(named: "pr-header-ellipsis-\(scheme)")
+        PRQuickLabels.parseList("auto-merge, bot:*, needs-qa").save(to: defaults)
+        let (withQuick, heightWith) = try await render(named: "pr-header-quick-labels-\(scheme)")
+
+        try #require(withoutQuick.width == withQuick.width && withoutQuick.height == withQuick.height)
+        var changedPixels = 0
+        for row in 0 ..< withQuick.height {
+            for col in 0 ..< withQuick.width where withQuick[col, row].distance(to: withoutQuick[col, row]) >= 24 {
+                changedPixels += 1
+            }
+        }
+        #expect(changedPixels > 200, "quick label checkboxes draw in the header: \(changedPixels) changed pixels")
+        #expect(heightWith >= heightWithout, "the header makes room for quick label checkboxes")
+    }
 }

@@ -1,13 +1,15 @@
 import XCTest
 
 /// A PR's labels put on and taken off on a real screen, over the sample PR acme/web#412, which comes with the label
-/// "sample" on a repo of eight made-up labels (`PRSampleSet.sampleLabels`). Labels, first in the header's row of chips,
-/// opens the repo's labels in a panel over the page; a tap on a row puts its label on the PR or takes it off, and the
-/// page's chips follow. One launch.
+/// "sample" on a repo of made-up labels (`PRSampleSet.sampleLabels`). The circular outlined ellipsis button in the
+/// header opens the repo's labels in a dropdown popover with checkboxes; tapping a row toggles the label and updates
+/// the PR's chips. Configured Quick Labels render directly as one-tap checkboxes on the PR header without opening the
+/// popover.
 ///
-/// What needs no running app is proven below this: the list drawn with the repo's labels and the PR's ticked, and
+/// What needs no running app is proven below this: the list drawn with the repo's labels and the PR's checked, and
 /// the line that says so where they can't be changed, in light and dark, with their pictures
-/// (`PRLabelsPanelRenderingTests`); what is ticked, what is sent and what a refusal does (`PRLabelsTests`).
+/// (`PRLabelsPanelRenderingTests`); what is checked, what is sent and what a refusal does (`PRLabelsTests`,
+/// `PRQuickLabelsTests`).
 @MainActor
 final class PRKitLabelsUITests: PRHubUITestCase {
     private let checkout = "Show a retry button when checkout fails"
@@ -21,31 +23,85 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
         app.openPR(checkout)
         let edit = app.buttons["pr-labels-edit"]
-        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Labels, in the PR's header")
+        XCTAssertTrue(edit.waitForExistence(timeout: 10), "Ellipsis labels button, in the PR's header")
         XCTAssertTrue(chip("sample").exists, "the PR's own label, as a chip")
         XCTAssertFalse(chip("bug").exists)
 
-        // On: ticked at once in the panel, and a chip on the page once it is closed.
+        // On: checked at once in the dropdown popover, and a chip on the page once it is closed.
+        recordScreenshot("pr-labels-ellipsis-light")
         openTheList()
         let bug = row("bug")
         XCTAssertEqual(bug.label, "bug, off")
-        XCTAssertEqual(row("sample").label, "sample, on", "the label the PR came with is ticked")
+        XCTAssertEqual(row("sample").label, "sample, on", "the label the PR came with is checked")
+        recordScreenshot("pr-labels-dropdown-light")
         bug.tap()
-        XCTAssertTrue(waitFor { bug.label == "bug, on" }, "ticked at once: \(bug.label)")
+        XCTAssertTrue(waitFor { bug.label == "bug, on" }, "checked at once: \(bug.label)")
         XCTAssertEqual(row("sample").label, "sample, on", "the others stay as they were")
         closeTheList()
         XCTAssertTrue(chip("bug").waitForExistence(timeout: 5), "its chip, on the PR's page")
         XCTAssertTrue(chip("sample").exists, "beside the one the PR came with")
-        XCTAssertEqual(edit.label, "Labels", "the way in reads the same")
+        XCTAssertEqual(edit.label, "Labels", "the ellipsis button keeps its accessibility label")
 
-        // Off: its tick goes at once, and its chip leaves the page.
+        // Off: its check goes at once, and its chip leaves the page.
         openTheList()
         XCTAssertEqual(bug.label, "bug, on", "as it was left")
         bug.tap()
-        XCTAssertTrue(waitFor { bug.label == "bug, off" }, "its tick goes at once: \(bug.label)")
+        XCTAssertTrue(waitFor { bug.label == "bug, off" }, "its check goes at once: \(bug.label)")
         closeTheList()
         XCTAssertTrue(waitFor { !self.chip("bug").exists }, "its chip leaves the page")
         XCTAssertTrue(chip("sample").exists, "the PR's own label stays")
+    }
+
+    func testQuickLabelCheckboxesToggleDirectlyOnThePRPage() {
+        app.launch(
+            ["-PRHubPaired", "-prhubAlertsDeclined", "YES", "-PRHubQuickLabels", "auto-merge,bot:*,needs-qa"],
+            appearance: .light
+        )
+        app.openPR(checkout)
+
+        let autoMerge = quickLabel("auto-merge")
+        let botReview = quickLabel("bot:review")
+        let needsQA = quickLabel("needs-qa")
+        XCTAssertTrue(autoMerge.waitForExistence(timeout: 10), "exact quick label checkbox on PR page")
+        XCTAssertTrue(botReview.waitForExistence(timeout: 5), "prefix quick label checkbox on PR page")
+        XCTAssertTrue(needsQA.exists, "second exact quick label checkbox on PR page")
+        XCTAssertEqual(autoMerge.label, "auto-merge, off")
+        XCTAssertEqual(botReview.label, "bot:review, off")
+
+        // One-tap toggle on without opening the ellipsis dropdown.
+        autoMerge.tap()
+        XCTAssertTrue(waitFor { autoMerge.label == "auto-merge, on" }, "toggled on: \(autoMerge.label)")
+        XCTAssertFalse(chip("auto-merge").exists, "quick labels do not duplicate as regular chips")
+
+        botReview.tap()
+        XCTAssertTrue(waitFor { botReview.label == "bot:review, on" }, "toggled on: \(botReview.label)")
+        recordScreenshot("pr-quick-labels-light")
+
+        // Ellipsis dropdown reflects the exact same checked state.
+        openTheList()
+        XCTAssertEqual(row("auto-merge").label, "auto-merge, on")
+        XCTAssertEqual(row("bot:review").label, "bot:review, on")
+        closeTheList()
+
+        // One-tap toggle off directly on the PR page.
+        autoMerge.tap()
+        XCTAssertTrue(waitFor { autoMerge.label == "auto-merge, off" }, "toggled off: \(autoMerge.label)")
+    }
+
+    func testLabelsAndQuickLabelsInDarkMode() {
+        app.launch(
+            ["-PRHubPaired", "-prhubAlertsDeclined", "YES", "-PRHubQuickLabels", "auto-merge,bot:*,needs-qa"],
+            appearance: .dark
+        )
+        app.openPR(checkout)
+        let autoMerge = quickLabel("auto-merge")
+        XCTAssertTrue(autoMerge.waitForExistence(timeout: 10))
+        autoMerge.tap()
+        XCTAssertTrue(waitFor { autoMerge.label == "auto-merge, on" })
+        recordScreenshot("pr-quick-labels-dark")
+        openTheList()
+        recordScreenshot("pr-labels-dropdown-dark")
+        closeTheList()
     }
 
     // MARK: - Steps
@@ -54,9 +110,14 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         app.descendants(matching: .any)[identifier].firstMatch
     }
 
-    /// A label's row in the panel: a button where labels can be changed, else words.
+    /// A label's row in the dropdown popover: a button where labels can be changed, else words.
     private func row(_ name: String) -> XCUIElement {
         element("pr-label-\(name)")
+    }
+
+    /// A quick-label checkbox directly on the PR's header.
+    private func quickLabel(_ name: String) -> XCUIElement {
+        app.buttons["pr-quick-label-\(name)"].firstMatch
     }
 
     /// A label's chip in the PR's header.
@@ -64,19 +125,18 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         app.staticTexts["pr-label-chip-\(name)"].firstMatch
     }
 
-    /// Labels, on the PR's page: the panel with the repo's labels read.
+    /// Ellipsis button, on the PR's page: opens the dropdown popover with the repo's labels read.
     private func openTheList() {
         let edit = app.buttons["pr-labels-edit"]
         XCTAssertTrue(waitFor { edit.exists && edit.isHittable }, "Labels, in the PR's header")
         app.waitForStill(edit)
         edit.tap()
         XCTAssertTrue(row("bug").waitForExistence(timeout: 5), "the repo's labels")
-        XCTAssertTrue(waitFor { self.row("bug").isHittable }, "the panel is over the page")
+        XCTAssertTrue(waitFor { self.row("bug").isHittable }, "the dropdown popover is open")
         app.waitForStill(row("bug"))
     }
 
-    /// Close, in the panel's heading. The panel has gone once its rows take no tap: one sliding out can stay in what
-    /// a test reads for a moment after it has left the screen. A failure says where Close was and what was over it.
+    /// Close, in the popover's heading.
     private func closeTheList() {
         let close = app.buttons["pr-labels-close"].firstMatch
         let bar = app.navigationBars.firstMatch
@@ -88,7 +148,7 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         let bug = row("bug")
         XCTAssertTrue(
             waitFor { !bug.exists || !bug.isHittable },
-            "the panel has gone. \(place); the app is \(app.state == .runningForeground ? "in front" : "not in front")"
+            "the dropdown has closed. \(place); the app is \(app.state == .runningForeground ? "in front" : "not in front")"
         )
     }
 }

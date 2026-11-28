@@ -294,6 +294,7 @@ final class PRsModel {
         lateRefusal = nil
         saveAnswers([:])
         settings.removeObject(forKey: "prOrgFilter")
+        settings.removeObject(forKey: PRSeenLabels.storageKey)
         // Nothing of a sync still running may show, and nothing it downloads may stay.
         generation += 1
         running = nil

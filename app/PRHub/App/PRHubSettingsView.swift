@@ -64,6 +64,7 @@ struct PRHubSettingsView: View {
                     // Before a way in is chosen, which only the Mac's Settings window can show, neither.
                     workerBlocks
                 }
+                QuickLabelsSection()
                 DiffFontSection()
                     .recordsDiffFontChanges(environment.usage)
                 UsageSharingSection(usage: environment.usage)
@@ -75,6 +76,7 @@ struct PRHubSettingsView: View {
             .animation(AppMotion.fold, value: connection.config)
             .animation(AppMotion.fold, value: environment.alertPermission.status)
         }
+        .scrollDismissesKeyboard(.interactively)
         .accessibilityIdentifier("prhub-settings")
     }
 

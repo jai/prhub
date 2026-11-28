@@ -65,11 +65,14 @@ public struct PRSampleSet: Sendable {
 
     /// A made-up repo's labels, sorted as the Worker sends them. "sample" is the one PRHub's sample PRs come with.
     public static let sampleLabels: [PRRepoLabels.Label] = [
+        .init(name: "auto-merge", color: "0e8a16", description: "Merge automatically once checks and reviews pass"),
+        .init(name: "bot:review", color: "1d76db", description: "Automated review checks"),
         .init(name: "bug", color: "d73a4a", description: "Something isn't working"),
         .init(name: "documentation", color: "0075ca", description: "Improvements or additions to the docs"),
         .init(name: "enhancement", color: "a2eeef", description: "A new feature or request"),
         .init(name: "help-wanted", color: "008672", description: "Extra attention is needed"),
         .init(name: "needs-design", color: "fbca04", description: "Waiting on a design before it can go on"),
+        .init(name: "needs-qa", color: "e06c00", description: "Needs QA sign-off before release"),
         .init(name: "question", color: "d876e3", description: nil),
         .init(name: "sample", color: "8250DF", description: "A PR that comes with the app"),
         .init(name: "wontfix", color: "ffffff", description: "This will not be worked on"),

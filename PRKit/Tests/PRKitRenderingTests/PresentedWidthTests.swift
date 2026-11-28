@@ -35,6 +35,15 @@
             }
         }
 
+        @Test func theLabelsPickerKeepsThePopoversWidth() async throws {
+            let session = try SamplePR.session(labels: PRRepoLabels(labels: PRSampleSet.sampleLabels, canEdit: true))
+            await session.loadLabels()
+            try await Self.check("pr-labels-popover", .popover) {
+                PRLabelsPanel(session: session)
+                    .frame(width: PanelStyle.labelPopoverWidth, height: PanelStyle.labelPopoverHeight)
+            }
+        }
+
         /// A question and the agent's long answer to it, in Markdown with code.
         private static let longAnswer = PRAskChat(
             messages: [

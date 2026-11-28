@@ -24,6 +24,12 @@ public enum PRStyle {
     public static let hairline: CGFloat = 0.5
     /// A focused field's ring.
     public static let focusRing: CGFloat = 1
+    /// The outlined circular label menu button's diameter and stroke.
+    public static let labelActionSize: CGFloat = 28
+    public static let circleStroke: CGFloat = 1.25
+    /// A label's colour dot in the picker dropdown and in compact quick-label pills.
+    public static let labelDotSize: CGFloat = 10
+    public static let quickLabelDotSize: CGFloat = 7
     /// A control while pressed, and while it can't be used.
     public static let pressedOpacity = 0.7
     public static let disabledOpacity = 0.4
@@ -40,6 +46,9 @@ public enum PanelStyle {
     /// Beside the diff, where there is room: the diff keeps at least `diffWidth`.
     public static let columnWidth: CGFloat = 340
     public static let diffWidth: CGFloat = 640
+    /// The labels dropdown popover's size.
+    public static let labelPopoverWidth: CGFloat = 310
+    public static let labelPopoverHeight: CGFloat = 400
 }
 
 /// The review's toast at the top of the PRs tab (`PRReviewToastView`).

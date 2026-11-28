@@ -96,8 +96,10 @@ public enum AppIcon: String {
     case openExternally = "arrow.up.right"
     case taskDone = "checkmark.square.fill"
     case taskOpen = "square"
-    /// A PR's labels: the way in to putting them on and taking them off.
+    /// A PR's labels: the menu button to put them on and take them off, and the tag icon in Settings.
     case labels = "tag"
+    case labelMenu = "ellipsis"
+    case add = "plus"
     case fold = "chevron.down"
     case close = "xmark"
 

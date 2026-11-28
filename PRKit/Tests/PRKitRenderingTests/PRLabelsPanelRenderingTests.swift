@@ -18,7 +18,7 @@ import Testing
 /// they can't be changed is `PRLabelsTests`', and `PRKitLabelsUITests` puts one on and takes one off on a real screen.
 @MainActor
 struct PRLabelsPanelRenderingTests {
-    private static let size = CGSize(width: 340, height: 640)
+    private static let size = CGSize(width: 340, height: 820)
 
     /// The panel as drawn, and how many of its pixels are a point.
     private struct Drawn {
@@ -40,11 +40,11 @@ struct PRLabelsPanelRenderingTests {
             }
         }
 
-        /// How much ink the tick has in the row whose chip starts at `row`: the pixels unlike the panel's ground, in
-        /// the tick's column, from just over the chip to under the row's second line.
+        /// How much ink the checkbox has in the row whose colour dot starts at `row`: the pixels unlike the panel's
+        /// ground, in the checkbox's column, centred vertically beside the dot.
         func tickInk(atChip row: Int) -> Int {
             let ground = bitmap[pixel(4), row]
-            let rows = max(row - pixel(8), 0) ..< min(row + pixel(34), bitmap.height)
+            let rows = max(row - pixel(8), 0) ..< min(row + pixel(18), bitmap.height)
             return rows.reduce(0) { sum, row in
                 sum + (pixel(8) ..< pixel(36)).count { bitmap[$0, row].distance(to: ground) >= 60 }
             }
@@ -116,42 +116,42 @@ struct PRLabelsPanelRenderingTests {
     func theListShowsTheReposLabelsInTheirColoursWithThePRsTicked(_ scheme: ColorScheme) async throws {
         let panel = try await panel("list", canEdit: true, in: scheme)
 
-        // Every label of the repo, one under the other in the Worker's order, each chip in its own colour.
+        // Every label of the repo, one under the other in the Worker's order, each colour dot in its own colour.
         var top = 0
         var rows: [String: Int] = [:]
         for label in PRSampleSet.sampleLabels {
-            let row = try #require(panel.chipRow(label, from: top), "\(label.name)'s chip, under the one before it")
+            let row = try #require(panel.chipRow(label, from: top), "\(label.name)'s colour dot, under the one before it")
             rows[label.name] = row
-            top = row + panel.pixel(20)
+            top = row + panel.pixel(24)
         }
-        #expect(rows.count == 8)
+        #expect(rows.count == PRSampleSet.sampleLabels.count)
 
         // Under the heading and the field that narrows the list.
-        let first = try #require(rows["bug"])
+        let first = try #require(rows["auto-merge"])
         #expect(first >= panel.pixel(PRStyle.rowHeight + 60), "room for the field over the first row: \(first) px")
 
-        // "sample" is on the PR and no other is: its tick is unlike the open circle the others share.
-        let open = try panel.tickInk(atChip: #require(rows["bug"]))
-        let alsoOpen = try panel.tickInk(atChip: #require(rows["documentation"]))
+        // "sample" is on the PR and no other is: its filled checkbox is unlike the empty box the others share.
+        let open = try panel.tickInk(atChip: #require(rows["auto-merge"]))
+        let alsoOpen = try panel.tickInk(atChip: #require(rows["bug"]))
         let ticked = try panel.tickInk(atChip: #require(rows["sample"]))
-        #expect(open > 0, "an open circle leads a label that is off")
+        #expect(open > 0, "an empty checkbox leads a label that is off")
         #expect(abs(open - alsoOpen) <= max(open / 10, 2), "the same on each: \(open), \(alsoOpen)")
-        #expect(abs(ticked - open) > open / 3, "the PR's own label is ticked: \(ticked) against \(open)")
+        #expect(abs(ticked - open) > open / 3, "the PR's own label is checked: \(ticked) against \(open)")
     }
 
     @Test(arguments: [ColorScheme.light, .dark])
     func labelsThatCanNotBeChangedSaySoOverTheSameList(_ scheme: ColorScheme) async throws {
         let changed = try await panel(nil, canEdit: true, in: scheme)
         let read = try await panel("read-only", canEdit: false, in: scheme)
-        let bug = try label("bug")
-        let above = try #require(changed.chipRow(bug)), below = try #require(read.chipRow(bug))
+        let first = try label("auto-merge")
+        let above = try #require(changed.chipRow(first)), below = try #require(read.chipRow(first))
         #expect(below - above >= read.pixel(Space.sm + 10), "a line of words over the list says why: \(below - above) px")
 
-        // The list under it is the same: every label, and the PR's own ticked.
+        // The list under it is the same: every label, and the PR's own checked.
         let sample = try label("sample")
         let open = read.tickInk(atChip: below)
         let ticked = try read.tickInk(atChip: #require(read.chipRow(sample, from: below)))
-        #expect(open > 0 && abs(ticked - open) > open / 3, "the PR's own label is ticked: \(ticked) against \(open)")
+        #expect(open > 0 && abs(ticked - open) > open / 3, "the PR's own label is checked: \(ticked) against \(open)")
         #expect(try read.chipRow(label("wontfix"), from: #require(read.chipRow(sample, from: below)) + read.pixel(20)) != nil)
     }
 }

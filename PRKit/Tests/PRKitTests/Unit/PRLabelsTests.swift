@@ -282,8 +282,9 @@ struct PRLabelsTests {
 
     @Test func aSampleAnswersTheLabelsReadOnThePhone() async throws {
         let labels = try await sampleModel().repoLabels(for: ref)
-        #expect(labels.canEdit && labels.labels.count == 8)
+        #expect(labels.canEdit && labels.labels.count == PRSampleSet.sampleLabels.count)
         #expect(labels.labels.map(\.name) == labels.labels.map(\.name).sorted(), "sorted, as the Worker sends them")
+        #expect(labels.labels.contains { $0.name == "auto-merge" } && labels.labels.contains { $0.name == "bot:review" })
         #expect(labels.labels.contains { $0.name == "bug" } && labels.labels.contains { $0.name == "needs-design" })
         #expect(labels.labels.contains { $0.name == "sample" }, "the label the sample PRs come with")
     }

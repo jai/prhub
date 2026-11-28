@@ -2,13 +2,13 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// The repo's labels in the panel over a PR's page (`sidePanel`): each a row with its tick, its chip in its colour and
-/// what it is for. A tap puts it on the PR or takes it off.
+/// The repo's labels in a dropdown popover anchored to the circular ellipsis button: each row shows a checkbox, the
+/// label's colour dot, its name, and what it is for. A tap puts the label on the PR or takes it off.
 struct PRLabelsPanel: View {
     let session: PRSession
     @State private var filter = ""
     @FocusState private var isFiltering: Bool
-    /// A label's colour moves toward readable on the panel's ground, as on the page.
+    /// A label's colour moves toward readable on the popover's ground, as on the page.
     @Environment(\.colorScheme) private var colorScheme
 
     private var isOnline: Bool {
@@ -22,13 +22,12 @@ struct PRLabelsPanel: View {
                     .font(.appSubheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                // The whole square is the button, as a key line's tick is: with the frame around the button, only
-                // the mark itself, a dozen points across, took the tap.
+                // The whole square is the button, so it stays easy to tap on a phone and predictable in UI tests.
                 Button(action: session.closeLabels) {
                     Label("Close", systemImage: AppIcon.close.symbol)
                         .labelStyle(.iconOnly)
                         .font(.appFootnote)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.inkQuiet)
                         .frame(width: PRStyle.rowHeight, height: PRStyle.rowHeight)
                         .contentShape(.rect)
                 }
@@ -41,8 +40,7 @@ struct PRLabelsPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.groundCard)
-        // The panel sets its own width: a wide screen's readable margins are not for it.
-        .contentMargins(.horizontal, 0, for: .scrollContent)
+        .presentedScrollMargins()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pr-labels-list")
         // A read that failed for want of a network is made again when it is back.
@@ -78,7 +76,7 @@ struct PRLabelsPanel: View {
                     .controlSize(.small)
                 Text("Reading the labels…")
                     .font(.appCaption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color.inkQuiet)
             }
             .padding(Space.lg)
             .accessibilityIdentifier("pr-labels-reading")
@@ -99,7 +97,7 @@ struct PRLabelsPanel: View {
     private func note(_ words: String) -> some View {
         Text(words)
             .font(.appCaption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color.inkQuiet)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Space.lg)
     }
@@ -117,7 +115,7 @@ struct PRLabelsPanel: View {
                 if !repo.canEdit {
                     Text("You can't change labels on this repo.")
                         .font(.appCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.inkQuiet)
                         .accessibilityIdentifier("pr-labels-read-only")
                 }
                 if session.model.outbox != nil, !isOnline {
@@ -151,27 +149,39 @@ struct PRLabelsPanel: View {
         }
     }
 
-    /// One label: its tick where a file's viewed mark is in Files, its chip as the page draws it, then what it is for.
+    /// One label: its checkbox, its colour dot, its name, and what it is for.
     /// A button where labels can be changed; else it is read and not pressed.
     @ViewBuilder
     private func row(_ label: PRRepoLabels.Label, canEdit: Bool) -> some View {
         let isOn = session.hasLabel(label.name)
+        let isSending = session.isSendingLabel(label.name)
+        let labelColor = GitHubLabelColor(hex: label.color).readable(dark: colorScheme == .dark).color
         let line = HStack(spacing: Space.sm) {
-            PRCheckCircle(isOn: isOn)
+            Image(isOn ? AppIcon.taskDone : AppIcon.taskOpen)
+                .font(.appFootnote)
+                .foregroundStyle(isOn ? Color.accentColor : Color.inkQuiet)
                 .contentTransition(.symbolEffect(.replace))
-            VStack(alignment: .leading, spacing: Space.xs) {
-                StatusChip(
-                    text: label.name,
-                    tint: GitHubLabelColor(hex: label.color).readable(dark: colorScheme == .dark).color
-                )
+            Circle()
+                .fill(labelColor)
+                .frame(width: PRStyle.labelDotSize, height: PRStyle.labelDotSize)
+            VStack(alignment: .leading, spacing: Space.xxs) {
+                Text(label.name)
+                    .font(.appFootnote.weight(.medium))
+                    .foregroundStyle(Color.ink)
+                    .lineLimit(1)
                 if let description = label.description, !description.isEmpty {
                     Text(description)
                         .font(.appCaption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color.inkQuiet)
+                        .lineLimit(2)
                         .multilineTextAlignment(.leading)
                 }
             }
             Spacer(minLength: 0)
+            if isSending {
+                ProgressView()
+                    .controlSize(.mini)
+            }
         }
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.sm)
@@ -180,6 +190,7 @@ struct PRLabelsPanel: View {
         if canEdit {
             Button { session.toggleLabel(label) } label: { line }
                 .buttonStyle(.plain)
+                .disabled(isSending)
                 .labelRow(label, isOn: isOn)
         } else {
             line
@@ -194,6 +205,7 @@ private extension View {
     func labelRow(_ label: PRRepoLabels.Label, isOn: Bool) -> some View {
         accessibilityLabel("\(label.name), \(isOn ? "on" : "off")")
             .accessibilityHint(label.description ?? "")
+            .accessibilityAddTraits(isOn ? .isSelected : [])
             .accessibilityIdentifier("pr-label-\(label.name)")
     }
 }
