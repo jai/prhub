@@ -1,7 +1,7 @@
 # test-ui-ios (make test-ui-ios): the app's UI layer, the app-hosted rendering plan and then the UI plan, on an iPhone
-# and an iPad Simulator. Only in each ios release (release.yml), after the cheaper ios and PRKit checks pass.
+# and an iPad Simulator. Only in each ios release (release.yml), after the cheaper ios checks pass.
 # Prepare: mise (XcodeGen) and a Simulator of the job's own. Test: make test-ui-ios on it, which also generates the
-# project. Keep: result bundles only on failure, for 3 days. Clean up: delete the job's Simulator
+# project. Keep: result bundles only on failure, for 1 day. Clean up: delete the job's Simulator
 # and logs. GitHub discards the VM and all remaining job products afterward (docs/workflow.md, "Disk use").
 name: test-ui-ios
 

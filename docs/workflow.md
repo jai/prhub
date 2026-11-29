@@ -1,6 +1,6 @@
 # CI workflow
 
-PRHub's CI follows Jai's personal CI standard ([personal-ci-standard.md](https://github.com/jai/skills/blob/9bb45df/jstack/skills/personal-projects/references/personal-ci-standard.md), Part 1). This file is the standard's Part 2 for this repo: what PRHub runs, where, and each deviation from Part 1 with its reason.
+PRHub's CI follows Jai's personal CI standard ([personal-ci-standard.md](https://github.com/jai/skills/blob/main/jstack/skills/personal-projects/references/personal-ci-standard.md), Part 1). This file is the standard's Part 2 for this repo: what PRHub runs, where, and each deviation from Part 1 with its reason.
 
 ## Runners
 
@@ -18,7 +18,7 @@ PRHub's CI follows Jai's personal CI standard ([personal-ci-standard.md](https:/
 | `prkit` | The Swift package that other apps use (`PRKit/`, `Package.swift`): PRKitCore, PRKitDesign, PRKit and FeatureKit | `v<version>` |
 
 - `PRHubCore` in `Package.swift` is not a component. It is the app's shared logic (`app/PRHubCore`), in the package so that `swift test` can test it.
-- The app contains PRKit, so a PRKit change also makes an `ios` RC, and an `ios` release runs PRKit's checks too.
+- The app contains PRKit, so a PRKit change also makes an `ios` RC; PRKit tests itself on pushes touching `PRKit/` and on `rc-prkit-*` releases, without duplicating PRKit suites inside `rc-ios-*` releases.
 
 ## Clock
 
@@ -42,7 +42,7 @@ Each test workflow runs one test layer of one component. Each push workflow runs
 | --- | --- | --- | --- | --- | --- |
 | `ios` | `lint-ios` (with `build-ios`): push, RC | `test-unit-ios`: push, RC | `test-integration-ios`: push, RC | `test-ui-ios`, `test-ui-mac`: RC | Xcode Cloud: `ios-v` tag |
 | `worker` | `lint-worker`: push, RC | `test-unit-worker`: push, RC | `test-integration-worker`: push, RC | | `deploy-worker`: `worker-v` tag |
-| `prkit` | `lint-prkit`: push, ios and prkit RC | `test-unit-prkit`: push, ios and prkit RC | `test-integration-prkit`: push, ios and prkit RC | `test-ui-prkit`: ios and prkit RC | None: apps get the `v` tag with Swift Package Manager |
+| `prkit` | `lint-prkit`: push, prkit RC | `test-unit-prkit`: push, prkit RC | `test-integration-prkit`: push, prkit RC | `test-ui-prkit`: prkit RC | None: apps get the `v` tag with Swift Package Manager |
 
 - **Unit**: `swift test` on `PRHubUnitTests` and `PRKitUnitTests`; Vitest project `unit` in `worker/` and `agent/`. No app host, storage or network.
 - **Integration**: `swift test` on `PRHubIntegrationTests` (persistence, Keychain, contract fixtures) and `PRKitIntegrationTests` (persistence, contract fixtures, bundled fonts, and the AppKit checks of `PRKit/Tests/PRKitRenderingTests`); Vitest projects `integration-node` and `integration-runtime` (workerd) in `worker/`, and `integration` in `agent/` (a real git and a local server). Outside services are stubbed.
@@ -58,7 +58,7 @@ Each test workflow runs one test layer of one component. Each push workflow runs
 
 `generate-release-candidate` tags the current head of `main`. Component paths determine the next version, while the tested source tree includes every current test-host fix. Git-cliff uses `--unreleased` to bump from the newest component release tag even when that tag points to a commit outside the component paths.
 
-`release` runs the checks of the RC's component in its own run, cheapest first. Lint and unit tests start together; integration waits for its unit tests. `test-ui-prkit` waits for the kit's cheap checks and, on an ios RC, every cheap app check too. Its explicit condition allows app-only checks to be skipped on a prkit RC. `test-ui-ios` then waits for the kit UI gate and the app's cheap checks, without rerunning library UI; `test-ui-mac` waits for the same checks and runs beside it. The UI gates run inside the same release run and hold that component's concurrency group. Worker RCs skip both. The final `release` job requires every check that ran to pass, including the kit UI gate and the Mac UI gate.
+`release` runs the checks of the RC's component in its own run, cheapest first. Lint and unit tests start together; integration waits for its unit tests. On a `prkit` RC, `test-ui-prkit` waits for `lint-prkit`, `test-unit-prkit` and `test-integration-prkit`. On an `ios` RC, `test-ui-ios` and `test-ui-mac` run beside each other after `lint-ios`, `test-unit-ios` and `test-integration-ios` pass, without re-running PRKit's suites. Worker RCs skip all UI workflows. The final `release` job requires every check that ran to pass.
 
 ## Make targets
 
@@ -101,26 +101,27 @@ RC tags have separate groups and never cancel in progress; release serialization
 
 ## Disk use
 
-All jobs use GitHub-hosted runners: native Swift and UI checks use `macos-26`, and Linux checks and release metadata use hosted Ubuntu. GitHub discards each job's VM, including the checkout, build products, tool/download caches and any simulator left by an interrupted cleanup.
+All jobs use GitHub-hosted runners: native Swift and UI checks use `xcode-27`, and Linux checks and release metadata use hosted Ubuntu. GitHub discards each job's VM, including the checkout, build products, tool/download caches and any simulator left by an interrupted cleanup.
 
-Native Xcode builds default to two compiler jobs (`JOBS=2`). The hosted arm64 Mac has [3 cores and 7 GB RAM](https://docs.github.com/en/actions/reference/runners/github-hosted-runners); UI jobs use one owned simulator, with parallel testing disabled for both rendering and interactions. This avoids the extra booted clone that timed out initializing Accessibility during the first hosted PRKit iPad run. UI jobs delete their own simulator in their cleanup step; `test-ui-mac` uses none and has no cleanup step. On failure, original result bundles and diagnostics go to a GitHub artifact for three days; successful jobs upload no test evidence.
+Native Xcode builds default to two compiler jobs (`JOBS=2`). The hosted arm64 Mac has [3 cores and 7 GB RAM](https://docs.github.com/en/actions/reference/runners/github-hosted-runners); UI jobs use one owned simulator, with parallel testing disabled for both rendering and interactions. This avoids the extra booted clone that timed out initializing Accessibility during the first hosted PRKit iPad run. UI jobs delete their own simulator in their cleanup step; `test-ui-mac` uses none and has no cleanup step. On failure, original result bundles and diagnostics go to a GitHub artifact for 1 day; successful jobs upload no test evidence.
 
 ## Deviations from Part 1
 
 Each names what it changes, why, and Jai's approval.
 
-- **`prkit` releases as `v<version>`**, not `prkit-v<version>`. Swift Package Manager reads only `v<version>` tags, and Agent Pager pins PRKit by version. Approval: pending.
-- **An `ios` release also runs `lint-prkit`, `test-unit-prkit`, `test-integration-prkit` and `test-ui-prkit`**: the app contains PRKit. Approval: pending.
-- **`lint-ios` has a second job, `build-ios`**, and `make build-ios` is a target Part 1 does not list. Part 1 asks for builds of every shipped target on each push, and has no build workflow. Approval: pending.
-- **`test-ui-ios` and `test-ui-prkit` also run their app-hosted rendering plans.** Its checks are UI-layer: they need the app on a Simulator. Folding it in keeps one make target per workflow, and the release still gates it. Approval: pending.
-- **`notify-update-available` runs `release/app-latest.test.mjs` before each run.** `release/` belongs to no component, so no test workflow covers it. Approval: pending.
+- **`prkit` releases as `v<version>`**, not `prkit-v<version>`. Swift Package Manager reads only `v<version>` tags, and Agent Pager pins PRKit by version. Approved by Jai, 2026-11-29.
+- **`lint-ios` has a second job, `build-ios`**, and `make build-ios` is a target Part 1 does not list. Part 1 asks for builds of every shipped target on each push, and has no build workflow. Approved by Jai, 2026-11-29.
+- **`test-ui-mac.yml`** is a separate workflow outside the standard table so Mac desktop UI runs alongside Simulator UI without requiring a Simulator. Approved by Jai, 2026-11-29.
+- **`resolve-packages.yml`** runs on `renovate/**` branches to keep root and app `Package.resolved` lockfiles synchronized before checks run (Renovate Swift model). Approved by Jai, 2026-11-29.
+- **`test-ui-ios`, `test-ui-mac` and `test-ui-prkit` run on RCs only** (plus manual dispatch for `test-ui-mac`/`test-ui-prkit`), not on `main` pushes, to stay within hosted Mac runtime budgets. Approved by Jai, 2026-11-29.
+- **`test-ui-ios` and `test-ui-prkit` also run their app-hosted rendering plans.** Its checks are UI-layer: they need the app on a Simulator. Folding it in keeps one make target per workflow, and the release still gates it. Approved by Jai, 2026-11-29.
+- **`notify-update-available` runs `release/app-latest.test.mjs` before each run.** `release/` belongs to no component, so no test workflow covers it. Approved by Jai, 2026-11-29.
 - **The `release` job confirms Xcode Cloud's run before the GitHub Release, and runs `release/confirm-xcode-cloud-run.test.mjs` before it tags an `ios` release.** Part 1 has the tag start Xcode Cloud and checks nothing. Approved by Jai, 2026-11-25 ("Yes, but keep it clean").
-- **`.claude/hooks/fix-edited-file.py`** is a Claude Code hook that Part 1 does not list. Approval: pending.
+- **`.claude/hooks/fix-edited-file.py`** is a Claude Code hook that Part 1 does not list. Approved by Jai, 2026-11-29.
 
 ## Open questions
 
 - **`release/app-latest.test.mjs` and `release/confirm-xcode-cloud-run.test.mjs`**: move them into `test-unit-worker`, or give `release/` a test workflow?
-- **Runners**: the playbook names Borg Cube 03 and the Mac mini. Since 2026-11-18 the Mac jobs ran on Cube 03, and two `mac` jobs on Cube 04, which the playbook leaves for later. The Mac mini ran none.
 
 ## Not in CI
 

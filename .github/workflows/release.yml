@@ -7,10 +7,9 @@
 # it makes the GitHub Release (release/confirm-xcode-cloud-run.mjs).
 #
 # Order within a component, cheapest first: lint and unit tests start together; integration tests wait for their unit
-# tests; the UI tests wait for the applicable cheaper checks, so a long Simulator run never holds the Mac for a commit
-# that a cheaper check already failed. The Mac's own UI tests (test-ui-mac) run beside the Simulator ones. The app contains PRKit, so an ios release runs PRKit's checks too.
-# App-only jobs inherit their component selection. The shared kit UI gate explicitly permits skipped app checks on a
-# prkit RC, while requiring every applicable cheap check to pass.
+# tests; the UI tests wait for the component's cheaper checks, so a long Simulator run never holds the Mac for a commit
+# that a cheaper check already failed. The Mac's own UI tests (test-ui-mac) run beside the Simulator ones. PRKit tests
+# itself on rc-prkit-* and main pushes touching PRKit/**; ios releases do not re-run PRKit's suites (Law #2).
 name: release
 
 on:
@@ -25,7 +24,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # ---- ios: the app, and PRKit inside it ----
+  # ---- ios: the app ----
   lint-ios:
     if: startsWith(github.ref_name, 'rc-ios-')
     uses: ./.github/workflows/lint-ios.yml
@@ -36,30 +35,24 @@ jobs:
     needs: [test-unit-ios]
     uses: ./.github/workflows/test-integration-ios.yml
   test-ui-ios:
-    needs: [lint-ios, test-unit-ios, test-integration-ios, test-ui-prkit]
+    needs: [lint-ios, test-unit-ios, test-integration-ios]
     uses: ./.github/workflows/test-ui-ios.yml
   test-ui-mac:
-    needs: [lint-ios, test-unit-ios, test-integration-ios, test-ui-prkit]
+    needs: [lint-ios, test-unit-ios, test-integration-ios]
     uses: ./.github/workflows/test-ui-mac.yml
 
-  # ---- prkit: in prkit and ios releases ----
+  # ---- prkit: in prkit releases only ----
   lint-prkit:
-    if: startsWith(github.ref_name, 'rc-prkit-') || startsWith(github.ref_name, 'rc-ios-')
+    if: startsWith(github.ref_name, 'rc-prkit-')
     uses: ./.github/workflows/lint-prkit.yml
   test-unit-prkit:
-    if: startsWith(github.ref_name, 'rc-prkit-') || startsWith(github.ref_name, 'rc-ios-')
+    if: startsWith(github.ref_name, 'rc-prkit-')
     uses: ./.github/workflows/test-unit-prkit.yml
   test-integration-prkit:
     needs: [test-unit-prkit]
     uses: ./.github/workflows/test-integration-prkit.yml
-
-  # On a prkit RC, the app-only checks are skipped. On an ios RC, every cheap app and kit check must pass before UI.
   test-ui-prkit:
-    needs: [lint-prkit, test-unit-prkit, test-integration-prkit, lint-ios, test-unit-ios, test-integration-ios]
-    if: >-
-      ${{ !cancelled() &&
-          (startsWith(github.ref_name, 'rc-prkit-') || startsWith(github.ref_name, 'rc-ios-')) &&
-          !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    needs: [lint-prkit, test-unit-prkit, test-integration-prkit]
     uses: ./.github/workflows/test-ui-prkit.yml
 
   # ---- worker ----
