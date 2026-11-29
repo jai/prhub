@@ -1,7 +1,7 @@
 {
   "internal": {
-    "version": "0.46.0",
-    "build": "324"
+    "version": "0.47.0",
+    "build": "325"
   },
   "public": {
     "version": "0.44.1",
