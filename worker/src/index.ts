@@ -1,6 +1,8 @@
 // PRHub's Worker: the PRs its owner should look at, each one's diff, and word to the phone when they change.
 // Contract: docs/api.md.
+import { aboutResponse, aboutStatusResponse } from "./about.ts";
 import { statesRoute } from "./pr-states";
+import { worldviewResponse } from "./worldview.ts";
 import { AiJobs, type AiJob } from "./ai-jobs";
 import { appLatest } from "./app-latest";
 import { askChat } from "./ask";
@@ -790,6 +792,17 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === "/") {
       return new Response("hello world\n");
+    }
+    if (request.method === "GET") {
+      if (pathname === "/about" || pathname === "/about/") {
+        return aboutResponse();
+      }
+      if (pathname === "/about/worldview" || pathname === "/about/worldview/") {
+        return worldviewResponse();
+      }
+      if (pathname === "/about/status.json") {
+        return aboutStatusResponse(env, Date.now());
+      }
     }
     const hosted = hostedMode(env);
     if (hosted.kind === "misconfigured") {

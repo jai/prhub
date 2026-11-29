@@ -174,6 +174,8 @@ export interface Env extends LimitVars {
   DIFFS: R2Bucket;
   PR_INDEX: DurableObjectNamespace<PrIndex>;
   AI_JOBS: DurableObjectNamespace<AiJobs>;
+  /** Optional D1 database holding the per-user FTS5 PR search index (`search-index.ts`). */
+  SEARCH_DB?: D1Database;
 }
 
 /** A name set to something. An empty var reads as unset, so a template's blanks turn a feature off. */
