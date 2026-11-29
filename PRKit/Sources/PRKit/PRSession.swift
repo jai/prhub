@@ -77,7 +77,7 @@ enum PRSessionState: Sendable {
 final class PRSession: Hashable {
     private static let changedLinesKey = "prChangedLinesOnly"
     /// Kept only once the reader turns wrapping off: wrapped is the default.
-    private static let scrollsLongLinesKey = "prScrollsLongLines"
+    static let scrollsLongLinesKey = "prScrollsLongLines"
     private static let contextKey = "prKeyLinesContext"
 
     let ref: PullRequestRef

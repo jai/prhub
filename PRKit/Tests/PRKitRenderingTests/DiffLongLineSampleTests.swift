@@ -36,7 +36,10 @@ struct DiffLongLineSampleTests {
         #expect(found.count == 1)
         #expect(table.kinds(ofLine: index) == ["line"], "one row, with no Show full line under it")
         let row = try #require(table.rows(ofLine: index).first)
-        #expect(row.text == table.document.text(of: table.document.lines[index]), "the whole line")
+        #expect(
+            row.text == DiffWrap.strippingLeadingIndent(table.document.codeText(of: table.document.lines[index])),
+            "the whole line"
+        )
         Self.expectWhole(row, tail: tail, in: table)
         #expect(table.sidewaysRoom <= 0.5, "nothing to scroll sideways")
     }
@@ -59,7 +62,10 @@ struct DiffLongLineSampleTests {
             #expect(pieces > 3)
             #expect(whole.kinds(ofLine: index) == ["line"] + [String](repeating: "piece", count: pieces - 1) + ["less"])
             let rows = try whole.rows(ofLine: index)
-            #expect(rows.map(\.text).joined() == whole.document.text(of: whole.document.lines[index]), "the whole line")
+            #expect(
+                rows.map(\.text).joined() == DiffWrap.strippingLeadingIndent(whole.document.codeText(of: whole.document.lines[index])),
+                "the whole line"
+            )
             for (piece, row) in rows.enumerated() {
                 #expect(row.labelFrame.minX >= 0 && row.labelFrame.maxX <= whole.width, "piece \(piece) is inside the sides")
                 #expect(row.neededHeight <= row.labelFrame.height + 0.5, "piece \(piece): every wrapped row is in its row")
@@ -95,7 +101,10 @@ struct DiffLongLineSampleTests {
         #expect((6 ... 16).contains(wrap.columns), "a row holds about a dozen characters: \(wrap.columns)")
         let index = try #require(table.lines(endingIn: tail).first)
         let row = try #require(table.rows(ofLine: index).first)
-        #expect(row.text == table.document.text(of: table.document.lines[index]), "the whole line")
+        #expect(
+            row.text == DiffWrap.strippingLeadingIndent(table.document.codeText(of: table.document.lines[index])),
+            "the whole line"
+        )
         expectWhole(row, tail: tail, in: table)
         #expect(table.sidewaysRoom <= 0.5, "nothing to scroll sideways")
         let text = wrap.text(line: index, piece: 0, of: table.document)

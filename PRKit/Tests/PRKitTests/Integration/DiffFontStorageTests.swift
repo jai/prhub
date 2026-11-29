@@ -27,6 +27,18 @@ struct DiffFontStorageTests {
         #expect(AppStorage(diffFontIn: defaults).wrappedValue == .standard)
     }
 
+    @Test func lineNumbersDefaultAndPersistOnTheDevice() {
+        let defaults = preferences.defaults
+        #expect(AppStorage(diffLineNumbersIn: defaults).wrappedValue == .standard)
+
+        AppStorage(diffLineNumbersIn: defaults).wrappedValue = .off
+        #expect(defaults.string(forKey: DiffLineNumbers.storageKey) == "off")
+        #expect(AppStorage(diffLineNumbersIn: defaults).wrappedValue == .off)
+
+        defaults.set("invalid", forKey: DiffLineNumbers.storageKey)
+        #expect(AppStorage(diffLineNumbersIn: defaults).wrappedValue == .standard)
+    }
+
     @Test(arguments: DiffFontFace.allCases.filter { $0.bundledFolder != nil })
     func everyBundledFaceShipsRegularBoldAndItsLicence(face: DiffFontFace) throws {
         let files = DiffFontRegistry.fontFiles(of: face)

@@ -25,7 +25,7 @@ struct DiffLongLineTests {
     func aLongLinesLastCharactersAreDrawnInItsRow(line: String, size: CGFloat) throws {
         let table = try LongLineTable(lines: [line], fontSize: size)
         let row = try table.row(0)
-        #expect(row.text == line, "the whole line, with no cut mark")
+        #expect(row.text == DiffWrap.strippingLeadingIndent(String(line.dropFirst())), "the whole line, with no cut mark")
         #expect(row.text.hasSuffix(String(line.suffix(8))))
         #expect(row.labelFrame.maxX <= Self.width, "inside the screen's width")
         #expect(row.neededHeight <= row.labelFrame.height + 0.5, "every wrapped row of it is inside its row")
@@ -51,7 +51,7 @@ struct DiffLongLineTests {
         let rows = Self.wrappedRows(of: text, width: wrap.width)
         #expect(rows.count > 3)
         for row in rows.dropLast() {
-            #expect(row.hasSuffix(" "), "\(row.suffix(12))")
+            #expect(row.hasSuffix(" ") || row.hasSuffix("-"), "\(row.suffix(12))")
         }
     }
 
@@ -62,7 +62,7 @@ struct DiffLongLineTests {
         let text = wrap.text(line: table.firstLine, piece: 0, of: table.container.document)
         let rows = Self.wrappedRows(of: text, width: wrap.width)
         #expect(rows.count > 3)
-        #expect(rows[0].hasPrefix("+{") && rows[0].count >= wrap.columns - 1)
+        #expect(rows[0].hasPrefix("{") && rows[0].count >= wrap.columns - 1)
         #expect(Set(rows.dropFirst().dropLast().map(\.count)).count == 1, "each later row holds as much as the next")
     }
 

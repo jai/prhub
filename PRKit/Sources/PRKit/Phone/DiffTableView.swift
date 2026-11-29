@@ -88,7 +88,7 @@
             addGestureRecognizer(sidewaysDrag.pan)
             watchKeyboard()
             registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
-                self.remeasure(font: self.metrics.font)
+                self.remeasure(font: self.metrics.font, lineNumbers: self.metrics.lineNumbers)
             }
         }
 
@@ -104,30 +104,6 @@
         @available(*, unavailable)
         required init?(coder _: NSCoder) {
             fatalError("not used from a storyboard")
-        }
-
-        /// A new font from Settings: the code and headers redraw in it, crossfading, where the reader was.
-        func update(font: DiffFont) {
-            guard font != metrics.font else {
-                return
-            }
-            remeasure(font: font)
-        }
-
-        private func remeasure(font: DiffFont) {
-            metrics = DiffMetrics(font, traits: traitCollection)
-            wrapHeights.removeAll()
-            applyMetricsToTable()
-            setNeedsLayout()
-            UIView.transition(with: table, duration: 0.25, options: .transitionCrossDissolve) {
-                self.table.reloadData()
-            }
-        }
-
-        private func applyMetricsToTable() {
-            table.estimatedRowHeight = metrics.rowHeight
-            table.estimatedSectionHeaderHeight = metrics.fileHeaderHeight
-            table.sectionHeaderHeight = metrics.fileHeaderHeight
         }
 
         /// After a post or a sync: the new threads, or the new diff, fade in, with the scroll position kept.
@@ -290,7 +266,7 @@
             super.layoutSubviews()
             let codeWidth = CGFloat(DiffDocument.columns + 2) * metrics.columnWidth
             let width = rows.wraps
-                ? bounds.width : max(bounds.width, codeWidth + metrics.gutterWidth(digits: document.lineNumberDigits))
+                ? bounds.width : max(bounds.width, codeWidth + metrics.codeX(digits: document.lineNumberDigits))
             // Without animation: the tab bar leaving grows this view inside the bars' animation, and an animated frame
             // animates the table's bounds, its scroll position included. The rows then freeze under the finger.
             UIView.performWithoutAnimation {
@@ -480,9 +456,38 @@
         }
     }
 
-    // MARK: - Comment box and folds
+    // MARK: - Display metrics and comment box
 
     extension DiffTableContainer {
+        /// A new font or line-number gutter mode: the code and headers redraw, crossfading, where the reader was.
+        func update(font: DiffFont, lineNumbers: DiffLineNumbers? = nil) {
+            let nextLineNumbers = lineNumbers ?? metrics.lineNumbers
+            guard font != metrics.font || nextLineNumbers != metrics.lineNumbers else {
+                return
+            }
+            remeasure(font: font, lineNumbers: nextLineNumbers)
+        }
+
+        func remeasure(font: DiffFont, lineNumbers: DiffLineNumbers) {
+            metrics = DiffMetrics(font, traits: traitCollection, lineNumbers: lineNumbers)
+            wrapHeights.removeAll()
+            applyMetricsToTable()
+            setNeedsLayout()
+            if window != nil {
+                UIView.transition(with: table, duration: 0.25, options: .transitionCrossDissolve) {
+                    self.table.reloadData()
+                }
+            } else {
+                table.reloadData()
+            }
+        }
+
+        func applyMetricsToTable() {
+            table.estimatedRowHeight = metrics.rowHeight
+            table.estimatedSectionHeaderHeight = metrics.fileHeaderHeight
+            table.sectionHeaderHeight = metrics.fileHeaderHeight
+        }
+
         func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
             tableView.deselectRow(at: indexPath, animated: false)
             switch row(at: indexPath) {

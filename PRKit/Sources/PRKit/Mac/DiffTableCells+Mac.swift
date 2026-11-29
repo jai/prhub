@@ -61,10 +61,13 @@
     final class DiffLineView: NSTableCellView {
         static let identifier = NSUserInterfaceItemIdentifier("line")
         let label = NSTextField(labelWithString: "")
+        let sign = NSTextField(labelWithString: "")
         let oldNumber = NSTextField(labelWithString: "")
         let newNumber = NSTextField(labelWithString: "")
         private var numberWidth: CGFloat = 0
-        /// The first row's height where the code wraps over several: the numbers sit beside that row. Nil on one row.
+        private var signWidth: CGFloat = 0
+        private var lineNumbers: DiffLineNumbers = .standard
+        /// The first row's height where the code wraps over several: the numbers and sign sit beside that row. Nil on one row.
         private var firstRowHeight: CGFloat?
 
         /// A label that wraps as a wrapped row's does: the list measures with one of these.
@@ -88,12 +91,15 @@
             identifier = Self.identifier
             label.lineBreakMode = .byClipping
             label.cell?.truncatesLastVisibleLine = false
+            sign.alignment = .center
+            sign.lineBreakMode = .byClipping
             for number in [oldNumber, newNumber] {
                 number.alignment = .right
                 number.textColor = .secondaryLabelColor
                 number.lineBreakMode = .byClipping
                 addSubview(number)
             }
+            addSubview(sign)
             addSubview(label)
         }
 
@@ -105,15 +111,15 @@
         func configure(line: DiffDocument.Line, text: String, metrics: DiffMetrics, digits: Int) {
             Self.wrap(label, false)
             firstRowHeight = nil
-            for field in [label, oldNumber, newNumber] {
+            for field in [label, sign, oldNumber, newNumber] {
                 field.font = metrics.code
             }
             label.stringValue = text
-            setNumbers(line, metrics: metrics, digits: digits)
+            setGutter(line, showSign: true, metrics: metrics, digits: digits)
         }
 
         /// A piece of a line wrapped in the row's width, as `DiffWrap.text` made it. Only a line's first piece has its
-        /// numbers. `rows` is how many of its rows are drawn, for a line shown cut; 0 is all of them.
+        /// numbers and sign. `rows` is how many of its rows are drawn, for a line shown cut; 0 is all of them.
         func configure(
             line: DiffDocument.Line, wrapped text: NSAttributedString, isFirstPiece: Bool, rows: Int = 0,
             metrics: DiffMetrics, digits: Int
@@ -121,35 +127,88 @@
             Self.wrap(label, true)
             label.maximumNumberOfLines = rows
             firstRowHeight = metrics.rowHeight
-            for field in [label, oldNumber, newNumber] {
+            for field in [label, sign, oldNumber, newNumber] {
                 field.font = metrics.code
             }
             label.lineBreakMode = DiffWrap.lineBreakMode(of: text)
             label.attributedStringValue = text
-            setNumbers(isFirstPiece ? line : nil, metrics: metrics, digits: digits)
+            setGutter(isFirstPiece ? line : nil, showSign: isFirstPiece, metrics: metrics, digits: digits)
         }
 
-        private func setNumbers(_ line: DiffDocument.Line?, metrics: DiffMetrics, digits: Int) {
+        private func setGutter(_ line: DiffDocument.Line?, showSign: Bool, metrics: DiffMetrics, digits: Int) {
             let line = line ?? DiffDocument.Line(start: 0, length: 0, kind: .meta, file: 0, oldLine: 0, newLine: 0)
-            oldNumber.stringValue = line.oldLine > 0 ? String(line.oldLine) : ""
-            newNumber.stringValue = line.newLine > 0 ? String(line.newLine) : ""
-            oldNumber.setAccessibilityLabel(line.oldLine > 0 ? "Old line \(line.oldLine)" : nil)
-            newNumber.setAccessibilityLabel(line.newLine > 0 ? "New line \(line.newLine)" : nil)
+            lineNumbers = metrics.lineNumbers
+            switch lineNumbers {
+            case .off:
+                oldNumber.stringValue = ""
+                newNumber.stringValue = ""
+                oldNumber.setAccessibilityLabel(nil)
+                newNumber.setAccessibilityLabel(nil)
+            case .compact:
+                oldNumber.stringValue = ""
+                oldNumber.setAccessibilityLabel(nil)
+                if line.newLine > 0 {
+                    newNumber.stringValue = String(line.newLine)
+                    newNumber.setAccessibilityLabel("Line \(line.newLine)")
+                } else if line.oldLine > 0 {
+                    newNumber.stringValue = String(line.oldLine)
+                    newNumber.setAccessibilityLabel("Old line \(line.oldLine)")
+                } else {
+                    newNumber.stringValue = ""
+                    newNumber.setAccessibilityLabel(nil)
+                }
+            case .both:
+                oldNumber.stringValue = line.oldLine > 0 ? String(line.oldLine) : ""
+                newNumber.stringValue = line.newLine > 0 ? String(line.newLine) : ""
+                oldNumber.setAccessibilityLabel(line.oldLine > 0 ? "Old line \(line.oldLine)" : nil)
+                newNumber.setAccessibilityLabel(line.newLine > 0 ? "New line \(line.newLine)" : nil)
+            }
+            if showSign {
+                switch line.kind {
+                case .added: sign.stringValue = "+"
+                case .removed: sign.stringValue = "-"
+                case .context, .hunk, .file, .meta: sign.stringValue = ""
+                }
+                sign.textColor = DiffStyle.signColor(line.kind)
+            } else {
+                sign.stringValue = ""
+            }
             numberWidth = metrics.lineNumberWidth(digits: digits)
+            signWidth = metrics.signWidth
             needsLayout = true
         }
 
         override func layout() {
             super.layout()
-            let step = numberWidth + DiffStyle.lineNumberGap
             let inset = DiffStyle.lineInset
             // Beside the first row of a wrapped line, which is the top one: AppKit counts up from the bottom.
             let numberHeight = min(firstRowHeight ?? bounds.height, bounds.height)
-            oldNumber.frame = NSRect(
-                x: inset, y: bounds.height - numberHeight, width: numberWidth, height: numberHeight
-            )
-            newNumber.frame = oldNumber.frame.offsetBy(dx: step, dy: 0)
-            let codeX = inset + step * 2
+            let topY = bounds.height - numberHeight
+            let signX: CGFloat
+            switch lineNumbers {
+            case .off:
+                oldNumber.isHidden = true
+                newNumber.isHidden = true
+                oldNumber.frame = .zero
+                newNumber.frame = .zero
+                signX = inset
+            case .compact:
+                oldNumber.isHidden = true
+                newNumber.isHidden = false
+                oldNumber.frame = .zero
+                newNumber.frame = NSRect(x: inset, y: topY, width: numberWidth, height: numberHeight)
+                signX = inset + numberWidth + DiffStyle.lineNumberGap
+            case .both:
+                oldNumber.isHidden = false
+                newNumber.isHidden = false
+                oldNumber.frame = NSRect(x: inset, y: topY, width: numberWidth, height: numberHeight)
+                newNumber.frame = NSRect(
+                    x: inset + numberWidth + DiffStyle.lineNumberInnerGap, y: topY, width: numberWidth, height: numberHeight
+                )
+                signX = inset + numberWidth * 2 + DiffStyle.lineNumberInnerGap + DiffStyle.lineNumberGap
+            }
+            sign.frame = NSRect(x: signX, y: topY, width: signWidth, height: numberHeight)
+            let codeX = signX + signWidth + DiffStyle.signGap
             label.frame = NSRect(x: codeX, y: 0, width: max(0, bounds.width - codeX - inset), height: bounds.height)
         }
     }
@@ -162,7 +221,7 @@
 
         init(title text: String, metrics: DiffMetrics, digits: Int) {
             title = NSTextField(labelWithString: text)
-            codeX = DiffStyle.lineInset + metrics.gutterWidth(digits: digits)
+            codeX = metrics.codeX(digits: digits)
             super.init(frame: .zero)
             title.font = metrics.code
             title.textColor = .controlAccentColor
@@ -337,7 +396,7 @@
 
         init(title: String, identifier: String, isBusy: Bool, metrics: DiffMetrics, digits: Int) {
             button = NSButton(title: title, target: nil, action: nil)
-            codeX = DiffStyle.lineInset + metrics.gutterWidth(digits: digits)
+            codeX = metrics.codeX(digits: digits)
             super.init(frame: .zero)
             button.isBordered = false
             button.alignment = .left
@@ -397,7 +456,7 @@
                     digits: document.lineNumberDigits
                 )
             } else {
-                let text = document.text(of: line, limit: DiffDocument.columns)
+                let text = document.codeText(of: line, limit: DiffDocument.columns)
                 view.configure(
                     line: line, text: document.isClipped(line) ? "\(text)⋯" : text,
                     metrics: metrics, digits: document.lineNumberDigits

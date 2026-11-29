@@ -17,17 +17,20 @@
         /// For the phone, whose diff runs under its bars.
         let topInset: CGFloat
         let font: DiffFont
+        var lineNumbers: DiffLineNumbers = .standard
         let onContent: () -> Void
         let actions: DiffActions
 
         func makeNSView(context _: Context) -> DiffTableContainer {
-            DiffTableContainer(
+            let container = DiffTableContainer(
                 document: document, rows: rows, viewed: viewed, font: font, onContent: onContent, actions: actions
             )
+            container.update(font: font, lineNumbers: lineNumbers)
+            return container
         }
 
         func updateNSView(_ nsView: DiffTableContainer, context _: Context) {
-            nsView.update(font: font)
+            nsView.update(font: font, lineNumbers: lineNumbers)
             nsView.update(document: document, rows: rows)
             nsView.update(viewed: viewed)
             nsView.update(composing: composing)
@@ -119,18 +122,23 @@
 
         // MARK: - Updates from the screen
 
-        /// A new font from Settings, or a new text size: the code and headers redraw in it, where the reader was.
-        func update(font: DiffFont) {
-            let next = DiffMetrics(font)
-            guard next.font != metrics.font || next.scale != metrics.scale else {
+        /// A new font, text size, or line-number gutter mode: the code and headers redraw where the reader was.
+        func update(font: DiffFont, lineNumbers: DiffLineNumbers? = nil) {
+            let nextLineNumbers = lineNumbers ?? metrics.lineNumbers
+            let next = DiffMetrics(font, lineNumbers: nextLineNumbers)
+            guard next.font != metrics.font || next.scale != metrics.scale || next.lineNumbers != metrics.lineNumbers else {
                 return
             }
             metrics = next
             headers = [:]
             wrapHeights.removeAll()
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.25
-                table.animator().reloadData()
+            if window != nil {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.25
+                    table.animator().reloadData()
+                }
+            } else {
+                table.reloadData()
             }
             tile()
         }
@@ -256,7 +264,7 @@
             super.tile()
             let codeWidth = CGFloat(DiffDocument.columns + 2) * metrics.columnWidth
             let width = rows.wraps ? contentView.bounds.width
-                : max(contentView.bounds.width, codeWidth + metrics.gutterWidth(digits: document.lineNumberDigits))
+                : max(contentView.bounds.width, codeWidth + metrics.codeX(digits: document.lineNumberDigits))
             if let column = table.tableColumns.first, column.width != width {
                 column.width = width
             }

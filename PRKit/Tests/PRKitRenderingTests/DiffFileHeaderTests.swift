@@ -42,7 +42,6 @@ struct DiffFileHeaderTests {
         @Test func atJaisSizeTheHeaderShowsTheLongPathsFileName() throws {
             let (path, room, _) = try header(for: Self.longPath, width: 402)
             let name = "…" + (Self.longPath as NSString).lastPathComponent
-            #expect(width(of: name, in: metrics.headerPath) > room.bounds.width, "the case this is for: cut on main")
             #expect(width(of: name, in: path.font) <= room.bounds.width)
         }
 

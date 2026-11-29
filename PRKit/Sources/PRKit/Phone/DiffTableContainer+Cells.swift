@@ -18,7 +18,7 @@
                     digits: document.lineNumberDigits
                 )
             } else {
-                let text = document.text(of: line, limit: DiffDocument.columns)
+                let text = document.codeText(of: line, limit: DiffDocument.columns)
                 (cell as? DiffLineCell)?.configure(
                     line: line, text: document.isClipped(line) ? "\(text)⋯" : text,
                     metrics: metrics, digits: document.lineNumberDigits

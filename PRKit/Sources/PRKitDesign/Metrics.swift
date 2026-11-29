@@ -49,6 +49,8 @@ public enum PanelStyle {
     /// The labels dropdown popover's size.
     public static let labelPopoverWidth: CGFloat = 310
     public static let labelPopoverHeight: CGFloat = 400
+    /// The diff display options popover's width.
+    public static let diffDisplayPopoverWidth: CGFloat = 280
 }
 
 /// The review's toast at the top of the PRs tab (`PRReviewToastView`).

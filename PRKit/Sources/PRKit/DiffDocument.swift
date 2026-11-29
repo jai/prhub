@@ -149,6 +149,41 @@ struct DiffDocument: Sendable {
         return decoded(line, from: starts[piece], count: end - starts[piece])
     }
 
+    /// The unified-diff gutter marker for `line`: `"+"` on additions, `"-"` on deletions, empty otherwise.
+    func sign(of line: Line) -> String {
+        switch line.kind {
+        case .added: "+"
+        case .removed: "-"
+        case .context, .file, .meta, .hunk: ""
+        }
+    }
+
+    /// One piece's code text without the leading `+`, `-` or space sign on piece 0 of a code line; headers and later
+    /// pieces keep their full text.
+    func codeText(ofLine index: Int, piece: Int) -> String {
+        let line = lines[index]
+        guard piece == 0, line.kind == .added || line.kind == .removed || line.kind == .context else {
+            return text(ofLine: index, piece: piece)
+        }
+        let end = pieces[index].flatMap { $0.count > 1 ? $0[1] : nil } ?? line.length
+        if line.isOutsideDiff {
+            return decodedRaw(line, from: 0, count: end)
+        }
+        return decodedRaw(line, from: min(1, end), count: max(0, end - 1))
+    }
+
+    /// A line's code text without its leading `+`, `-` or space sign, clipped to `limit` bytes of the raw line when set.
+    func codeText(of line: Line, limit: Int? = nil) -> String {
+        guard line.kind == .added || line.kind == .removed || line.kind == .context else {
+            return text(of: line, limit: limit)
+        }
+        let count = min(line.length, limit ?? line.length)
+        if line.isOutsideDiff {
+            return decodedRaw(line, from: 0, count: count)
+        }
+        return decodedRaw(line, from: min(1, count), count: max(0, count - 1))
+    }
+
     /// A piece's bytes as drawn: a line from a file's text is drawn after a space, as the diff's unchanged lines are.
     func byteCount(ofLine index: Int, piece: Int) -> Int {
         let line = lines[index]
@@ -229,6 +264,27 @@ struct DiffDocument: Sendable {
         }
     }
 
+    /// Leading indentation columns of a code line's content (excluding the diff sign `+`, `-` or space).
+    func codeIndentColumns(of line: Line) -> Int {
+        guard line.kind == .added || line.kind == .removed || line.kind == .context, line.length > 0 else {
+            return 0
+        }
+        let first = line.isOutsideDiff ? line.start : line.start + 1
+        return source(of: line).withUnsafeBytes { (bytes: UnsafeRawBufferPointer) in
+            var column = 0
+            for position in first ..< max(first, line.start + min(line.length, Self.pieceBreakReach)) {
+                if bytes[position] == 0x20 {
+                    column += 1
+                } else if bytes[position] == 0x09 {
+                    column = (column / Self.tabColumns + 1) * Self.tabColumns
+                } else {
+                    break
+                }
+            }
+            return column
+        }
+    }
+
     static let tabColumns = 4
 
     /// By the line's index in `lines`, which `lines` here is a run of.
@@ -292,10 +348,14 @@ struct DiffDocument: Sendable {
     /// `count` bytes of a line from `offset` in it. A file's own line starts with the space a diff gives an unchanged
     /// line, so its code stands where theirs does.
     private func decoded(_ line: Line, from offset: Int, count: Int) -> String {
+        let text = decodedRaw(line, from: offset, count: count)
+        return line.isOutsideDiff && offset == 0 ? " " + text : text
+    }
+
+    private func decodedRaw(_ line: Line, from offset: Int, count: Int) -> String {
         let source = source(of: line)
         let start = source.startIndex + line.start + offset
-        let text = String(decoding: source[start ..< start + count], as: UTF8.self)
-        return line.isOutsideDiff && offset == 0 ? " " + text : text
+        return String(decoding: source[start ..< start + count], as: UTF8.self)
     }
 }
 

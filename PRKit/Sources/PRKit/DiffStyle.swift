@@ -14,9 +14,24 @@ enum DiffStyle {
     /// Under the diff's last row, and under a card brought into view: room for the key line stepper and the panel
     /// button that float over the code's foot.
     static let controlsClearance: CGFloat = 60
-    static let lineInset: CGFloat = 6
-    static let lineNumberGap = Space.sm
+    static let lineInset: CGFloat = 4
+    static let lineNumberInnerGap: CGFloat = Space.xs
+    static let lineNumberGap: CGFloat = 6
+    static let signGap: CGFloat = Space.xxs
     static let selectedLine = PlatformColor.systemYellow.withAlphaComponent(0.32)
+
+    static func signColor(_ kind: DiffDocument.Kind) -> PlatformColor {
+        switch kind {
+        case .added: return .systemGreen
+        case .removed: return .systemRed
+        case .hunk, .file, .meta, .context:
+            #if os(iOS)
+                return .secondaryLabel
+            #else
+                return .secondaryLabelColor
+            #endif
+        }
+    }
 
     static func background(_ kind: DiffDocument.Kind) -> PlatformColor {
         switch kind {
@@ -38,6 +53,7 @@ struct DiffMetrics {
 
     let font: DiffFont
     let scale: CGFloat
+    let lineNumbers: DiffLineNumbers
     let code: PlatformFont
     let headerPath: PlatformFont
     let headerChange: PlatformFont
@@ -50,13 +66,14 @@ struct DiffMetrics {
     let chevronSymbolSize: CGFloat
 
     /// `scale` is the text size's: Dynamic Type's on the phone, View → Make Text Bigger's on the Mac.
-    init(_ font: DiffFont, scale: CGFloat) {
+    init(_ font: DiffFont, scale: CGFloat, lineNumbers: DiffLineNumbers = .standard) {
         self.font = font
         self.scale = scale
+        self.lineNumbers = lineNumbers
         let (codeSize, headerSize) = Self.pointSizes(font, scale: scale)
         code = font.platformFont(points: codeSize)
         headerPath = font.platformFont(points: headerSize, isBold: true)
-        headerChange = .monospacedDigitSystemFont(ofSize: headerSize, weight: .medium)
+        headerChange = .monospacedDigitSystemFont(ofSize: codeSize, weight: .medium)
         rowHeight = ceil(code.diffLineHeight) + Self.rowPadding
         #if os(iOS)
             viewedTarget = max(Self.minimumTapTarget, ceil(headerPath.diffLineHeight) + Self.headerPadding * 2)
@@ -78,13 +95,33 @@ struct DiffMetrics {
         ceil(CGFloat(digits) * columnWidth) + Space.xs
     }
 
-    func gutterWidth(digits: Int) -> CGFloat {
-        (lineNumberWidth(digits: digits) + DiffStyle.lineNumberGap) * 2
+    /// Width of the single-character `+`/`-` diff marker column.
+    var signWidth: CGFloat {
+        ceil(columnWidth)
     }
 
-    /// The code's room in a row `rowWidth` wide: what the line numbers and the insets leave.
+    /// Width of the line-number columns plus trailing gap, according to `lineNumbers`.
+    func gutterWidth(digits: Int) -> CGFloat {
+        switch lineNumbers {
+        case .off: 0
+        case .compact: lineNumberWidth(digits: digits) + DiffStyle.lineNumberGap
+        case .both: lineNumberWidth(digits: digits) * 2 + DiffStyle.lineNumberInnerGap + DiffStyle.lineNumberGap
+        }
+    }
+
+    /// Horizontal origin of the `+`/`-` sign column.
+    func signX(digits: Int) -> CGFloat {
+        DiffStyle.lineInset + gutterWidth(digits: digits)
+    }
+
+    /// Horizontal origin of the code text column.
+    func codeX(digits: Int) -> CGFloat {
+        signX(digits: digits) + signWidth + DiffStyle.signGap
+    }
+
+    /// The code's room in a row `rowWidth` wide: what the line numbers, sign marker and insets leave.
     func codeWidth(inRow rowWidth: CGFloat, digits: Int) -> CGFloat {
-        max(0, rowWidth - gutterWidth(digits: digits) - DiffStyle.lineInset * 2)
+        max(0, rowWidth - codeX(digits: digits) - DiffStyle.lineInset)
     }
 
     /// The file header's path for `text` in `width`: the header's size when it fits, else smaller, down to the code's
@@ -100,8 +137,8 @@ struct DiffMetrics {
     }
 
     #if os(iOS)
-        init(_ font: DiffFont, traits: UITraitCollection) {
-            self.init(font, scale: Self.textScale(traits))
+        init(_ font: DiffFont, traits: UITraitCollection, lineNumbers: DiffLineNumbers = .standard) {
+            self.init(font, scale: Self.textScale(traits), lineNumbers: lineNumbers)
         }
 
         /// Dynamic Type's scale for body text at `traits`' text size: 1 at the default, Large.
@@ -110,8 +147,8 @@ struct DiffMetrics {
             return UIFontMetrics.default.scaledValue(for: reference, compatibleWith: traits) / reference
         }
     #else
-        init(_ font: DiffFont) {
-            self.init(font, scale: MacTextSize.codeScale)
+        init(_ font: DiffFont, lineNumbers: DiffLineNumbers = .standard) {
+            self.init(font, scale: MacTextSize.codeScale, lineNumbers: lineNumbers)
         }
     #endif
 }
@@ -158,21 +195,34 @@ struct DiffWrap {
         max(metrics.rowHeight, ceil(textHeight) + DiffMetrics.rowPadding)
     }
 
-    /// A piece as drawn. The first piece starts at the row's edge; a later one starts set in, as a wrapped row does.
+    /// A piece as drawn. On piece 0 of a code line, leading indentation is applied via `firstLineHeadIndent` (capped on
+    /// narrow screens) and stripped from the text so word wrapping never breaks after leading whitespace onto a blank
+    /// first line. Later pieces start set in at `headIndent`, as wrapped rows do.
     func text(line index: Int, piece: Int, of document: DiffDocument) -> NSAttributedString {
         let line = document.lines[index]
-        // At most a quarter of the room: in the largest text a row holds a dozen characters.
-        let indent = min(document.indentColumns(of: line) + Self.hangingColumns, columns / 4)
+        let isCode = line.kind == .added || line.kind == .removed || line.kind == .context
+        let indentCols = isCode ? document.codeIndentColumns(of: line) : 0
+        // Continuation lines stay within a quarter of the room; line 1 allows up to a third so nesting hierarchy holds.
+        let hanging = isCode ? min(indentCols + Self.hangingColumns, columns / 4) : 0
+        let firstIndent = isCode ? min(indentCols, columns / 3) : 0
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = document.isMinified(line: index, piece: piece) ? .byCharWrapping : .byWordWrapping
-        style.headIndent = CGFloat(indent) * metrics.columnWidth
-        style.firstLineHeadIndent = piece == 0 ? 0 : style.headIndent
+        style.headIndent = CGFloat(hanging) * metrics.columnWidth
+        style.firstLineHeadIndent = piece == 0
+            ? CGFloat(firstIndent) * metrics.columnWidth
+            : style.headIndent
         style.tabStops = []
         style.defaultTabInterval = CGFloat(DiffDocument.tabColumns) * metrics.columnWidth
+        let raw = document.codeText(ofLine: index, piece: piece)
+        let content = piece == 0 && isCode ? Self.strippingLeadingIndent(raw) : raw
         return NSAttributedString(
-            string: document.text(ofLine: index, piece: piece),
+            string: content,
             attributes: [.font: metrics.code, .paragraphStyle: style, .foregroundColor: PlatformColor.diffCode]
         )
+    }
+
+    static func strippingLeadingIndent(_ text: String) -> String {
+        String(text.drop { $0 == " " || $0 == "\t" })
     }
 
     /// A row's height, no more than `shownRows` of it for a line shown cut: as tall as that many rows of text are

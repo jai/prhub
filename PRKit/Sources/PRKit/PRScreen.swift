@@ -92,6 +92,13 @@ struct PRDiffScreen: View {
         .navigationSubtitle(session.label)
         .inlineNavigationTitle()
         .macBackButton { opener?.stack.back() }
+        .toolbar {
+            if session.content != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    DiffDisplayButton(session: session)
+                }
+            }
+        }
         .pullRequestActions(session, showsAsk: session.isDiffOnScreen)
         .phoneBarsHidden(session.barsHidden)
         .animation(AppMotion.fold, value: session.barsHidden)

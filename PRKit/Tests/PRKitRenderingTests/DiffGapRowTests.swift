@@ -60,6 +60,7 @@ struct DiffGapRowTests {
             document: document, rows: rows, viewed: [], font: DiffFont(face: .menlo, size: 12), onContent: {},
             actions: actions
         )
+        container.update(font: DiffFont(face: .menlo, size: 12), lineNumbers: .both)
         container.frame = CGRect(x: 0, y: 0, width: 402, height: 800)
         #if os(iOS)
             container.layoutIfNeeded()
@@ -150,7 +151,7 @@ struct DiffGapRowTests {
         let line = try Self.drawn(6, in: container)
         #expect(line.identifier == "diff-hidden-line-0-9")
         #expect(line.numbers == ["8", "9"], "old line 8 is new line 9: one line was added above")
-        #expect(line.code == " line 9")
+        #expect(line.code == "line 9")
         #expect(line.height == container.metrics.rowHeight, "a row of code like any other")
         let less = try Self.drawn(10, in: container)
         #expect(less.identifier == "diff-gap-less-0-1" && less.title == "Show less" && less.isButton)

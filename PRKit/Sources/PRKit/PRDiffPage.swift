@@ -18,6 +18,8 @@ struct PRDiffPage: View {
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
     @AppStorage(diffFontIn: nil) private var diffFont
+    @AppStorage(diffLineNumbersIn: nil) private var diffLineNumbers
+    @AppStorage(PRSession.scrollsLongLinesKey) private var scrollsLongLines = false
     #if os(macOS)
         /// Read so the diff redraws when View → Make Text Bigger changes it.
         @AppStorage(MacTextSize.key) private var macTextScale = MacTextSize.standard
@@ -52,6 +54,12 @@ struct PRDiffPage: View {
         }
         // Each time the diff shows, and at each new head: the ticks made on his other devices.
         .task(id: session.content?.detail.head) { await session.loadReviewedKeyLines() }
+        // A Settings change to Wrap lines redraws an open diff live.
+        .onChange(of: scrollsLongLines) { _, scrolls in
+            if session.longLines.wraps == scrolls {
+                session.setWrapsLongLines(!scrolls)
+            }
+        }
     }
 
     private var isRegularWidth: Bool {
@@ -67,7 +75,7 @@ struct PRDiffPage: View {
             DiffTableView(
                 document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
                 composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
-                onContent: { session.timer.contentLaidOut() }, actions: actions
+                lineNumbers: diffLineNumbers, onContent: { session.timer.contentLaidOut() }, actions: actions
             )
             #if os(iOS)
             // Code never runs under the clock: the bars' own background goes with them.

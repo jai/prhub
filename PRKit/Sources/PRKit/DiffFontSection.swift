@@ -10,20 +10,46 @@ import SwiftUI
 /// `PRPageBlock`s.
 public struct DiffFontSection: View {
     @AppStorage(diffFontIn: nil) private var diffFont
+    @AppStorage(diffLineNumbersIn: nil) private var diffLineNumbers
+    @AppStorage(PRSession.scrollsLongLinesKey) private var scrollsLongLines = false
 
     public init() {}
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
-            PRSectionTitle("Diff font")
-            DiffFontPreview(font: diffFont)
+            PRSectionTitle("Diff display")
+            DiffFontPreview(font: diffFont, lineNumbers: diffLineNumbers, wraps: !scrollsLongLines)
                 .background(Color.groundCard)
             PRPageBlock(note: "Code in diffs and comments. It grows with your text size; a file's name is a step bigger.") {
+                wrapLine
+                lineNumbersLine
                 sizeLine
                 faces
             }
         }
         .padding(.top, Space.lg)
+    }
+
+    private var wrapLine: some View {
+        Toggle("Wrap lines", isOn: wrapsBinding)
+            .font(.appFootnote)
+            .accessibilityIdentifier("diff-settings-wrap-lines")
+    }
+
+    private var lineNumbersLine: some View {
+        VStack(alignment: .leading, spacing: Space.xs) {
+            Text("Line numbers")
+                .font(.appFootnote)
+                .foregroundStyle(Color.ink)
+            Picker("Line numbers", selection: lineNumbersBinding) {
+                ForEach(DiffLineNumbers.allCases) { mode in
+                    Text(mode.name).tag(mode)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityIdentifier("diff-settings-line-numbers")
+        }
     }
 
     /// The size, with a smaller and a bigger button.
@@ -91,6 +117,20 @@ public struct DiffFontSection: View {
             set: { face in withAnimation(AppMotion.swap) { diffFont = diffFont.with(face: face) } }
         )
     }
+
+    private var wrapsBinding: Binding<Bool> {
+        Binding(
+            get: { !scrollsLongLines },
+            set: { wraps in withAnimation(AppMotion.swap) { scrollsLongLines = !wraps } }
+        )
+    }
+
+    private var lineNumbersBinding: Binding<DiffLineNumbers> {
+        Binding(
+            get: { diffLineNumbers },
+            set: { mode in withAnimation(AppMotion.swap) { diffLineNumbers = mode } }
+        )
+    }
 }
 
 /// A file's header and a few lines, drawn by the real diff table at `font`. Its viewed mark works, so the size of the
@@ -109,19 +149,26 @@ struct DiffFontPreview: View {
 
     """
     private static let document = DiffDocument(data: Data(sample.utf8))
-    private static let rows = DiffRows(document: document, threads: [])
+    private static let wrappedRows = DiffRows(document: document, threads: [])
+    private static let scrolledRows = DiffRows(document: document, threads: [], longLines: .init(wraps: false))
 
     let font: DiffFont
+    var lineNumbers: DiffLineNumbers = .standard
+    var wraps = true
     @State private var viewed: Set<String> = []
     @State private var folds = FoldSet()
     #if os(iOS)
         @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     #endif
 
+    private var previewRows: DiffRows {
+        wraps ? Self.wrappedRows : Self.scrolledRows
+    }
+
     var body: some View {
         DiffTableView(
-            document: Self.document, rows: Self.rows, viewed: viewed, jump: nil, composing: nil, topInset: 0,
-            font: font, onContent: {}, actions: actions
+            document: Self.document, rows: previewRows, viewed: viewed, jump: nil, composing: nil, topInset: 0,
+            font: font, lineNumbers: lineNumbers, onContent: {}, actions: actions
         )
         .frame(height: height)
         .scrollDisabled(true)
@@ -132,11 +179,11 @@ struct DiffFontPreview: View {
     private var height: CGFloat {
         #if os(iOS)
             let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
-            let metrics = DiffMetrics(font, traits: traits)
+            let metrics = DiffMetrics(font, traits: traits, lineNumbers: lineNumbers)
         #else
-            let metrics = DiffMetrics(font)
+            let metrics = DiffMetrics(font, lineNumbers: lineNumbers)
         #endif
-        let lines = Self.rows.files.first?.rows.count ?? 0
+        let lines = previewRows.files.first?.rows.count ?? 0
         return metrics.fileHeaderHeight + CGFloat(lines) * metrics.rowHeight + Space.sm
     }
 

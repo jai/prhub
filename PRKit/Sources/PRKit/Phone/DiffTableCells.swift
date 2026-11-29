@@ -7,10 +7,13 @@
     final class DiffLineCell: UITableViewCell {
         static let identifier = "line"
         let label = UILabel()
+        let sign = UILabel()
         let oldNumber = UILabel()
         let newNumber = UILabel()
         private var numberWidth: CGFloat = 0
-        /// The first row's height where the code wraps over several: the numbers sit beside that row. Nil on one row.
+        private var signWidth: CGFloat = 0
+        private var lineNumbers: DiffLineNumbers = .standard
+        /// The first row's height where the code wraps over several: the numbers and sign sit beside that row. Nil on one row.
         private var firstRowHeight: CGFloat?
 
         /// A label that wraps as a wrapped row's does: the table measures with one of these.
@@ -25,11 +28,13 @@
             super.init(style: style, reuseIdentifier: reuseIdentifier)
             selectionStyle = .none
             label.lineBreakMode = .byClipping
+            sign.textAlignment = .center
             for number in [oldNumber, newNumber] {
                 number.textAlignment = .right
                 number.textColor = .secondaryLabel
                 contentView.addSubview(number)
             }
+            contentView.addSubview(sign)
             contentView.addSubview(label)
         }
 
@@ -43,15 +48,15 @@
             label.numberOfLines = 1
             label.lineBreakMode = .byClipping
             firstRowHeight = nil
-            for field in [label, oldNumber, newNumber] {
+            for field in [label, sign, oldNumber, newNumber] {
                 field.font = metrics.code
             }
             label.text = text
-            setNumbers(line, metrics: metrics, digits: digits)
+            setGutter(line, showSign: true, metrics: metrics, digits: digits)
         }
 
         /// A piece of a line wrapped in the row's width, as `DiffWrap.text` made it. Only a line's first piece has its
-        /// numbers. `rows` is how many of its rows are drawn, for a line shown cut; 0 is all of them.
+        /// numbers and diff sign. `rows` is how many of its rows are drawn, for a line shown cut; 0 is all of them.
         func configure(
             line: DiffDocument.Line, wrapped text: NSAttributedString, isFirstPiece: Bool, rows: Int = 0,
             metrics: DiffMetrics, digits: Int
@@ -61,30 +66,84 @@
             label.attributedText = text
             label.lineBreakMode = DiffWrap.lineBreakMode(of: text)
             firstRowHeight = metrics.rowHeight
-            for field in [oldNumber, newNumber] {
+            for field in [sign, oldNumber, newNumber] {
                 field.font = metrics.code
             }
-            setNumbers(isFirstPiece ? line : nil, metrics: metrics, digits: digits)
+            setGutter(isFirstPiece ? line : nil, showSign: isFirstPiece, metrics: metrics, digits: digits)
         }
 
-        private func setNumbers(_ line: DiffDocument.Line?, metrics: DiffMetrics, digits: Int) {
+        private func setGutter(_ line: DiffDocument.Line?, showSign: Bool, metrics: DiffMetrics, digits: Int) {
             let line = line ?? DiffDocument.Line(start: 0, length: 0, kind: .meta, file: 0, oldLine: 0, newLine: 0)
-            oldNumber.text = line.oldLine > 0 ? String(line.oldLine) : ""
-            newNumber.text = line.newLine > 0 ? String(line.newLine) : ""
-            oldNumber.accessibilityLabel = line.oldLine > 0 ? "Old line \(line.oldLine)" : nil
-            newNumber.accessibilityLabel = line.newLine > 0 ? "New line \(line.newLine)" : nil
+            lineNumbers = metrics.lineNumbers
+            switch lineNumbers {
+            case .off:
+                oldNumber.text = ""
+                newNumber.text = ""
+                oldNumber.accessibilityLabel = nil
+                newNumber.accessibilityLabel = nil
+            case .compact:
+                oldNumber.text = ""
+                oldNumber.accessibilityLabel = nil
+                if line.newLine > 0 {
+                    newNumber.text = String(line.newLine)
+                    newNumber.accessibilityLabel = "Line \(line.newLine)"
+                } else if line.oldLine > 0 {
+                    newNumber.text = String(line.oldLine)
+                    newNumber.accessibilityLabel = "Old line \(line.oldLine)"
+                } else {
+                    newNumber.text = ""
+                    newNumber.accessibilityLabel = nil
+                }
+            case .both:
+                oldNumber.text = line.oldLine > 0 ? String(line.oldLine) : ""
+                newNumber.text = line.newLine > 0 ? String(line.newLine) : ""
+                oldNumber.accessibilityLabel = line.oldLine > 0 ? "Old line \(line.oldLine)" : nil
+                newNumber.accessibilityLabel = line.newLine > 0 ? "New line \(line.newLine)" : nil
+            }
+            if showSign {
+                switch line.kind {
+                case .added: sign.text = "+"
+                case .removed: sign.text = "-"
+                case .context, .hunk, .file, .meta: sign.text = ""
+                }
+                sign.textColor = DiffStyle.signColor(line.kind)
+            } else {
+                sign.text = ""
+            }
             numberWidth = metrics.lineNumberWidth(digits: digits)
+            signWidth = metrics.signWidth
             setNeedsLayout()
         }
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            let step = numberWidth + DiffStyle.lineNumberGap
             let inset = DiffStyle.lineInset
             let numberHeight = min(firstRowHeight ?? .greatestFiniteMagnitude, contentView.bounds.height)
-            oldNumber.frame = CGRect(x: inset, y: 0, width: numberWidth, height: numberHeight)
-            newNumber.frame = oldNumber.frame.offsetBy(dx: step, dy: 0)
-            let codeX = inset + step * 2
+            let signX: CGFloat
+            switch lineNumbers {
+            case .off:
+                oldNumber.isHidden = true
+                newNumber.isHidden = true
+                oldNumber.frame = .zero
+                newNumber.frame = .zero
+                signX = inset
+            case .compact:
+                oldNumber.isHidden = true
+                newNumber.isHidden = false
+                oldNumber.frame = .zero
+                newNumber.frame = CGRect(x: inset, y: 0, width: numberWidth, height: numberHeight)
+                signX = inset + numberWidth + DiffStyle.lineNumberGap
+            case .both:
+                oldNumber.isHidden = false
+                newNumber.isHidden = false
+                oldNumber.frame = CGRect(x: inset, y: 0, width: numberWidth, height: numberHeight)
+                newNumber.frame = CGRect(
+                    x: inset + numberWidth + DiffStyle.lineNumberInnerGap, y: 0, width: numberWidth, height: numberHeight
+                )
+                signX = inset + numberWidth * 2 + DiffStyle.lineNumberInnerGap + DiffStyle.lineNumberGap
+            }
+            sign.frame = CGRect(x: signX, y: 0, width: signWidth, height: numberHeight)
+            let codeX = signX + signWidth + DiffStyle.signGap
             label.frame = CGRect(x: codeX, y: 0, width: max(0, contentView.bounds.width - codeX - inset), height: contentView.bounds.height)
         }
     }
@@ -118,7 +177,7 @@
             title.font = metrics.code
             title.text = text
             accessibilityLabel = text
-            codeX = DiffStyle.lineInset + metrics.gutterWidth(digits: digits)
+            codeX = metrics.codeX(digits: digits)
             if isBusy {
                 spinner.startAnimating()
             } else {
@@ -146,8 +205,9 @@
     /// A file's header: it sticks to the top while its file scrolls, and a tap folds the file. The table is wider than the
     /// screen, so `bar` is held to the visible width and moved back as the table scrolls sideways. A path too long for
     /// its room scrolls sideways in it, opening on the file's name at its end (Jai's feedback, build 305).
-    final class DiffFileHeader: UITableViewHeaderFooterView {
+    final class DiffFileHeader: UITableViewHeaderFooterView, UIScrollViewDelegate {
         static let identifier = "file"
+        private static let fadeWidth: CGFloat = 18
         private let bar = UIView()
         private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
         /// The path's room: the header's button for accessibility, holding the scroll the path moves in. A scroll view
@@ -156,6 +216,7 @@
         private let pathRoom = UIView()
         private let pathScroll = UIScrollView()
         private let path = UILabel()
+        private let pathFade = CAGradientLayer()
         private let change = UILabel()
         private let viewed = UIButton(type: .system)
         private var isViewed = false
@@ -181,6 +242,7 @@
             pathScroll.showsVerticalScrollIndicator = false
             pathScroll.alwaysBounceVertical = false
             pathScroll.scrollsToTop = false
+            pathScroll.delegate = self
             pathScroll.addSubview(path)
             pathRoom.addSubview(pathScroll)
             change.textAlignment = .right
@@ -267,11 +329,11 @@
             // Bounds and center, not frame: the chevron is turned when folded, and a turned view's frame is undefined.
             let chevronWidth = metrics.chevronSymbolSize + Space.xs
             chevron.bounds = CGRect(x: 0, y: 0, width: chevronWidth, height: height)
-            chevron.center = CGPoint(x: Space.sm + chevronWidth / 2, y: height / 2)
+            chevron.center = CGPoint(x: Space.xs + chevronWidth / 2, y: height / 2)
             viewed.frame = CGRect(x: width - metrics.viewedTarget, y: 0, width: metrics.viewedTarget, height: height)
             change.frame = CGRect(x: viewed.frame.minX - changeWidth, y: 0, width: changeWidth, height: height)
-            let pathX = Space.sm + chevronWidth + Space.sm
-            let room = max(0, change.frame.minX - pathX - Space.md)
+            let pathX = Space.xs + chevronWidth + Space.xs
+            let room = max(0, change.frame.minX - pathX - Space.sm)
             pathRoom.frame = CGRect(x: pathX, y: 0, width: room, height: height)
             pathScroll.frame = pathRoom.bounds
             if fittedWidth != room {
@@ -282,6 +344,41 @@
                 pathScroll.contentSize = path.frame.size
                 pathScroll.contentOffset = CGPoint(x: width - room, y: 0)
             }
+            updatePathFade()
+        }
+
+        func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            if scrollView === pathScroll {
+                updatePathFade()
+            }
+        }
+
+        /// Softens the scrolled edge of a long path so characters fade instead of hard-clipping mid-glyph.
+        private func updatePathFade() {
+            let room = pathRoom.bounds.width
+            let content = pathScroll.contentSize.width
+            guard room > 0, content > room + 0.5 else {
+                pathRoom.layer.mask = nil
+                return
+            }
+            let fadesLeading = pathScroll.contentOffset.x > 1
+            let fadesTrailing = pathScroll.contentOffset.x + room < content - 1
+            guard fadesLeading || fadesTrailing else {
+                pathRoom.layer.mask = nil
+                return
+            }
+            let stop = min(0.25, Double(Self.fadeWidth / room))
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            pathFade.frame = pathRoom.bounds
+            pathFade.startPoint = CGPoint(x: 0, y: 0.5)
+            pathFade.endPoint = CGPoint(x: 1, y: 0.5)
+            let clear = UIColor.clear.cgColor
+            let solid = UIColor.black.cgColor
+            pathFade.colors = [fadesLeading ? clear : solid, solid, solid, fadesTrailing ? clear : solid]
+            pathFade.locations = [0, NSNumber(value: stop), NSNumber(value: 1 - stop), 1]
+            pathRoom.layer.mask = pathFade
+            CATransaction.commit()
         }
 
         @objc private func tapped() {
@@ -369,20 +466,23 @@
         let composing: Int?
         let topInset: CGFloat
         let font: DiffFont
+        var lineNumbers: DiffLineNumbers = .standard
         let onContent: () -> Void
         let actions: DiffActions
 
         func makeUIView(context _: Context) -> DiffTableContainer {
-            DiffTableContainer(
+            let container = DiffTableContainer(
                 document: document, rows: rows, viewed: viewed, font: font, onContent: onContent, actions: actions
             )
+            container.update(font: font, lineNumbers: lineNumbers)
+            return container
         }
 
         func updateUIView(_ uiView: DiffTableContainer, context: Context) {
             // `.scrollDisabled` for a diff inside a page that scrolls, Settings' preview: the page takes the swipe.
             uiView.isScrollEnabled = context.environment.isScrollEnabled
             uiView.table.isScrollEnabled = context.environment.isScrollEnabled
-            uiView.update(font: font)
+            uiView.update(font: font, lineNumbers: lineNumbers)
             uiView.update(document: document, rows: rows)
             uiView.update(viewed: viewed)
             uiView.update(topInset: topInset)

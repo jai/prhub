@@ -173,7 +173,7 @@ all of them are in scope. A new screen adds a row here and a step in `PRHubScree
 | PR diff | PRs → a PR → Review changes, or Files changed | `PRDiffScreen`, `DiffTableView`, `PRDiffPage`, `PRNavigator`, `PRReviewActions` |
 | Settings | Settings; signed in: account, GitHub access, Anthropic key, Sign out, Delete account | `PRHubSettingsView`, `PRPageBlock`, `PRValueLine`, `AnthropicKeySection`, `DeleteAccountSheet` |
 | GitHub access | Settings, signed in: each account the PRHub App is installed on (its repositories, Suspended), each opening its settings on GitHub, then Add another account; read again on every foreground | `GitHubAccessBlock`, `GitHubInstallationLine`, `PRAvatar`, `StatusChip` |
-| Diff font | Settings → Diff font: a preview, the size (9 to 20 pt) and the face; every diff and code view follows it | `DiffFontSection`, `PRPageBlock`, `DiffFont` |
+| Diff display | Settings → Diff display, and the diff toolbar's `Aa` popover: wrapping (Wrap vs Scroll), line numbers (Compact, Both, Off), font size (9 to 20 pt, with Compact/Default/Large presets) and face | `DiffDisplayButton`, `DiffFontSection`, `PRPageBlock`, `DiffFont`, `DiffLineNumbers` |
 | No PRs yet | PRs, hosted, nothing listed: where the App is installed, and where it is missing or suspended | `PREmptyHint` in `PRsView` |
 | iPad | the phone's tabs, every orientation; a regular width puts the list beside the PR | `PRsSplitView`, `PRDiffShortcuts`; `readableContentWidth()` centres scroll views |
 
@@ -263,15 +263,16 @@ content's size: when the content grows or shrinks, the heading moves with it. "C
 and text size. Its chevron is the same size folded or open, and its viewed mark is about the path's size and grows with
 it, in a tap target of 44 pt at least, the header row's height, that never
 moves the path or the counts. A path too long for its row shrinks first, down to the code's size and no smaller, then
-scrolls sideways in its room, opening at its end, so the file's name is what shows and the folders are a swipe away;
-the whole path is also in the Files panel.
+scrolls sideways in its room, opening at its end with a soft fade on any scrolled edge so the file's name is what shows
+and the folders are a swipe away; the whole path is also in the Files panel.
 
 **Long lines wrap.** A line too long for the diff wraps in the diff's width, so every line is read to its end by
 scrolling down and nothing scrolls sideways: a sideways scroll of a tall diff fights the scroll down and the back swipe.
 It breaks at a word's end where the line has words (prose in a README, a comment, a string, code), and wherever the
 row ends where it has hardly a space, fewer than one in sixteen characters (minified code and data), so those rows are
-full. The rows after the first are set in two columns past the line's own indentation, at most a quarter of the width,
-so a wrapped line reads as one line and the file's shape stays. The line's numbers stay beside its first row.
+full. Leading indentation on wrapped code lines is applied via paragraph indentation (at most a third of the room on the
+first row and a quarter on continuation rows) so deeply indented tokens never wrap onto a blank first line below their
+line number and `+`/`-` marker. The line's numbers and sign stay beside its first row.
 A tab is four columns. A line that opens cut, a minified file's one line, is drawn a kilobyte a row
 (`DiffDocument.pieceBytes`), each piece ending after a space, a comma or a semicolon where it can: no megabyte is laid
 out at once. A minified line of more than a kilobyte, and any line of more than four (`DiffDocument.wholeBytes`),
@@ -303,10 +304,11 @@ has no pending reviews the line takes no comment.
 **The diff stops at its sideways edges.** With Wrap lines off, the code stops at its left and right edges, with no
 bounce, so the file header and the threads and notes, which stay where the screen is, are never pulled off it.
 
-**Diff line numbers.** Two quiet, right-aligned columns precede the code: old line, then new line. Added lines have
-only a new number, removed lines only an old one, and context lines have both. Headers and metadata have neither.
-The columns use the diff font and grow to fit the largest line number in the diff, with at least three digits of
-space per column and `Space.sm` after each. With Wrap lines off, line numbers scroll sideways with their code.
+**Diff line numbers.** Configurable via `DiffLineNumbers` (the diff toolbar's `Aa` popover and Settings → Diff display):
+**Compact** (default on iOS: one tight right-aligned column showing the new line number, or the old one on deletions),
+**Both** (default on macOS: old and new columns side by side), or **Off** (hidden for maximum code width). A dedicated
+single-column `+`/`-` gutter marker separates the line numbers from the code. With Wrap lines off, line numbers scroll
+sideways with their code.
 
 **The diff font.** Code (a diff, a code block, a line quoted in the comment box) is `DiffFont`: one monospaced face and
 a size, chosen in Settings → Diff font and kept on the device. The default is the `code` token, the system's monospaced
