@@ -63,6 +63,7 @@ test("a person's env acts with their token, under their own objects and R2 prefi
     feedback: false,
     push: false,
     webhooks: false,
+    search: false,
   });
 });
 

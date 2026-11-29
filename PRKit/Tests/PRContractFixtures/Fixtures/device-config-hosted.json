@@ -5,7 +5,8 @@
     "rewrite": false,
     "feedback": false,
     "push": false,
-    "webhooks": false
+    "webhooks": false,
+    "search": false
   },
   "login": "octocat",
   "limits": {

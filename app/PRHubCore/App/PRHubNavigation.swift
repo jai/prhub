@@ -4,6 +4,8 @@ import PRKit
 
 public enum PRHubTab: Hashable, Sendable {
     case prs
+    /// Full-text search over the user's D1 PR index (`features.search`).
+    case search
     /// The Worker's feature requests, when it serves them (`features.feedback`).
     case feedback
     case settings
@@ -36,7 +38,7 @@ public final class PRHubNavigation {
         selectedTab = .settings
     }
 
-    func showPullRequest(_ ref: PullRequestRef) {
+    public func showPullRequest(_ ref: PullRequestRef) {
         pullRequests?.open(ref)
         selectedTab = .prs
     }

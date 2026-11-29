@@ -47,6 +47,7 @@ import {
   randomToken,
 } from "./token-crypto.ts";
 import { verifySignature } from "./webhook.ts";
+import { deleteSearchUser, searchUserKeyForHostedId } from "./search-index.ts";
 import { checkAnthropicKey, createAskResources } from "./ask-setup.ts";
 import { onApiKey } from "./agent-container.ts";
 import type { IpLimit } from "./account.ts";
@@ -276,7 +277,14 @@ export function servicesOf(env: Env): HostedServices {
     signIns: { begin: (id, pending) => signIn(id).begin(pending), take: (id) => signIn(id).take() },
     index: (userId) => userIndex(env, userId),
     installation: (id) => installationOf(env, id),
-    deleteStored: (userId) => deletePrefix(env.DIFFS, `users/${userId}/`),
+    deleteStored: async (userId) => {
+      await deletePrefix(env.DIFFS, `users/${userId}/`);
+      if (env.SEARCH_DB) {
+        await deleteSearchUser(env.SEARCH_DB, searchUserKeyForHostedId(userId)).catch(
+          (error: unknown) => console.error("search user cleanup failed", error),
+        );
+      }
+    },
     forgetJobs: async (userId) => {
       const name = userObjectName(userId);
       await env.AI_JOBS.get(env.AI_JOBS.idFromName(name)).forget();

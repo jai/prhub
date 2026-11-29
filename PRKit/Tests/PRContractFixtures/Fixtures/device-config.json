@@ -5,7 +5,8 @@
     "rewrite": true,
     "feedback": false,
     "push": true,
-    "webhooks": false
+    "webhooks": false,
+    "search": false
   },
   "login": "alex",
   "orgs": [

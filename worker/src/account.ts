@@ -39,6 +39,7 @@ import {
   type LimitDecision,
 } from "./limit-counter.ts";
 import { durationOf, LimitName, limitsOf } from "./limits.ts";
+import { deleteSearchRepos, searchUserKeyForHostedId, upsertSearchItems } from "./search-index.ts";
 
 /** Each person's safety-net poll, and the refresh that keeps their 6-month refresh token alive. */
 function pollMs(env: Env): number {
@@ -212,6 +213,11 @@ export class Installation extends DurableObject<Env> {
       deliver: (userId, target, login) => deliver(env, userId, target, login),
       dropRepos: async (userId, repos) => {
         await userIndex(env, userId).dropRepos(repos);
+        if (env.SEARCH_DB) {
+          await deleteSearchRepos(env.SEARCH_DB, searchUserKeyForHostedId(userId), repos).catch(
+            (error: unknown) => console.error("search repo cleanup failed", error),
+          );
+        }
       },
       canSee: (userId, repo) => canSee(env, userId, repo),
     });
@@ -273,6 +279,11 @@ async function deliver(
   const index = userIndex(env, userId);
   if (target.kind === "pr") {
     await index.mark(target.repo, target.number, isInvolved(target, login));
+    if (env.SEARCH_DB && target.searchItem) {
+      await upsertSearchItems(env.SEARCH_DB, searchUserKeyForHostedId(userId), [
+        target.searchItem,
+      ]).catch((error: unknown) => console.error("search webhook upsert failed", error));
+    }
   } else {
     await index.markHead(target.repo as RepoFullName, target.sha);
   }

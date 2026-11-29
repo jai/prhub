@@ -18,7 +18,7 @@ describe("GET /about routes", () => {
     expect(statusResponse.headers.get("cache-control")).toBe("no-store");
     const status = await statusResponse.json<AboutStatus>();
     expect(status.components.worker).toBe("live");
-    expect(status.components.search_d1).toBe("unbuilt");
-    expect(status.summary.planned).toBe(3);
+    expect(status.components.search_d1).toBe("live");
+    expect(status.summary.planned).toBe(0);
   });
 });

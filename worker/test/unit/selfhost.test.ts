@@ -62,6 +62,7 @@ test("a Worker with only a GitHub token serves the PR list and nothing more", ()
       feedback: false,
       push: false,
       webhooks: false,
+      search: false,
     },
     login: "alex",
     limits: {
@@ -108,6 +109,7 @@ test("each feature follows what serves it", () => {
     feedback: false,
     push: true,
     webhooks: false,
+    search: false,
   });
   assert.deepEqual(selfHosted.orgs, ["acme", "beta"]);
   const jai = deviceConfig(
@@ -134,6 +136,7 @@ test("each feature follows what serves it", () => {
     feedback: true,
     push: true,
     webhooks: true,
+    search: false,
   });
   assert.equal("orgs" in jai, false);
   assert.equal(deviceConfig(env({ ...ask }), null).features.ask_ai, false, "Ask needs a key");

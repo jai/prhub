@@ -2,6 +2,14 @@
 // Contract: docs/api.md.
 import { aboutResponse, aboutStatusResponse } from "./about.ts";
 import { statesRoute } from "./pr-states";
+import {
+  backfillSearchIndex,
+  parseSearchQueryParams,
+  querySearchIndex,
+  type SearchPrItem,
+  searchUserKey,
+  upsertSearchItems,
+} from "./search-index.ts";
 import { worldviewResponse } from "./worldview.ts";
 import { AiJobs, type AiJob } from "./ai-jobs";
 import { appLatest } from "./app-latest";
@@ -178,6 +186,56 @@ function notConfigured(what: string): Response {
   return Response.json({ error: `${what} is not set up on this Worker.` }, { status: 404 });
 }
 
+/** `GET /prs/search`: searches the user's D1 FTS5 PR index, seeding open PRs & triggering backfill once. */
+async function searchRoute(
+  searchParams: URLSearchParams,
+  env: Env,
+  context: ExecutionContext,
+): Promise<Response> {
+  if (!env.SEARCH_DB) {
+    return notConfigured("Search");
+  }
+  const userId = searchUserKey(env);
+  const options = parseSearchQueryParams(searchParams);
+  let result = await querySearchIndex(env.SEARCH_DB, userId, options);
+  if (result.backfilled_at === null) {
+    if (result.indexed_count === 0) {
+      const open = await prIndex(env)
+        .rows()
+        .catch(() => ({ prs: [], synced_at: 0 }));
+      const seedItems: SearchPrItem[] = [];
+      for (const row of open.prs) {
+        const repo = parseRepoFullName(row.repo);
+        if (!repo) {
+          continue;
+        }
+        seedItems.push({
+          repo,
+          number: row.number,
+          title: row.title,
+          state: "open",
+          author: row.status?.author ?? "unknown",
+          updated_at: new Date(open.synced_at || Date.now()).toISOString(),
+        });
+      }
+      if (seedItems.length > 0) {
+        await upsertSearchItems(env.SEARCH_DB, userId, seedItems);
+        result = await querySearchIndex(env.SEARCH_DB, userId, options);
+      }
+    }
+    const skipBackfill = searchParams.get("sync") === "0";
+    if (!skipBackfill) {
+      context.waitUntil(
+        backfillSearchIndex(env).catch((error: unknown) =>
+          console.error("search backfill failed", error),
+        ),
+      );
+      result = { ...result, syncing: true };
+    }
+  }
+  return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+}
+
 /** Off without `WEBHOOK_SECRET`: the one-minute poll then does it all. */
 async function receiveWebhook(request: Request, env: Env): Promise<Response> {
   if (!isSet(env.WEBHOOK_SECRET)) {
@@ -193,6 +251,11 @@ async function receiveWebhook(request: Request, env: Env): Promise<Response> {
   const mark = parseDelivery(request.headers.get("X-GitHub-Event"), text, await githubLogin(env));
   if (mark) {
     await prIndex(env).mark(mark.repo, mark.number, mark.involved);
+    if (env.SEARCH_DB && mark.searchItem) {
+      await upsertSearchItems(env.SEARCH_DB, searchUserKey(env), [mark.searchItem]).catch(
+        (error: unknown) => console.error("search webhook upsert failed", error),
+      );
+    }
   }
   return new Response(null, { status: 202 });
 }
@@ -693,6 +756,16 @@ async function serveAuthorized(
   context: ExecutionContext,
 ): Promise<Response> {
   const { pathname, searchParams } = new URL(request.url);
+  if (pathname === "/prs/search" && request.method === "GET") {
+    return searchRoute(searchParams, env, context);
+  }
+  if (pathname === "/prs/search/sync" && request.method === "POST") {
+    if (!env.SEARCH_DB) {
+      return notConfigured("Search");
+    }
+    const result = await backfillSearchIndex(env, { force: searchParams.get("force") === "1" });
+    return Response.json(result, { headers: { "Cache-Control": "no-store" } });
+  }
   if (pathname === "/prs/merged") {
     const kind = searchParams.get("of") === "reviewed" ? "reviewed" : "mine";
     return Response.json({ prs: await mergedPullRequests(env, kind) });
@@ -793,7 +866,7 @@ export default {
     if (pathname === "/") {
       return new Response("hello world\n");
     }
-    if (request.method === "GET") {
+    if (request.method === "GET" || request.method === "HEAD") {
       if (pathname === "/about" || pathname === "/about/") {
         return aboutResponse();
       }

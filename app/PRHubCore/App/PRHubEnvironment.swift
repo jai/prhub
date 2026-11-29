@@ -25,6 +25,8 @@ public final class PRHubEnvironment {
 
     public let connection: WorkerConnection
     public let prs: PRKitController
+    /// Full-text PR search over the user's D1 index (`GET /prs/search`), or local sample search in sample mode.
+    public let search: PRSearchModel
     /// PR writes and questions saved on the device until the Worker has them. None for the samples or a check.
     @ObservationIgnored let outbox: PRHubOutbox?
     public let navigation: PRHubNavigation
@@ -101,6 +103,7 @@ public final class PRHubEnvironment {
             samples: nil, usage: usage
         )
         prs = PRKitController(host: host, storage: storage.prs)
+        search = PRSearchModel(client: prs.client)
         let outbox = makeOutbox(prs.client)
         host.outbox = outbox
         outbox.kit = prs
@@ -153,6 +156,7 @@ public final class PRHubEnvironment {
         host.transportOverride = transport
         self.connection = connection
         prs = PRKitController(host: host, storage: storage.prs, network: network)
+        search = PRSearchModel(client: prs.client, samples: samples)
         self.outbox = nil
         self.isSample = isSample
         navigation = PRHubNavigation(pullRequests: prs)

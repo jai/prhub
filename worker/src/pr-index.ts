@@ -75,6 +75,7 @@ import {
 } from "./ids";
 import { putVersioned, storeDiff } from "./versioned";
 import { newRateLimitState } from "./rate-limit";
+import { normalizeSearchState, searchUserKey, upsertSearchItems } from "./search-index.ts";
 import { DEFAULT_CONTEXT } from "./key-lines";
 import { onSubscription } from "./agent-container";
 import { OPEN_LISTS } from "./vocab";
@@ -1098,6 +1099,18 @@ export class PrIndex extends DurableObject<Env> {
     );
     if (held?.detail_version !== detailVersion) {
       this.setMeta("changed_at", Date.now());
+    }
+    if (env.SEARCH_DB) {
+      await upsertSearchItems(env.SEARCH_DB, searchUserKey(env), [
+        {
+          repo: pr.repo,
+          number: pr.number,
+          title: pr.title,
+          state: normalizeSearchState(pr.detail.state),
+          author: pr.status.author ?? pr.detail.author?.login ?? "unknown",
+          updated_at: pr.updatedAt,
+        },
+      ]).catch((error: unknown) => console.error("search store upsert failed", error));
     }
   }
 

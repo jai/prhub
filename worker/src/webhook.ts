@@ -1,10 +1,13 @@
 import { parseRepoFullName, type RepoFullName } from "./ids.ts";
+import { parseWebhookSearchItem, type SearchPrItem } from "./search-index.ts";
 /** A delivery says a PR may have changed, never what it is now: the index reads GitHub for that. */
 export interface PullRequestMark {
   repo: RepoFullName;
   number: number;
   /** Jai is the author or a requested reviewer, so a PR the index does not hold yet still counts. */
   involved: boolean;
+  /** Searchable metadata extracted directly from the webhook payload (zero GitHub API calls). */
+  searchItem?: SearchPrItem;
 }
 
 interface Payload {
@@ -61,17 +64,14 @@ export function parseDelivery(
   if (!event || (!isComment && !PULL_REQUEST_EVENTS.has(event))) {
     return null;
   }
-  const {
-    repository,
-    requested_reviewer: requested,
-    issue,
-    pull_request: pr,
-  } = JSON.parse(body) as Payload;
+  const parsedBody = JSON.parse(body) as Payload;
+  const { repository, requested_reviewer: requested, issue, pull_request: pr } = parsedBody;
   const number = isComment ? (issue?.pull_request ? issue.number : undefined) : pr?.number;
   const repo = parseRepoFullName(repository?.full_name);
   if (!repo || !number) {
     return null;
   }
+  const searchItem = parseWebhookSearchItem(event, parsedBody) ?? undefined;
   return {
     repo,
     number,
@@ -80,5 +80,6 @@ export function parseDelivery(
       issue?.user?.login === login ||
       requested?.login === login ||
       (pr?.requested_reviewers ?? []).some((reviewer) => reviewer.login === login),
+    ...(searchItem ? { searchItem } : {}),
   };
 }

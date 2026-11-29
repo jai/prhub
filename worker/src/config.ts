@@ -22,6 +22,7 @@ export interface DeviceConfig {
     feedback: boolean;
     push: boolean;
     webhooks: boolean;
+    search: boolean;
   };
   /** Whose PRs these are. Null when GitHub could not be asked. */
   login: string | null;
@@ -102,6 +103,7 @@ export function deviceConfig(env: Env, login: string | null, latest?: AppLatest)
       feedback: featureKitConfigured(env),
       push: pushMode(env) !== "none",
       webhooks: isSet(env.WEBHOOK_SECRET),
+      search: env.SEARCH_DB !== undefined,
     },
     login,
     ...(orgs.length > 0 ? { orgs } : {}),

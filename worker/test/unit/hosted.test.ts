@@ -696,6 +696,7 @@ test("a person's own Anthropic key turns AI on for them alone, sealed and never 
     feedback: false,
     push: false,
     webhooks: false,
+    search: false,
   });
   assert.equal(deviceConfig(bobAuth.env, "bob").features.key_lines, false);
   assert.equal(aliceAuth.session.hasAnthropicKey, true);

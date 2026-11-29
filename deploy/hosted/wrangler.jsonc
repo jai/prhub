@@ -60,5 +60,12 @@
       "constraints": { "regions": ["WNAM", "ENAM"] }
     }
   ],
-  "r2_buckets": [{ "binding": "DIFFS", "bucket_name": "prhub-hosted" }]
+  "r2_buckets": [{ "binding": "DIFFS", "bucket_name": "prhub-hosted" }],
+  "d1_databases": [
+    {
+      "binding": "SEARCH_DB",
+      "database_name": "prhub-search",
+      "database_id": "ba0b80a7-6ac8-482f-a525-c841e2d1bbcf"
+    }
+  ]
 }

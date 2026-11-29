@@ -216,6 +216,36 @@ public struct PRViewerClient: Sendable {
         ).prs
     }
 
+    /// Queries the user's D1 FTS5 PR search index (`GET /prs/search`).
+    public func searchPullRequests(
+        query: String, state: PRSearchFilter = .all, repo: String? = nil, limit: Int = 30
+    ) async throws -> PRSearchResponse {
+        var params: [String: String] = ["limit": String(limit)]
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            params["q"] = trimmed
+        }
+        if let value = state.queryValue {
+            params["state"] = value
+        }
+        if let repo, !repo.isEmpty {
+            params["repo"] = repo
+        }
+        return try await decode(
+            PRSearchResponse.self, from: get(path: "prs/search", query: params), path: "prs/search"
+        )
+    }
+
+    /// Triggers a rate-limit-aware backfill of the user's D1 PR search index (`POST /prs/search/sync`).
+    public func syncPullRequestSearch(force: Bool = false) async throws -> PRSearchSyncResponse {
+        let path = "prs/search/sync"
+        var request = try await authorized(path: path, query: force ? ["force": "1"] : [:])
+        request.httpMethod = "POST"
+        let (data, response) = try await fetch(request, path: path)
+        try await check(response, body: data, path: path)
+        return try decode(PRSearchSyncResponse.self, from: data, path: path)
+    }
+
     public func diff(_ row: PullRequestRow) async throws -> Data {
         try await get(path: "prs/\(row.repo)/\(row.number)/diff", query: ["revision": row.revision])
     }

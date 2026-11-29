@@ -6,6 +6,8 @@ import Synchronization
 public enum PRRequestArea: String, CaseIterable, Sendable {
     /// The list: `prs`, `prs/merged`.
     case prs
+    /// The D1 full-text search index: `prs/search`, `prs/search/sync`.
+    case search
     case detail
     case diff
     case ask
@@ -30,6 +32,7 @@ public enum PRRequestArea: String, CaseIterable, Sendable {
     public init(path: String) {
         let parts = path.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
         switch parts.first {
+        case "prs" where parts.count >= 2 && parts[1] == "search": self = .search
         case "prs" where parts.count <= 2: self = .prs
         case "prs" where parts.count >= 5: self = Self.pullRequestKinds[parts[4]] ?? .other
         case "repos": self = .repos
@@ -49,7 +52,7 @@ public enum PRRequestArea: String, CaseIterable, Sendable {
     public var isPullRequest: Bool {
         switch self {
         case .prs, .detail, .diff, .ask, .write, .keyLines, .rewrite, .summary: true
-        case .repos, .feedback, .config, .device, .account, .other: false
+        case .search, .repos, .feedback, .config, .device, .account, .other: false
         }
     }
 }

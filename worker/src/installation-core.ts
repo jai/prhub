@@ -10,10 +10,18 @@
  * delivery for them then waits for their token's answer, and is dropped when it says no.
  */
 import type { RepoFullName, Sha } from "./ids.ts";
+import type { SearchPrItem } from "./search-index.ts";
 
 /** What a delivery asks of a person's index: read this PR, or the PRs at this head (a check suite or a status). */
 export type DeliveryTarget =
-  | { kind: "pr"; repo: RepoFullName; number: number; author: string | null; reviewers: string[] }
+  | {
+      kind: "pr";
+      repo: RepoFullName;
+      number: number;
+      author: string | null;
+      reviewers: string[];
+      searchItem?: SearchPrItem;
+    }
   | { kind: "head"; repo: RepoFullName; sha: Sha };
 
 export interface Member {

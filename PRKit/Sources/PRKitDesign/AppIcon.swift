@@ -116,6 +116,7 @@ public enum AppIcon: String {
     case share = "square.and.arrow.up"
     case delete = "trash"
     case list = "list.bullet.rectangle"
+    case search = "magnifyingglass"
     case details = "sidebar.right"
     case alertSent = "bell"
     case messageSent = "message"

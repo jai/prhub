@@ -265,7 +265,7 @@ public enum AlertsAnswer: String, CaseIterable, Sendable {
 }
 
 public enum AnalyticsScreen: String, CaseIterable, Sendable {
-    case onboarding, samples, prs, feedback, settings
+    case onboarding, samples, prs, search, feedback, settings
     case signedOut = "signed_out"
 }
 

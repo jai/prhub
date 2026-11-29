@@ -53,7 +53,7 @@
             }
             // `-PRHubPaired`, the one fixture mode left.
             let servesFeedback = arguments.contains("-PRHubFeedback")
-            let features: Set<DeviceFeature> = [.askAI, .keyLines, .rewrite, .push]
+            let features: Set<DeviceFeature> = [.askAI, .keyLines, .rewrite, .push, .search]
             let environment = PRHubEnvironment.offline(
                 config: DeviceConfig(
                     features: servesFeedback ? features.union([.feedback]) : features, login: PRSampleSet.prHubLogin
@@ -247,7 +247,7 @@
             let now = state.withLock { $0 }
             let ai: Set<DeviceFeature> = now.anthropicKey ? [.keyLines, .rewrite, .askAI] : []
             return DeviceConfig(
-                features: ai.union([.push, .webhooks]), login: PRSampleSet.prHubLogin, hosted: true,
+                features: ai.union([.push, .webhooks, .search]), login: PRSampleSet.prHubLogin, hosted: true,
                 account: DeviceConfig.Account(
                     state: now.signedOut ? .signedOut : .signedIn, login: PRSampleSet.prHubLogin, userId: "4242",
                     anthropicKey: now.anthropicKey, reason: now.signedOut ? "revoked" : nil, linearKey: now.linearKey

@@ -1,5 +1,7 @@
 import FeatureKit
 import PRHubCore
+import PRKit
+import PRKitDesign
 import SwiftUI
 
 /// PRHub's window: onboarding until the phone is signed in with GitHub or paired with a pr-worker, then the PRs and
@@ -156,7 +158,15 @@ private struct PRHubTabs: View {
 
     #if os(iOS)
         private var tabs: [PRHubTab] {
-            environment.connection.config?.isOn(.feedback) == true ? [.prs, .feedback, .settings] : [.prs, .settings]
+            var shown: [PRHubTab] = [.prs]
+            if environment.connection.config?.isOn(.search) == true || environment.isSample {
+                shown.append(.search)
+            }
+            if environment.connection.config?.isOn(.feedback) == true {
+                shown.append(.feedback)
+            }
+            shown.append(.settings)
+            return shown
         }
 
         /// What the Feedback tab says of its badge: iOS 26 reads no badge out of a tab (iOS 27 says "1 item"), so
@@ -175,6 +185,17 @@ private struct PRHubTabs: View {
                         .prKitOfflineBanner(environment.prs)
                 }
                 .accessibilityIdentifier(PRHubTab.prs.identifier)
+                if tabs.contains(.search) {
+                    Tab("Search", systemImage: AppIcon.search.symbol, value: PRHubTab.search) {
+                        NavigationStack {
+                            PRSearchView(model: environment.search) { ref in
+                                environment.navigation.showPullRequest(ref)
+                            }
+                        }
+                        .prKitOfflineBanner(environment.prs)
+                    }
+                    .accessibilityIdentifier(PRHubTab.search.identifier)
+                }
                 if tabs.contains(.feedback) {
                     Tab("Feedback", systemImage: AppIcon.conversation.symbol, value: PRHubTab.feedback) {
                         FeatureRequestsView(model: environment.feedback)
@@ -306,6 +327,7 @@ private extension PRHubTab {
     var analyticsScreen: AnalyticsScreen {
         switch self {
         case .prs: .prs
+        case .search: .search
         case .feedback: .feedback
         case .settings: .settings
         }
@@ -316,6 +338,7 @@ private extension PRHubTab {
         var identifier: String {
             switch self {
             case .prs: "prhub-tab-prs"
+            case .search: "prhub-tab-search"
             case .feedback: "prhub-tab-feedback"
             case .settings: "prhub-tab-settings"
             }

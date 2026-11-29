@@ -8,6 +8,7 @@ public enum DeviceFeature: String, CaseIterable, Sendable {
     case feedback
     case push
     case webhooks
+    case search
 
     var title: String {
         switch self {
@@ -17,6 +18,7 @@ public enum DeviceFeature: String, CaseIterable, Sendable {
         case .feedback: "Feedback"
         case .push: "Push"
         case .webhooks: "Webhooks"
+        case .search: "Search"
         }
     }
 }

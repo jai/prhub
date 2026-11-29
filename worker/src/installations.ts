@@ -6,6 +6,7 @@ import { z } from "zod";
 import type { DeliveryTarget, Member } from "./installation-core.ts";
 import { parseRepoFullName, parseSha, type RepoFullName } from "./ids.ts";
 import type { Fetch } from "./oauth.ts";
+import { parseWebhookSearchItem } from "./search-index.ts";
 
 /** What the hosted webhook can do with one delivery. */
 export type AppDelivery =
@@ -131,9 +132,17 @@ function targetOf(event: string, repo: RepoFullName, payload: unknown): Delivery
     return null;
   }
   const { pull_request: pr, issue, requested_reviewer: requested } = parsed.data;
+  const searchItem = parseWebhookSearchItem(event, payload) ?? undefined;
   if (event === "issue_comment") {
     return issue?.pull_request
-      ? { kind: "pr", repo, number: issue.number, author: issue.user?.login ?? null, reviewers: [] }
+      ? {
+          kind: "pr",
+          repo,
+          number: issue.number,
+          author: issue.user?.login ?? null,
+          reviewers: [],
+          ...(searchItem ? { searchItem } : {}),
+        }
       : null;
   }
   if (!pr) {
@@ -143,7 +152,14 @@ function targetOf(event: string, repo: RepoFullName, payload: unknown): Delivery
     ...(pr.requested_reviewers ?? []).map((reviewer) => reviewer.login),
     requested?.login,
   ].filter((login): login is string => typeof login === "string");
-  return { kind: "pr", repo, number: pr.number, author: pr.user?.login ?? null, reviewers };
+  return {
+    kind: "pr",
+    repo,
+    number: pr.number,
+    author: pr.user?.login ?? null,
+    reviewers,
+    ...(searchItem ? { searchItem } : {}),
+  };
 }
 
 /** Pages read of each list; past them a person sees the rest through the poll. */

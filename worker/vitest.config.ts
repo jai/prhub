@@ -41,6 +41,7 @@ export default defineConfig({
                 APP_LATEST_URL: "off",
               },
               r2Buckets: ["DIFFS"],
+              d1Databases: ["SEARCH_DB"],
               durableObjects: {
                 PR_INDEX: { className: "PrIndex", useSQLite: true },
                 AI_JOBS: { className: "AiJobs", useSQLite: true },

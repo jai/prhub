@@ -59,6 +59,17 @@ struct PRHubApp: App {
             // Room for the list and a chat beside it.
             .defaultSize(width: 920, height: 720)
             .keyboardShortcut("f", modifiers: [.command, .shift])
+            Window("Search PRs", id: PRHubMacSearch.windowID) {
+                Self.windowContent { environment in
+                    PRHubMacSearch(environment: environment)
+                        .prKitOfflineBanner(environment.prs)
+                }
+                .handlesExternalEvents(preferring: MacExternalEvents.none, allowing: MacExternalEvents.none)
+                .symbolVariant(DesignTokens.iconVariant)
+                .preferredColorScheme(Self.fixtureColorScheme)
+            }
+            .defaultSize(width: 720, height: 640)
+            .keyboardShortcut("k", modifiers: [.command, .shift])
             Settings {
                 Self.windowContent { PRHubMacSettings(environment: $0) }
                     .handlesExternalEvents(preferring: MacExternalEvents.none, allowing: MacExternalEvents.none)

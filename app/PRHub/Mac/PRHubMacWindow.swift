@@ -25,6 +25,19 @@ struct PRHubMacWindow: View {
             .id(textScale)
             .frame(minWidth: 720, minHeight: 480)
             .toolbar {
+                if environment.connection.config?.isOn(.search) == true || environment.isSample {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            openWindow(id: PRHubMacSearch.windowID)
+                        } label: {
+                            Label("Search", systemImage: AppIcon.search.symbol)
+                        }
+                        .labelStyle(.titleAndIcon)
+                        .help("Search indexed pull requests (⇧⌘K)")
+                        .accessibilityLabel("Search")
+                        .accessibilityIdentifier("prhub-mac-search")
+                    }
+                }
                 if environment.connection.config?.isOn(.feedback) == true {
                     let waiting = environment.feedback.needsAttentionCount
                     ToolbarItem(placement: .primaryAction) {
@@ -58,6 +71,8 @@ struct PRHubMacWindow: View {
                 environment.navigation.selectedTab = .prs
                 if tab == .settings {
                     openSettings()
+                } else if tab == .search {
+                    openWindow(id: PRHubMacSearch.windowID)
                 } else {
                     openWindow(id: PRHubMacFeedback.windowID)
                 }
