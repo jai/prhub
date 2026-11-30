@@ -44,6 +44,10 @@ public enum PRWorkerError: LocalizedError, Equatable, Sendable {
     public init(status: Int, body: Data, area: PRRequestArea) {
         if let refusal = try? JSONDecoder().decode(WorkerRefusal.self, from: body) {
             self = .refused(refusal.error, isPermanent: PRWorkerError(status: status).isPermanent)
+        } else if let coded = try? JSONDecoder().decode(WorkerCodedRefusal.self, from: body),
+                  coded.error.code == "invalid_model_choice"
+        {
+            self = .refused(coded.error.message, isPermanent: PRWorkerError(status: status).isPermanent)
         } else if status == 404 || status == 410, !area.isPullRequest {
             self = .unreachable(area)
         } else {
@@ -82,4 +86,14 @@ public enum PRWorkerError: LocalizedError, Equatable, Sendable {
 /// `{"error": "…"}`: a PR route's refusal, in words for the phone.
 private struct WorkerRefusal: Decodable {
     let error: String
+}
+
+/// `{"error": {"code": "invalid_model_choice", "message": "…"}}`: a structured refusal whose message is shown.
+private struct WorkerCodedRefusal: Decodable {
+    struct Detail: Decodable {
+        let code: String
+        let message: String
+    }
+
+    let error: Detail
 }

@@ -19,11 +19,17 @@ public struct PRAskQuestion: Encodable, Equatable, Sendable {
     public let question: String
     public let head: String
     public let anchor: Anchor?
+    public let model: String?
+    public let effort: String?
 
-    public init(question: String, head: String, anchor: Anchor?) {
+    public init(
+        question: String, head: String, anchor: Anchor?, model: String? = nil, effort: String? = nil
+    ) {
         self.question = question
         self.head = head
         self.anchor = anchor
+        self.model = model
+        self.effort = effort
     }
 }
 
@@ -189,9 +195,11 @@ public struct PRAskChat: Decodable, Equatable, Sendable {
     public var activity: String?
     public var problem: String?
     public var costCents: Int?
+    public var model: String?
+    public var effort: String?
 
     private enum CodingKeys: String, CodingKey {
-        case messages, isWorking, activity, problem, costCents
+        case messages, isWorking, activity, problem, costCents, model, effort
     }
 
     /// `costCents` is read as a number and rounded: a Worker that sends hundredths of a cent must not make the whole
@@ -203,13 +211,20 @@ public struct PRAskChat: Decodable, Equatable, Sendable {
         activity = try container.decodeIfPresent(String.self, forKey: .activity)
         problem = try container.decodeIfPresent(String.self, forKey: .problem)
         costCents = try container.decodeIfPresent(Double.self, forKey: .costCents).map { Int($0.rounded()) }
+        model = try container.decodeIfPresent(String.self, forKey: .model)
+        effort = try container.decodeIfPresent(String.self, forKey: .effort)
     }
 
-    public init(messages: [Message], isWorking: Bool, activity: String?, problem: String?, costCents: Int?) {
+    public init(
+        messages: [Message], isWorking: Bool, activity: String?, problem: String?, costCents: Int?,
+        model: String? = nil, effort: String? = nil
+    ) {
         self.messages = messages
         self.isWorking = isWorking
         self.activity = activity
         self.problem = problem
         self.costCents = costCents
+        self.model = model
+        self.effort = effort
     }
 }

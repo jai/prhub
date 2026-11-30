@@ -612,3 +612,68 @@ test("what the reviewer asked done on GitHub is done as them after the turn, and
   assert.match(answer, /✅ Approved/);
   assert.match(answer, /❌ Merged \(squash\): GitHub refused\. Required checks have not passed\./);
 });
+
+test("subscriptionChat reports the chosen model while working, and switching model or effort starts a new session", async () => {
+  const working: SubscriptionRecord = {
+    kind: "subscription",
+    session: null,
+    head: HEAD,
+    choice: { model: "claude-sonnet-5-5", effort: "high" },
+    messages: [{ id: "t1", role: "you", text: "Why?", anchor: null }],
+    workingSince: 1_000,
+    problem: null,
+    costCents: null,
+    model: null,
+  };
+  const live = subscriptionChat(working, 2_000);
+  assert.equal(live.model, "claude-sonnet-5-5");
+  assert.equal(live.effort, "high");
+
+  const w = world([
+    {
+      subtype: "success",
+      text: "First answer.",
+      session: "s1",
+      entries: [{ type: "user" }],
+      model: "claude-opus-5-5",
+      costUsd: 0.02,
+    },
+    {
+      subtype: "success",
+      text: "Second answer.",
+      session: "s2",
+      entries: [{ type: "user" }],
+      model: "claude-sonnet-5-5",
+      costUsd: 0.01,
+    },
+  ]);
+  await askOnSubscription(
+    REPO,
+    7,
+    input("First?"),
+    { model: "claude-opus-5-5", effort: "medium" },
+    w.env,
+    w.services,
+  );
+  await askOnSubscription(
+    REPO,
+    7,
+    input("Second?"),
+    { model: "claude-sonnet-5-5", effort: "high" },
+    w.env,
+    w.services,
+  );
+  assert.equal(w.sent[1].session, null, "switching model/effort starts a new session");
+  assert.equal(w.sent[1].model, "claude-sonnet-5-5");
+  assert.equal(w.sent[1].effort, "high");
+  assert.deepEqual(
+    w.record().messages.map(({ role, text }) => [role, text]),
+    [
+      ["you", "Second?"],
+      ["agent", "Second answer."],
+    ],
+  );
+  const chat = subscriptionChat(w.record(), 2_000);
+  assert.equal(chat.model, "claude-sonnet-5-5");
+  assert.equal(chat.effort, "high");
+});

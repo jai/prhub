@@ -262,9 +262,16 @@ struct PRAskSheet: View {
                     .foregroundStyle(problem.isFailure ? Color.toneBad : Color.secondary)
                     .accessibilityIdentifier("pr-ask-read-problem")
             }
+            if session.askModelStartsNewChat, let chip = session.askModelReasoning?.chip {
+                Text("Next question starts a new chat with \(chip).")
+                    .font(.appCaption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityIdentifier("pr-ask-model-new-chat")
+            }
             SessionComposer(
                 draft: $session.askDraft, isSending: session.isSendingAsk, send: send,
-                placeholder: "Ask about this PR", focused: $isWriting
+                placeholder: "Ask about this PR", focused: $isWriting,
+                modelPicker: session.askModelPicker
             )
         }
         .composerBar()

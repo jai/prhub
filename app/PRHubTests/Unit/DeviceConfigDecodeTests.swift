@@ -39,4 +39,36 @@ struct DeviceConfigDecodeTests {
         let again = try JSONDecoder().decode(DeviceConfig.self, from: JSONEncoder().encode(on))
         #expect(again.metricKit, "preserved by encoding and decoding")
     }
+
+    @MainActor
+    @Test func aiFeatureModelsDecodeRoundTripAndFlowIntoPRKitConfiguration() throws {
+        let config = try decode("""
+        {
+          "features": {"ask_ai": true, "key_lines": true},
+          "login": "alex",
+          "ai": {
+            "features": {
+              "ask": {
+                "default": {"model": "claude-opus-5-5", "effort": "medium"},
+                "allowed": [
+                  {"model": "claude-sonnet-5-5", "label": "Sonnet 5.5", "efforts": ["low", "medium"]},
+                  {"model": "claude-opus-5-5", "label": "Opus 5.5", "efforts": ["low", "medium", "high"]}
+                ]
+              }
+            }
+          }
+        }
+        """)
+        let ask = try #require(config.ai?.features.ask)
+        #expect(ask.default == PRAIModelChoice(model: "claude-opus-5-5", effort: "medium"))
+        #expect(ask.allowed.map(\.model) == ["claude-sonnet-5-5", "claude-opus-5-5"])
+        #expect(ask.allowed[0].efforts == ["low", "medium"])
+
+        let saved = try JSONDecoder().decode(DeviceConfig.self, from: JSONEncoder().encode(config))
+        #expect(saved == config)
+
+        let prKit = PRHubPRHost.configuration(config)
+        #expect(prKit.askModels == ask)
+        #expect(PRHubPRHost.configuration(nil).askModels == nil)
+    }
 }

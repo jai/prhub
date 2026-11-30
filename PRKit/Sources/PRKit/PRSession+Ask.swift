@@ -111,7 +111,10 @@ extension PRSession {
             }
         }
         askDraft = ""
-        let question = PRAskQuestion(question: words, head: head, anchor: askAnchor)
+        let choice = askModelChoice
+        let question = PRAskQuestion(
+            question: words, head: head, anchor: askAnchor, model: choice?.model, effort: choice?.effort
+        )
         let origin = origin ?? (askAnchor == nil ? .typed : .typedLine)
         askAnchor = nil
         await send(question, origin: origin)
@@ -119,10 +122,21 @@ extension PRSession {
 
     /// A question that could not go, sent again: from the phone, or one the Worker could not hand to the agent.
     func retryAsk() async {
+        let choice = askModelChoice
         if case let .failed(question, _) = askSend {
-            await send(question, origin: .retry)
+            let retried = PRAskQuestion(
+                question: question.question, head: question.head, anchor: question.anchor,
+                model: choice?.model, effort: choice?.effort
+            )
+            await send(retried, origin: .retry)
         } else if let failed = askChat?.unsentQuestion, let head = content?.detail.head {
-            await send(PRAskQuestion(question: failed.text, head: head, anchor: failed.askedAbout), origin: .retry)
+            await send(
+                PRAskQuestion(
+                    question: failed.text, head: head, anchor: failed.askedAbout,
+                    model: choice?.model, effort: choice?.effort
+                ),
+                origin: .retry
+            )
         }
     }
 
@@ -152,6 +166,9 @@ extension PRSession {
         withAnimation(AppMotion.swap) {
             if case let .success(.answered(chat)) = outcome {
                 askChat = chat
+                if chat.model != nil {
+                    askModelOverride = nil
+                }
             }
             askSend = .after(outcome, of: question, isOnline: model.isOnline())
         }
@@ -220,6 +237,116 @@ extension PRSession {
                 version = nil
             }
             try? await model.sleep(Self.askPollWait(afterFailures: failures, isHeld: version != nil))
+        }
+    }
+}
+
+// MARK: - Model and reasoning
+
+extension PRSession {
+    static let askModelKey = "prAskModel"
+    static let askEffortKey = "prAskEffort"
+
+    /// What the Worker allows for Ask AI; nil on older Workers or when Ask AI is off.
+    var askModels: PRAIFeatureModels? {
+        guard let offered = model.configuration.askModels, !offered.allowed.isEmpty else {
+            return nil
+        }
+        return offered
+    }
+
+    /// The user's saved Ask AI model and reasoning preference, if any.
+    private var savedAskModelChoice: PRAIModelChoice? {
+        guard let modelID = model.settings.object(forKey: Self.askModelKey) as? String, !modelID.isEmpty else {
+            return nil
+        }
+        return PRAIModelChoice(model: modelID, effort: model.settings.object(forKey: Self.askEffortKey) as? String)
+    }
+
+    /// The active chat's model and reasoning as the Worker reports them, when the chat has started.
+    var askChatModelChoice: PRAIModelChoice? {
+        guard let chat = askChat, let modelID = chat.model, !modelID.isEmpty else {
+            return nil
+        }
+        return PRAIModelChoice(model: modelID, effort: chat.effort)
+    }
+
+    /// The model and reasoning level the next Ask turn will use, strictly clamped to what the Worker allows.
+    /// Follows an explicit pick in this sheet, else an existing chat's active session, else the saved preference,
+    /// else the Worker's default.
+    var askModelChoice: PRAIModelChoice? {
+        guard let offered = askModels else {
+            return nil
+        }
+        let preferred = askModelOverride ?? askChatModelChoice ?? savedAskModelChoice ?? offered.default
+        return offered.clamped(preferred)
+    }
+
+    /// True when the chat already has messages on a different model or reasoning level than the next turn's pick:
+    /// the Worker starts a fresh chat when a question asks for another model or effort.
+    var askModelStartsNewChat: Bool {
+        guard !askMessages.isEmpty, let active = askChatModelChoice, let chosen = askModelChoice else {
+            return false
+        }
+        return active.model != chosen.model || (active.effort != nil && active.effort != chosen.effort)
+    }
+
+    /// AgentChatKit's model and reasoning options for `SessionComposer(modelPicker:)`. Nil when the Worker advertises
+    /// no allowed models.
+    var askModelReasoning: ModelReasoning? {
+        guard let offered = askModels, let chosen = askModelChoice else {
+            return nil
+        }
+        let models = offered.allowed.map { option in
+            ModelReasoning.Model(
+                id: option.model,
+                label: option.label,
+                efforts: option.efforts.map { ModelReasoning.Effort(id: $0, label: Self.effortLabel($0)) }
+            )
+        }
+        return ModelReasoning(models: models, model: chosen.model, effort: chosen.effort)
+    }
+
+    /// `ModelPicker` for `SessionComposer`: strictly enforces the harness's allowed models and reasoning levels.
+    var askModelPicker: ModelPicker? {
+        guard let reasoning = askModelReasoning else {
+            return nil
+        }
+        return ModelPicker(options: reasoning) { [weak self] pick in
+            self?.applyAskModelPick(pick)
+        }
+    }
+
+    /// Applies a pick from `ModelReasoningChip`, clamped strictly to what the Worker allows, and remembers it.
+    func applyAskModelPick(_ pick: ModelReasoning.Pick) {
+        guard let offered = askModels else {
+            return
+        }
+        let current = askModelChoice
+        let next: PRAIModelChoice? = switch pick {
+        case let .model(id): offered.selecting(model: id, from: current)
+        case let .effort(id): offered.selecting(effort: id, from: current)
+        }
+        guard let next else {
+            return
+        }
+        askModelOverride = next
+        model.settings.set(next.model, forKey: Self.askModelKey)
+        if let effort = next.effort {
+            model.settings.set(effort, forKey: Self.askEffortKey)
+        } else {
+            model.settings.removeObject(forKey: Self.askEffortKey)
+        }
+    }
+
+    /// Readable label for a Worker reasoning effort id (`low` → `Low`, `medium` → `Medium`, `high` → `High`).
+    static func effortLabel(_ effort: String) -> String {
+        switch effort {
+        case "low": "Low"
+        case "medium": "Medium"
+        case "high": "High"
+        case "xhigh": "Extra High"
+        default: effort.capitalized
         }
     }
 }

@@ -129,3 +129,40 @@ test("a copy already being stored is busy, and a refused one leaves no receipt",
   assert.equal((await acceptAsk(refused.answer, question("r", "q"), "ask:x:r")).status, 429);
   assert.deepEqual(refused.calls, ["claim ask:x:r", "finish ask:x:r false"], "nothing queued");
 });
+
+test("a queued question reports its chosen model and effort, and switching starts a fresh chat", () => {
+  const first = {
+    ...question("a", "Is it tested?"),
+    choice: { model: "claude-sonnet-5-5" as const, effort: "high" as const },
+  };
+  const started = withQueued(null, [first], 2_000);
+  assert.equal(started.model, "claude-sonnet-5-5");
+  assert.equal(started.effort, "high");
+  assert.equal(started.isWorking, true);
+
+  const existing: AskChat = {
+    ...ANSWERED,
+    costCents: 18,
+    model: "claude-opus-5-5",
+    effort: "medium",
+  };
+  // Even asking the same text as the previous chat's last question starts a fresh chat when model/effort changed.
+  const switched = withQueued(
+    existing,
+    [
+      {
+        ...question("b", "What does it change?"),
+        choice: { model: "claude-haiku-5-5" as const, effort: "low" as const },
+      },
+    ],
+    2_000,
+  );
+  assert.deepEqual(
+    switched.messages.map((message) => message.text),
+    ["What does it change?"],
+  );
+  assert.equal(switched.model, "claude-haiku-5-5");
+  assert.equal(switched.effort, "low");
+  assert.equal(switched.costCents, null);
+  assert.equal(switched.isWorking, true);
+});

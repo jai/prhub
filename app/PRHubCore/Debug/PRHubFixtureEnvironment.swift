@@ -56,7 +56,8 @@
             let features: Set<DeviceFeature> = [.askAI, .keyLines, .rewrite, .push, .search]
             let environment = PRHubEnvironment.offline(
                 config: DeviceConfig(
-                    features: servesFeedback ? features.union([.feedback]) : features, login: PRSampleSet.prHubLogin
+                    features: servesFeedback ? features.union([.feedback]) : features, login: PRSampleSet.prHubLogin,
+                    ai: DeviceConfig.AIModels(features: .init(ask: .sampleAsk))
                 ),
                 samples: pairedSamples(arguments),
                 feedbackSamples: servesFeedback ? (arguments.contains("-PRHubFeedbackAsks") ? .prHubAsking : .prHub) : nil,
@@ -263,7 +264,8 @@
                     state: now.signedOut ? .signedOut : .signedIn, login: PRSampleSet.prHubLogin, userId: "4242",
                     anthropicKey: now.anthropicKey, reason: now.signedOut ? "revoked" : nil, linearKey: now.linearKey
                 ),
-                installations: now.signedOut ? nil : Self.installations(now)
+                installations: now.signedOut ? nil : Self.installations(now),
+                ai: now.anthropicKey ? DeviceConfig.AIModels(features: .init(ask: .sampleAsk)) : nil
             )
         }
 

@@ -60,16 +60,20 @@ public struct PRKitConfiguration: Equatable, Sendable {
     /// What the panel's Key lines page says while key lines are off, and the link that turns them on; nil leaves the
     /// panel on Files alone.
     public var keyLinesHint: PREmptyHint?
+    /// The models and reasoning levels the Worker allows for Ask AI (`ai.features.ask` of `GET /device/config`). Nil
+    /// on older Workers or when Ask AI is off: no picker is shown and the Worker uses its default.
+    public var askModels: PRAIFeatureModels?
 
     public init(
         features: Set<Feature>, orgDefault: PROrgDefault, login: String? = nil, emptyHint: PREmptyHint? = nil,
-        keyLinesHint: PREmptyHint? = nil
+        keyLinesHint: PREmptyHint? = nil, askModels: PRAIFeatureModels? = nil
     ) {
         self.features = features
         self.orgDefault = orgDefault
         self.login = login
         self.emptyHint = emptyHint
         self.keyLinesHint = keyLinesHint
+        self.askModels = askModels
     }
 
     /// Every feature, and every owner in the list until someone picks a filter.

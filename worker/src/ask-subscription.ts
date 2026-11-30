@@ -93,8 +93,8 @@ export function subscriptionChat(
     activity: isWorking ? READING : null,
     problem: lost ? "The agent stopped before it answered. Ask again." : record.problem,
     costCents: null,
-    model: record.model,
-    effort: record.choice.effort,
+    model: record.model ?? record.choice?.model ?? null,
+    effort: record.choice?.effort ?? null,
   };
 }
 

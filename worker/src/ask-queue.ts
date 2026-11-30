@@ -128,17 +128,28 @@ export function withQueued(
 ): AskChat {
   let shown = chat ?? chatOf([], null);
   for (const ask of queued) {
+    const switched =
+      shown.model !== null &&
+      (shown.model !== ask.choice.model ||
+        (shown.effort !== null && shown.effort !== ask.choice.effort));
     const asked = shown.messages.filter((message) => message.role === "you").at(-1);
-    const handedOver = asked?.text === ask.input.question;
+    const handedOver = !switched && asked?.text === ask.input.question;
     if (!handedOver) {
       const anchor = ask.input.anchor ? `${ask.input.anchor.path}:${ask.input.anchor.line}` : null;
       const side = ask.input.anchor ? { side: ask.input.anchor.side } : {};
+      const queuedMessage = {
+        id: `queued:${ask.id}`,
+        role: "you" as const,
+        text: ask.input.question,
+        anchor,
+        ...side,
+      };
       shown = {
         ...shown,
-        messages: [
-          ...shown.messages,
-          { id: `queued:${ask.id}`, role: "you", text: ask.input.question, anchor, ...side },
-        ],
+        messages: switched ? [queuedMessage] : [...shown.messages, queuedMessage],
+        costCents: switched ? null : shown.costCents,
+        model: switched ? ask.choice.model : (shown.model ?? ask.choice.model),
+        effort: switched ? ask.choice.effort : (shown.effort ?? ask.choice.effort),
       };
     }
     const problem = ask.error ?? (now - ask.at > ASK_HANDOVER_MS ? NOT_HANDED_OVER : null);

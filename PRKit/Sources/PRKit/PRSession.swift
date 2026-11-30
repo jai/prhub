@@ -157,6 +157,8 @@ final class PRSession: Hashable {
     var askSend = PRAskSend.idle
     var askAnchor: PRAskQuestion.Anchor?
     var askChat: PRAskChat?
+    /// Model and reasoning level explicitly picked in this Ask sheet; nil follows the active chat or saved default.
+    var askModelOverride: PRAIModelChoice?
     var isSendingAsk = false
     /// Why the chat could not be read.
     var askError: PRAskReadProblem?

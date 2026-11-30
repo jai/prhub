@@ -59,7 +59,8 @@ final class PRHubPRHost: PRKitHost {
                 }
                 return isCheckingInstallations ? checkingHint : installHint(config, locale: locale)
             },
-            keyLinesHint: config.flatMap { $0.hosted && !$0.isOn(.keyLines) ? anthropicKeyHint : nil }
+            keyLinesHint: config.flatMap { $0.hosted && !$0.isOn(.keyLines) ? anthropicKeyHint : nil },
+            askModels: config?.ai?.features.ask
         )
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import PRKitCore
 
 /// The features a pr-worker says it serves (`features` of `GET /device/config`, docs/api.md).
 public enum DeviceFeature: String, CaseIterable, Sendable {
@@ -49,6 +50,36 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
     /// `feedback_direct`: FeedbackKit's root, where Feedback goes itself with a token from `POST /feedback/token`. Nil:
     /// through the Worker's `/feedback` routes.
     public internal(set) var feedbackDirect: FeedbackDirectRoot?
+    /// `ai`: the models and reasoning levels this Worker allows per AI feature (`docs/api.md`, "AI model choice").
+    public internal(set) var ai: AIModels?
+
+    public struct AIModels: Codable, Equatable, Sendable {
+        public struct Features: Codable, Equatable, Sendable {
+            public var keyLines: PRAIFeatureModels?
+            public var rewrite: PRAIFeatureModels?
+            public var ask: PRAIFeatureModels?
+
+            public init(
+                keyLines: PRAIFeatureModels? = nil, rewrite: PRAIFeatureModels? = nil, ask: PRAIFeatureModels? = nil
+            ) {
+                self.keyLines = keyLines
+                self.rewrite = rewrite
+                self.ask = ask
+            }
+
+            private enum CodingKeys: String, CodingKey {
+                case keyLines = "key_lines"
+                case rewrite
+                case ask
+            }
+        }
+
+        public var features: Features
+
+        public init(features: Features) {
+            self.features = features
+        }
+    }
 
     public struct FeedbackDirectRoot: Codable, Equatable, Sendable {
         var url: URL
@@ -142,7 +173,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         features: Set<DeviceFeature>, ownerName: String? = nil, appVersionMin: String? = nil, push: String? = nil,
         login: String? = nil, orgs: [String]? = nil, hosted: Bool = false, account: Account? = nil,
         installations: [GitHubInstallation]? = nil, appLatest: AppLatest? = nil, metricKit: Bool = false,
-        feedbackDirect: FeedbackDirectRoot? = nil
+        feedbackDirect: FeedbackDirectRoot? = nil, ai: AIModels? = nil
     ) {
         self.features = features
         self.ownerName = ownerName
@@ -156,6 +187,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         self.appLatest = appLatest
         self.metricKit = metricKit
         self.feedbackDirect = feedbackDirect
+        self.ai = ai
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -171,6 +203,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         case appLatest = "app_latest"
         case metricKit = "metrickit"
         case feedbackDirect = "feedback_direct"
+        case ai
     }
 
     /// One entry of `installations`: one this build cannot read is left out, not the whole list.
@@ -225,6 +258,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         // Only an https root: anything else stays on the Worker's routes.
         feedbackDirect = (try? container.decodeIfPresent(FeedbackDirectRoot.self, forKey: .feedbackDirect))
             .flatMap { $0.url.scheme == "https" ? $0 : nil }
+        ai = try? container.decodeIfPresent(AIModels.self, forKey: .ai)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -248,6 +282,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
             try container.encode(metricKit, forKey: .metricKit)
         }
         try container.encodeIfPresent(feedbackDirect, forKey: .feedbackDirect)
+        try container.encodeIfPresent(ai, forKey: .ai)
     }
 
     public func isOn(_ feature: DeviceFeature) -> Bool {

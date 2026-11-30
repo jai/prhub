@@ -93,4 +93,23 @@ struct PRHubOutboxTests {
         #expect(!outbox.isQueued(.write, about: ref))
         #expect(worker.requests.with(\.count) == 2)
     }
+
+    @Test func aQueuedAskQuestionCarriesModelAndEffortWithClientRef() async throws {
+        let worker = StubWorker([.reply(status: 202, body: #"{"messages":[],"isWorking":true}"#)])
+        let outbox = outbox(worker)
+        let question = PRAskQuestion(
+            question: "Is it safe?", head: String(repeating: "a", count: 40), anchor: nil,
+            model: "claude-sonnet-5-5", effort: "high"
+        )
+        let id = try await outbox.enqueue(.question(question, ref: ref))
+        await outbox.start(watchingNetwork: false).value
+        for await _ in changes.stream where !outbox.isQueued(.question, about: ref) && worker.requests.with(\.count) == 1 {
+            break
+        }
+        let body = try #require(worker.requests.with(\.first)?.httpBody)
+        let object = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+        #expect(object["client_ref"] as? String == id)
+        #expect(object["model"] as? String == "claude-sonnet-5-5")
+        #expect(object["effort"] as? String == "high")
+    }
 }

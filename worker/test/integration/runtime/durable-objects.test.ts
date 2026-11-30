@@ -199,3 +199,78 @@ test("hosted POST /prs/states answers service-authenticated callers and still 40
   expect(indexNames).toEqual(["user:1943284"]);
   expect(askedRefs).toEqual([["acme/api#7"]]);
 });
+
+test("POST /prs/.../ask enforces allowed models and efforts and echoes the chosen pair", async () => {
+  const head = "504754b2bc3ce5db892dde980e4bc83b60ff7a68";
+  const askEnv = {
+    ...env,
+    AI_ON_API_KEY: "on",
+    ANTHROPIC_API_KEY: "k",
+    ASK_AGENT_ID: "a",
+    ASK_ENVIRONMENT_ID: "e",
+    ASK_VAULT_ID: "v",
+    ASK_CREDENTIAL_ID: "c",
+    AI_MODELS_ALLOWED: "claude-haiku-5-5,claude-sonnet-5-5",
+    AI_EFFORT_MAX: "medium",
+  } as unknown as Env;
+  const ctx = {
+    waitUntil() {},
+    passThroughOnException() {},
+    props: {},
+  } as unknown as ExecutionContext;
+
+  const badModel = await worker.fetch(
+    new Request("https://prhub.test/prs/acme/api/7/ask", {
+      method: "POST",
+      headers: authorization,
+      body: JSON.stringify({ question: "Why?", head, model: "claude-opus-5-5", effort: "low" }),
+    }),
+    askEnv,
+    ctx,
+  );
+  expect(badModel.status).toBe(400);
+  expect(await badModel.json()).toEqual({
+    error: {
+      code: "invalid_model_choice",
+      message: "model must be one of claude-haiku-5-5, claude-sonnet-5-5",
+    },
+  });
+
+  const badEffort = await worker.fetch(
+    new Request("https://prhub.test/prs/acme/api/7/ask", {
+      method: "POST",
+      headers: authorization,
+      body: JSON.stringify({ question: "Why?", head, model: "claude-sonnet-5-5", effort: "high" }),
+    }),
+    askEnv,
+    ctx,
+  );
+  expect(badEffort.status).toBe(400);
+  expect(await badEffort.json()).toEqual({
+    error: {
+      code: "invalid_model_choice",
+      message: "effort must be one of low, medium for claude-sonnet-5-5",
+    },
+  });
+
+  const ok = await worker.fetch(
+    new Request("https://prhub.test/prs/acme/api/7/ask", {
+      method: "POST",
+      headers: authorization,
+      body: JSON.stringify({
+        question: "Is it tested?",
+        head,
+        model: "claude-sonnet-5-5",
+        effort: "medium",
+        client_ref: "model-choice-test-1",
+      }),
+    }),
+    askEnv,
+    ctx,
+  );
+  expect(ok.status).toBe(202);
+  const chat = await ok.json<{ model: string | null; effort: string | null; isWorking: boolean }>();
+  expect(chat.model).toBe("claude-sonnet-5-5");
+  expect(chat.effort).toBe("medium");
+  expect(chat.isWorking).toBe(true);
+});
