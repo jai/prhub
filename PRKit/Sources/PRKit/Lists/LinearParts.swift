@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Linear's own logo, in its own colour.
 public struct LinearMark: View {
-    public var size: CGFloat = 16
+    public static let defaultSize: CGFloat = 16
+    public var size: CGFloat = Self.defaultSize
 
     public var body: some View {
         Image("LinearMark")
@@ -18,7 +19,15 @@ public struct LinearMark: View {
 /// Linear's status circle in the state's own colour: how full it is comes from `state_type`, all the wire says.
 public struct LinearStateCircle: View {
     public let ticket: PRListTicket
+    /// Tight to the circle's own width when a trailing link glyph follows it, rather than padding out to the state
+    /// column's width.
+    public var compact = false
     private static let size: CGFloat = 13
+
+    public init(ticket: PRListTicket, compact: Bool = false) {
+        self.ticket = ticket
+        self.compact = compact
+    }
 
     public var body: some View {
         Group {
@@ -43,7 +52,7 @@ public struct LinearStateCircle: View {
         }
         .frame(width: Self.size, height: Self.size)
         .foregroundStyle(LinearPalette.color(of: ticket))
-        .frame(width: PrListGrid.state)
+        .frame(width: compact ? Self.size : PrListGrid.state)
         .accessibilityHidden(true)
     }
 }

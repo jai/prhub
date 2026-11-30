@@ -295,6 +295,7 @@ final class PRsModel {
         saveAnswers([:])
         settings.removeObject(forKey: "prOrgFilter")
         settings.removeObject(forKey: PRSeenLabels.storageKey)
+        settings.removeObject(forKey: PRSeenTicketLabels.storageKey)
         // Nothing of a sync still running may show, and nothing it downloads may stay.
         generation += 1
         running = nil
@@ -652,6 +653,7 @@ extension PRsModel {
         }
         let changed = result.rows != before
         rows = result.rows
+        recordSeenTicketLabels(from: result.rows)
         notUpdated = result.failed
         removedRequests.formIntersection(rows.map(\.id))
         saveAnswers(localAnswers.filter { id, answer in answer.isNeeded(by: rows.first { $0.id == id }) })

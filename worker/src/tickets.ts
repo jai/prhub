@@ -23,6 +23,8 @@ export interface Ticket {
   delegate: string | null;
   /** The delegate's picture in Linear; null as `delegate` is, or when it has none. */
   delegate_avatar: string | null;
+  /** The issue's label names in Linear; empty when it has none or Linear has not answered. */
+  labels: string[];
   found: boolean | null;
 }
 
@@ -96,6 +98,7 @@ export function unresolved(key: string): Ticket {
     assignee_avatar: null,
     delegate: null,
     delegate_avatar: null,
+    labels: [],
     found: null,
   };
 }
@@ -107,6 +110,7 @@ interface Issue {
   state: { name: string; type: string; color: string } | null;
   assignee: { name: string; avatarUrl?: string | null } | null;
   delegate?: { name: string; avatarUrl?: string | null } | null;
+  labels?: { nodes?: { name?: string | null }[] | null } | null;
 }
 
 export interface LinearAnswer<Data> {
@@ -180,7 +184,7 @@ export async function lookUpTickets(keys: string[], env: Env): Promise<Map<strin
   }
   const fields = keys.map(
     (key, index) =>
-      `t${index}: issue(id: ${JSON.stringify(key)}) { identifier title url state { name type color } assignee { name avatarUrl } delegate { name avatarUrl } }`,
+      `t${index}: issue(id: ${JSON.stringify(key)}) { identifier title url state { name type color } assignee { name avatarUrl } delegate { name avatarUrl } labels(first: 20) { nodes { name } } }`,
   );
   const answer = await askLinear<Record<string, Issue | null>>(
     `query { ${fields.join("\n")} }`,
@@ -209,6 +213,7 @@ export async function lookUpTickets(keys: string[], env: Env): Promise<Map<strin
         assignee_avatar: issue.assignee?.avatarUrl ?? null,
         delegate: issue.delegate?.name ?? null,
         delegate_avatar: issue.delegate?.avatarUrl ?? null,
+        labels: (issue.labels?.nodes ?? []).flatMap((label) => (label.name ? [label.name] : [])),
         found: true,
       });
     } else if (missing.has(`t${index}`)) {

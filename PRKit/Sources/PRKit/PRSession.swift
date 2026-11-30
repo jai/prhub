@@ -310,6 +310,7 @@ final class PRSession: Hashable {
             let fetched = try await model.fetch(ref, row: opening.reads)
             let content = shown(fetched.content)
             model.recordSeenLabels(content.detail.labels)
+            model.recordSeenTicketLabels(content.detail.tickets ?? [])
             viewedFiles = Set(content.detail.viewedFiles ?? [])
             withAnimation(AppMotion.swap) { state = .ready(content) }
             reportContent(networkMilliseconds: fetched.networkMilliseconds, decodeMilliseconds: fetched.decodeMilliseconds)
@@ -335,6 +336,7 @@ final class PRSession: Hashable {
     private func swapIn(_ fetched: PRContent) {
         let content = shown(fetched)
         model.recordSeenLabels(content.detail.labels)
+        model.recordSeenTicketLabels(content.detail.tickets ?? [])
         viewedFiles = Set(content.detail.viewedFiles ?? [])
         withAnimation(AppMotion.swap) { state = .ready(content) }
     }

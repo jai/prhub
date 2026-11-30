@@ -143,13 +143,11 @@ struct PRDescriptionView: View {
             .accessibilityIdentifier("pr-reference")
     }
 
-    /// The tickets the title and branch name, each a button a row high that opens it; the title above leaves their
-    /// brackets out. A line was as tall as its words, 16 pt, and read as text (Jai's feedback, 2026-11-24).
+    /// The tickets the title and branch name, framed in a tappable card surface where each row is a finger high; the
+    /// title above leaves their brackets out.
     @ViewBuilder private var tickets: some View {
         if let tickets = detail.tickets, !tickets.isEmpty {
             ObjectReferenceLines(references: tickets.map(ObjectReference.init), awaitsLinear: false, isRowHigh: true)
-                // A row's height reaches into the header's gaps above and below, so the header stays close.
-                .padding(.vertical, -Space.sm)
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("pr-tickets")
         }

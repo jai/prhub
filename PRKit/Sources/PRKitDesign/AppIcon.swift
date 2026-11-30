@@ -102,6 +102,8 @@ public enum AppIcon: String {
     /// A PR's labels: the menu button to put them on and take them off, and the tag icon in Settings.
     case labels = "tag"
     case labelMenu = "ellipsis"
+    /// A Linear ticket carrying a configured warning label (Settings → Ticket warning labels).
+    case ticketWarning = "flag.fill"
     case add = "plus"
     case fold = "chevron.down"
     case close = "xmark"

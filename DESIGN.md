@@ -167,6 +167,7 @@ all of them are in scope. A new screen adds a row here and a step in `PRHubScree
 | PR filter | PRs → Filter | `PRFilterPanel`, `PRSectionTitle` |
 | PR description | PRs → a PR: its title, who it is from, its tickets, then the way into its diff and the review buttons, the PR at a glance, status, description and conversation | `PRScreen`, `PRDescriptionView`, `ObjectReferenceLines`, `PRChangesCard`, `PRReviewActions`, `PRKeyLinesSummaryCard`, `PRStatusCard`, `.prCard()`, `PRCommentText`, `PRThreadCard` |
 | PR labels | PRs → a PR → circular outlined ellipsis button (`...`) opens the repo's labels in a dropdown popover with checkboxes and colour dots; labels matching Settings → Quick labels render directly as one-tap checkboxes on the PR | `PRHeaderLabels`, `PRLabelMenuButton`, `PRQuickLabelToggle`, `PRLabelsPanel`, `QuickLabelsSection`, `StatusChip` |
+| Ticket warning labels | Settings → Ticket warning labels: contains or exact label rules (empty by default, plus one-tap chips from seen ticket labels) that flag matching Linear tickets with a red warning chip wherever the ticket appears | `TicketWarningLabelsSection`, `PRTicketWarningLabels`, `TicketLine`, `StatusChip` |
 | Review in the background | PRs → a PR → Approve, Request changes or Comment → send: the box closes, the toast follows the review | `PRReviewComposer`, `PRReviewToastView` |
 | Ask AI | PRs → a PR → the toolbar, a line's comment box, or a key line's Explain | `PRAskSheet`, `ChatView`, `SessionComposer` |
 | Ask AI at work | a chat going on, or answered, after its sheet closed: the PR's Ask AI tinted (a badge once answered), a bar above the tabs on that PR's pages, a line on its row in the list; any number of PRs at once | `PRAskToolbarButton`, `PRAskStatusBar`, `PRAskLine`, `PRAskActivity` |
@@ -371,6 +372,20 @@ A PR and its diff are two screens on one stack, as on GitHub. `PRRoute` names th
 - **The keyboard.** On the diff: ⌥⌘↓ and ⌥⌘↑ the next and previous file, ⌃⌘V Viewed on the file at the top, ⌥⌘0 the
   panel (`PRDiffShortcuts`).
 
+### Tappable objects
+
+Interactive affordance follows three distinct tiers so a person can tell static metadata from navigable objects and
+controls without trying them first (Apple HIG, Clarity):
+
+| Tier | Examples | Surface | Text weight & ink | Trailing cue | Feedback |
+|---|---|---|---|---|---|
+| Static metadata | PR ref & opened age, branch line, meta line, counts | none (sits on page or block ground) | `Color.inkQuiet`, regular | none | none |
+| Tappable object | Linear ticket (`TicketLine`), Files changed (`PRChangesCard`), GitHub installation (`GitHubInstallationLine`), external check (`PRCheckLines`) | standalone on a page: `Color.groundCard`, `Radius.md`, `Color.line` hairline (shifts to `toneBad` hairline when flagged); nested inside a block/rail: rail-integrated, no double border | identifier in `Color.ink` (medium on compact lines, semibold on full rows); supporting text stays `Color.inkQuiet`; never louder than the PR title | honest destination glyph when tappable: `AppIcon.drillIn` (`chevron.right`) for in-app push, `AppIcon.openExternally` (`arrow.up.right`) for external/browser-sheet links; omitted when non-tappable | hover: `Color.groundHover` (`AppMotion.press`); press: `Color.groundFill` + `PRStyle.pressedOpacity` |
+| Control | `PRButtonStyle`, `PRQuickLabelToggle`, `PRLabelMenuButton` | `Color.accentColor`, `Color.groundFill`, or outlined stroke in `Radius.sm` / circle | `appFootnote` semibold or `appCaption` medium | none (icon leads) | press: `PRStyle.pressedOpacity` |
+
+Accent orange stays reserved for controls and active selection, never for entity links. Nothing looks tappable unless
+tapping it actually opens something.
+
 ## Components
 
 The shared parts. Use these; extend one rather than writing a near-copy. Each is the only place its thing is drawn.
@@ -504,19 +519,29 @@ antiPatterns:
 ```text
 name: TicketLine
 purpose: The ticket supporting a block's PRs, in Agent Pager's lists and on the PRs tab, and a PR's tickets on its
-  page. Quiet. The whole line is a button (TicketLink), 44 pt tall at least, that opens the ticket: in Linear's app
-  when it is installed, else in a browser sheet over the page, so a look at a ticket never leaves the PR.
+  page. Quiet, but clearly a tappable object (Tappable objects). The whole line is a button (TicketLink), 44 pt tall at
+  least, that opens the ticket: in Linear's app when it is installed, else in a browser sheet over the page, so a look
+  at a ticket never leaves the PR.
 parts:
-  mark:   { column: text + 16, holds: LinearMark, size: 16 }
-  key:    { after: mark, font: appCaption, never truncates }
-  title:  { after: key, font: appCaption, lines: 1, gives way first, gone at xxLarge and up }
-  owner:  { before: word, holds: "the first name of the person Linear assigns it to", font: appCaption, lines: 1, gives way after the title, gone at xxLarge and up, optional: true }
-  word:   { before: circle, holds: Linear's state word, font: appCaption, never truncates }
-  circle: { column: state, holds: LinearStateCircle }
+  mark:     { column: text + 16, holds: LinearMark, size: 16 }
+  key:      { after: mark, font: "appCaption medium", ink: "Color.ink when openable or offering Connect Linear, else Color.inkQuiet", never truncates }
+  title:    { after: key, font: appCaption, lines: 1, gives way first, gone at xxLarge and up }
+  owner:    { before: word, holds: "the first name of the person Linear assigns it to", font: appCaption, lines: 1, gives way after the title, gone at xxLarge and up, optional: true }
+  word:     { before: circle, holds: Linear's state word, font: appCaption, never truncates }
+  circle:   { before: arrow, holds: LinearStateCircle }
+  arrow:    { trailing edge, holds: "AppIcon.openExternally when ticket has a URL, AppIcon.drillIn when offering Connect Linear, absent when non-tappable", font: "appCaption2 semibold", ink: Color.inkQuiet }
+  warnings: { row: 2, aligned: key, holds: "FlowLayout of StatusChip(icon: .ticketWarning, tint: Color.toneBad) for each Linear label matching Settings → Ticket warning labels", optional: true }
 rules:
   - One to a block, always last, on the rail.
-  - No accent, no semibold, no chip. Pressed, it dims on groundFill.
-  - VoiceOver says "Linear ticket", the key and what Linear has for it, then "Opens in Linear".
+  - No orange accent, no semibold on the key; its primary ink and trailing arrow mark it as tappable without competing
+    with the PR title. Hovered on a pointer device, it highlights on groundHover; pressed, it dims on groundFill.
+  - Standalone on a PR page (ObjectReferenceLines, isRowHigh: true): framed in a groundCard surface (Radius.md,
+    Color.line hairline, hairlines between rows). When any ticket in the card matches a warning label, the surface
+    hairline tints to Color.toneBad at PRStyle.disabledOpacity.
+  - Warning chips carry both AppIcon.ticketWarning and the matched label's words in toneBad so warnings never rely on
+    colour alone, and appear on both the PR page and PR list rows (One part per thing).
+  - VoiceOver says "Linear ticket", the key, any matched warning labels ("Warning: …"), and what Linear has for it,
+    then "Opens in Linear".
 ```
 
 ### PR header
@@ -530,7 +555,7 @@ parts:
   ref:     { holds: "'repo#N · opened 3 days ago': when it was opened, in the words a comment's date is in; the whole date is its VoiceOver value; 'repo#N' alone where the Worker has not said when", font: appCaption quiet }
   byline:  { holds: "PRByline: PRAvatar and who, and for a bot's PR the person, 'via' and a groundFill capsule with the agent's PRAvatar, its name and '· <login>'", font: appCaption }
   branch:  { holds: "'<branch> → <base>'", font: caption2 monospaced quiet, lines: 1, truncates: middle, starts: under the name }
-  tickets: { holds: "ObjectReferenceLines of TicketLine, awaitsLinear false, each a row high (44 pt) reaching into the header's gaps", optional: true }
+  tickets: { holds: "ObjectReferenceLines of TicketLine, awaitsLinear false, isRowHigh true, framed as a tappable object card (groundCard, Radius.md, hairline border that tints toneBad when flagged)", optional: true }
   labels:  { holds: "Circular outlined ellipsis button (PRLabelMenuButton, transparent fill, Color.inkQuiet stroke, AppIcon.labelMenu), which opens the repo's labels dropdown popover (Other parts, A PR's labels) and stays first whether the PR has any; then an AI trash StatusChip in toneBad when the summary found the description reads as AI slop, then a StatusChip per non-quick label in its GitHub colour, darkened on light and lightened on dark until it reads at 4.5:1 (GitHubLabelColor), and compact one-tap checkboxes (PRQuickLabelToggle) in a FlowLayout for any repo label matching Settings → Quick labels", optional: "the button goes on a Worker with no labels to change; the chips stay" }
 rules:
   - Who: the author's profile name, else their login. A bot's PR leads with the person it was opened for when the
@@ -682,11 +707,18 @@ antiPatterns:
   - A second way to send a review. The diff and the page share this one.
 ---
 name: StatusChip
-purpose: State words outside lists: a review's state on its comment, a label, Outdated, Pending.
-parts: { words: appCaption2 semibold, ground: "its tone at PRStyle.toneGroundOpacity", shape: capsule }
+purpose: State words outside lists (a review's state on its comment, a label, Outdated, Pending) and ticket warning chips.
+parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold, ground: "its tone at PRStyle.toneGroundOpacity", shape: capsule }
 ```
 
 ### Other parts
+
+- **Ticket warning labels:** Settings → Ticket warning labels (`TicketWarningLabelsSection`, backed by
+  `PRTicketWarningLabels`), empty by default so no team or company convention is built into the app. Each rule matches
+  a Linear ticket label case-insensitively by `Contains` (default, so a phrase catches emoji-prefixed or compound
+  labels) or `Exact`. Labels observed on the user's Linear tickets (`PRSeenTicketLabels`) appear below as one-tap
+  quick-add chips. Any ticket carrying a matching label shows a compact `StatusChip(icon: .ticketWarning, tint: .toneBad)`
+  directly under the ticket line on both PR list rows and the PR detail header.
 
 - **A panel from the right:** `sidePanel`, over the page, dimming it with `Color.scrim`; a tap on the dim or a swipe
   right closes it. In place: no sheet. A diff's Files and Key lines (`PRNavigator`) use it. It opens on Key lines when

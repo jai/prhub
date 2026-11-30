@@ -26,6 +26,7 @@ struct FixtureContractTests {
         #expect(row.ticket?.assignee == "Alex Doe" && row.tickets?.first?.assignee == "Alex Doe")
         #expect(row.ticket?.delegate == "Atlas")
         #expect(row.ticket?.delegateAvatar == "https://avatars.linear.app/atlas.png")
+        #expect(row.ticket?.labels == ["not-ready"])
     }
 
     @Test func aBotsRowNamesTheTicketsOwner() throws {
@@ -33,6 +34,7 @@ struct FixtureContractTests {
         #expect(row.status?.author == "atlas-bot")
         #expect(row.status?.requestedBy?.name == "Alex Doe" && row.status?.requestedBy?.login == nil)
         #expect(row.status?.agent == nil && row.ticket?.delegate == nil, "the ticket is not delegated")
+        #expect(row.ticket?.labels.isEmpty == true)
         #expect(row.listPullRequest.whoLine == "Alex via atlas-bot")
         #expect(row.listPullRequest.avatarURL?.absoluteString == "https://avatars.linear.app/alex.png")
     }

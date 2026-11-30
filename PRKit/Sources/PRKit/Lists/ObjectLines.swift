@@ -2,8 +2,9 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// A ticket on one line: Linear's mark, the key, the title in what room is left, then who owns it and where it stands,
-/// always at the right edge. It is how a ticket looks wherever it supports something else.
+/// A ticket on one line: Linear's mark, the key, the title in what room is left, then who owns it, where it stands, and
+/// a trailing link arrow when openable. Any Linear labels matching Settings → Ticket warning labels appear directly
+/// below as compact red warning chips. It is how a ticket looks wherever it supports something else.
 public struct TicketLine: View {
     public let ticket: PRListTicket
     /// Whether a ticket Linear hasn't answered for is still being looked up (a list's hub resolves it) and says so. A
@@ -11,6 +12,10 @@ public struct TicketLine: View {
     public var awaitsLinear = true
     /// Whether an unanswered ticket says why and what to do: the person hasn't connected Linear (`connectLinear`).
     public var asksToConnectLinear = false
+    /// Internal: when drawn on `PrListBlock`'s rail, reports the top line's bounds so the rail points to `LinearMark`
+    /// even when warning chips expand the row downwards.
+    var reportsRailAnchor = false
+    @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public init(ticket: PRListTicket, awaitsLinear: Bool = true, asksToConnectLinear: Bool = false) {
@@ -19,57 +24,117 @@ public struct TicketLine: View {
         self.asksToConnectLinear = asksToConnectLinear
     }
 
+    init(ticket: PRListTicket, awaitsLinear: Bool = true, asksToConnectLinear: Bool = false, reportsRailAnchor: Bool) {
+        self.ticket = ticket
+        self.awaitsLinear = awaitsLinear
+        self.asksToConnectLinear = asksToConnectLinear
+        self.reportsRailAnchor = reportsRailAnchor
+    }
+
     public static let connectLinearWords = "Connect Linear to see this ticket"
 
+    private var isOpenable: Bool {
+        ticket.url.flatMap(PrListLinks.openable) != nil
+    }
+
+    private var warnings: [String] {
+        ticket.matchingWarningLabels(using: warningLabels)
+    }
+
     public var body: some View {
-        HStack(spacing: Space.sm) {
-            LinearMark()
-            Text(ticket.key)
-                .fixedSize()
-            if asksToConnectLinear, ticket.found == nil {
-                Text(Self.connectLinearWords)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            } else {
-                if let title = ticket.title, dynamicTypeSize < .xxLarge {
-                    Text(title)
+        let isTappable = isOpenable || (asksToConnectLinear && ticket.found == nil)
+        VStack(alignment: .leading, spacing: Space.xs) {
+            HStack(spacing: Space.sm) {
+                LinearMark()
+                Text(ticket.key)
+                    .fontWeight(isTappable ? .medium : .regular)
+                    .foregroundStyle(isTappable ? Color.ink : Color.inkQuiet)
+                    .fixedSize()
+                if asksToConnectLinear, ticket.found == nil {
+                    Text(Self.connectLinearWords)
                         .lineLimit(1)
+                    Spacer(minLength: 0)
+                    Image(AppIcon.drillIn)
+                        .font(.appCaption2.weight(.semibold))
+                        .foregroundStyle(Color.inkQuiet)
+                        .accessibilityHidden(true)
+                } else {
+                    if let title = ticket.title, dynamicTypeSize < .xxLarge {
+                        Text(title)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    // The owner by first name, so the title keeps its room; it gives way after the title, and goes with it
+                    // at xxLarge and up.
+                    if let assignee = ticket.assignee, ticket.found == true, dynamicTypeSize < .xxLarge {
+                        Text(ticket.ownerShortName ?? assignee)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                            .accessibilityLabel("Assigned to \(assignee)")
+                    }
+                    if awaitsLinear || ticket.found != nil {
+                        HStack(spacing: Space.xs) {
+                            Text(ticket.stateText)
+                                .fixedSize()
+                            LinearStateCircle(ticket: ticket, compact: isOpenable)
+                        }
+                    }
+                    if isOpenable {
+                        Image(AppIcon.openExternally)
+                            .font(.appCaption2.weight(.semibold))
+                            .foregroundStyle(Color.inkQuiet)
+                            .accessibilityHidden(true)
+                    }
                 }
-                Spacer(minLength: 0)
-                // The owner by first name, so the title keeps its room; it gives way after the title, and goes with it
-                // at xxLarge and up.
-                if let assignee = ticket.assignee, ticket.found == true, dynamicTypeSize < .xxLarge {
-                    Text(ticket.ownerShortName ?? assignee)
-                        .lineLimit(1)
-                        .layoutPriority(1)
-                        .accessibilityLabel("Assigned to \(assignee)")
-                }
-                if awaitsLinear || ticket.found != nil {
-                    Text(ticket.stateText)
-                        .fixedSize()
-                    LinearStateCircle(ticket: ticket)
-                }
+            }
+            .anchorPreference(key: TicketLineBounds.self, value: .bounds) { reportsRailAnchor ? [$0] : [] }
+            if !warnings.isEmpty {
+                TicketWarningChips(ticketKey: ticket.key, warnings: warnings)
+                    .padding(.leading, LinearMark.defaultSize + Space.sm)
             }
         }
         .font(.appCaption)
-        .foregroundStyle(Color.secondary)
+        .foregroundStyle(Color.inkQuiet)
+    }
+}
+
+/// Compact red warning chips for a ticket's matched warning labels, shared by `TicketLine` and standalone ticket rows.
+struct TicketWarningChips: View {
+    let ticketKey: String
+    let warnings: [String]
+
+    var body: some View {
+        FlowLayout(spacing: Space.xs) {
+            ForEach(warnings, id: \.self) { label in
+                StatusChip(text: label, icon: .ticketWarning, tint: Color.toneBad)
+                    .accessibilityIdentifier("pr-ticket-warning-\(ticketKey)-\(label)")
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pr-ticket-warnings-\(ticketKey)")
     }
 }
 
 /// A ticket as a button that opens it: in Linear's app when it is installed, else in a browser sheet over the page, so a
-/// look at a ticket never leaves the PR (`PRPlatform.openInItsAppOrHere`). It keeps the line's quiet look and shows its
-/// ground while pressed; VoiceOver says the ticket, then that it opens in Linear. Its own button, apart from the row
-/// it is on. Just what it holds when there is no page to open.
+/// look at a ticket never leaves the PR (`PRPlatform.openInItsAppOrHere`). It lifts on hover, shows its ground while
+/// pressed, and announces the ticket (including any matched warning labels) plus "Opens in Linear" to VoiceOver. Its
+/// own button, apart from the row it is on. Just what it holds when there is no page to open.
 public struct TicketLink<Content: View>: View {
     public let ticket: PRListTicket
+    /// True inside a standalone card surface (`ObjectReferenceLines`, `isRowHigh`), where hover and press fills stay
+    /// flush to the card row instead of bleeding horizontally.
+    public var isInCard = false
     @ViewBuilder public let content: Content
+    @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
 
-    public init(ticket: PRListTicket, @ViewBuilder content: () -> Content) {
+    public init(ticket: PRListTicket, isInCard: Bool = false, @ViewBuilder content: () -> Content) {
         self.ticket = ticket
+        self.isInCard = isInCard
         self.content = content()
     }
 
     public var body: some View {
+        let warnings = ticket.matchingWarningLabels(using: warningLabels)
         if let destination = ticket.url.flatMap(PrListLinks.openable) {
             Button {
                 PRPlatform.openInItsAppOrHere(destination)
@@ -77,8 +142,8 @@ public struct TicketLink<Content: View>: View {
                 content
                     .multilineTextAlignment(.leading)
             }
-            .buttonStyle(TicketLinkStyle())
-            .accessibilityLabel(ticket.spokenLine)
+            .buttonStyle(TicketLinkStyle(isInCard: isInCard))
+            .accessibilityLabel(ticket.spokenLine(warningLabels: warnings))
             .accessibilityHint("Opens in Linear")
             .accessibilityIdentifier("pr-ticket-\(ticket.key)")
         } else {
@@ -87,18 +152,48 @@ public struct TicketLink<Content: View>: View {
     }
 }
 
-/// A line that is a button and still reads as the quiet line it is: pressed, it dims on a ground a little wider than
-/// its words.
+/// A tappable object row style: lifts subtly on pointer hover (`Color.groundHover`) and dims on `Color.groundFill`
+/// while pressed.
 private struct TicketLinkStyle: ButtonStyle {
+    var isInCard = false
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
+        TicketLinkButtonBody(configuration: configuration, isInCard: isInCard)
+    }
+}
+
+private struct TicketLinkButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    let isInCard: Bool
+    @State private var isHovered = false
+
+    private var fill: Color {
+        if configuration.isPressed {
+            return .groundFill
+        }
+        return isHovered ? .groundHover : .clear
+    }
+
+    var body: some View {
+        let styled = configuration.label
             .opacity(configuration.isPressed ? PRStyle.pressedOpacity : 1)
             .background {
-                RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
-                    .fill(configuration.isPressed ? Color.groundFill : .clear)
-                    .padding(.horizontal, -Space.xs)
+                if isInCard {
+                    Rectangle().fill(fill)
+                } else {
+                    RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
+                        .fill(fill)
+                        .padding(.horizontal, -Space.xs)
+                }
             }
+            .onHover { isHovered = $0 }
             .animation(AppMotion.press, value: configuration.isPressed)
+            .animation(AppMotion.press, value: isHovered)
+        #if os(macOS)
+            styled.pointerStyle(.link)
+        #else
+            styled
+        #endif
     }
 }
 
@@ -180,11 +275,11 @@ public struct ObjectReferenceLine: View {
             } label: {
                 line
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(TicketLinkStyle(isInCard: isRowHigh))
             .accessibilityHint("Opens Linear in Settings")
             .accessibilityIdentifier("pr-ticket-connect-linear")
         } else if case let .ticket(ticket) = reference.object {
-            TicketLink(ticket: ticket) {
+            TicketLink(ticket: ticket, isInCard: isRowHigh) {
                 line
             }
         } else {
@@ -202,17 +297,22 @@ public struct ObjectReferenceLine: View {
                 TicketLine(ticket: ticket, awaitsLinear: awaitsLinear, asksToConnectLinear: asksToConnectLinear)
             }
         }
+        .padding(.horizontal, isRowHigh ? PRStyle.inset : 0)
+        .padding(.vertical, isRowHigh ? Space.sm : 0)
         .frame(maxWidth: .infinity, minHeight: isRowHigh ? PRStyle.rowHeight : nil, alignment: .leading)
         .contentShape(.rect)
     }
 }
 
 /// Several PRs or tickets, one line each, each opening its page: Agent Pager's thread accessory and a PR's tickets.
+/// When `isRowHigh` is true (a PR's page), the lines sit inside a tappable card surface with dividers between rows and
+/// a red-tinted hairline whenever any ticket carries a configured warning label.
 public struct ObjectReferenceLines: View {
     public let references: [ObjectReference]
     public var awaitsLinear = true
-    /// Each line a row high, one under the other with no gap: a finger's height each (`ObjectReferenceLine.isRowHigh`).
+    /// Each line a row high, framed in a tappable object card: a finger's height each (`ObjectReferenceLine.isRowHigh`).
     public var isRowHigh = false
+    @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
 
     public init(references: [ObjectReference], awaitsLinear: Bool = true, isRowHigh: Bool = false) {
         self.references = references
@@ -220,10 +320,39 @@ public struct ObjectReferenceLines: View {
         self.isRowHigh = isRowHigh
     }
 
+    private var hasWarnings: Bool {
+        references.contains { reference in
+            if case let .ticket(ticket) = reference.object {
+                return !ticket.matchingWarningLabels(using: warningLabels).isEmpty
+            }
+            return false
+        }
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: isRowHigh ? 0 : PRStyle.referenceGap) {
-            ForEach(Array(references.enumerated()), id: \.offset) { _, reference in
-                ObjectReferenceLine(reference: reference, awaitsLinear: awaitsLinear, isRowHigh: isRowHigh)
+        if isRowHigh {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(references.enumerated()), id: \.offset) { index, reference in
+                    if index > 0 {
+                        Divider()
+                    }
+                    ObjectReferenceLine(reference: reference, awaitsLinear: awaitsLinear, isRowHigh: true)
+                }
+            }
+            .background(Color.groundCard)
+            .clipShape(.rect(cornerRadius: PRStyle.cardRadius, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
+                    .strokeBorder(
+                        hasWarnings ? Color.toneBad.opacity(PRStyle.disabledOpacity) : Color.line,
+                        lineWidth: PRStyle.hairline
+                    )
+            )
+        } else {
+            VStack(alignment: .leading, spacing: PRStyle.referenceGap) {
+                ForEach(Array(references.enumerated()), id: \.offset) { _, reference in
+                    ObjectReferenceLine(reference: reference, awaitsLinear: awaitsLinear, isRowHigh: false)
+                }
             }
         }
     }

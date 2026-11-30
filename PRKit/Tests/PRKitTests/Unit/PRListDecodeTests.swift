@@ -59,6 +59,17 @@ struct PRListDecodeTests {
         #expect(try JSONDecoder().decode(PRListTicket.self, from: Data(nobody.utf8)).ownerShortName == nil)
     }
 
+    @Test func aTicketsLabelsDecodeAndAnOlderWorkersTicketHasNone() throws {
+        let labeled = #"{"key": "WEB-31", "url": "https://linear.app/acme/issue/WEB-31", "title": "Retry", "#
+            + #""state": "In Review", "labels": ["not-ready", "checkout"], "found": true}"#
+        let ticket = try JSONDecoder().decode(PRListTicket.self, from: Data(labeled.utf8))
+        #expect(ticket.labels == ["not-ready", "checkout"])
+        #expect(try JSONDecoder().decode(PRListTicket.self, from: JSONEncoder().encode(ticket)) == ticket)
+
+        let older = #"{"key": "WEB-31", "url": null, "title": "Retry", "state": "Todo", "found": true}"#
+        #expect(try JSONDecoder().decode(PRListTicket.self, from: Data(older.utf8)).labels.isEmpty)
+    }
+
     static func ticket(_ key: String) -> PRListTicket {
         PRListTicket(key: key, title: key, state: "Todo", stateType: "unstarted", found: true)
     }

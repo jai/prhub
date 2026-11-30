@@ -59,6 +59,24 @@ extension PRsModel {
             merged.save(to: settings)
         }
     }
+
+    /// Saves Linear ticket labels seen on real tickets so Settings → Ticket warning labels can offer one-tap additions.
+    func recordSeenTicketLabels(_ tickets: [PRListTicket]) {
+        let names = tickets.flatMap(\.labels)
+        guard samples == nil, !names.isEmpty else {
+            return
+        }
+        let current = PRSeenTicketLabels.load(from: settings)
+        let merged = current.merged(with: names)
+        if merged != current {
+            merged.save(to: settings)
+        }
+    }
+
+    func recordSeenTicketLabels(from rows: [PullRequestRow]) {
+        let tickets = rows.flatMap { ($0.tickets ?? []) + ($0.ticket.map { [$0] } ?? []) }
+        recordSeenTicketLabels(tickets)
+    }
 }
 
 /// Putting labels on a PR and taking them off: shown at once, sent as any write is, and put back with GitHub's words

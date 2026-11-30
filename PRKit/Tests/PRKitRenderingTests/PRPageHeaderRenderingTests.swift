@@ -102,4 +102,125 @@ struct PRPageHeaderRenderingTests {
         #expect(changedPixels > 200, "quick label checkboxes draw in the header: \(changedPixels) changed pixels")
         #expect(heightWith >= heightWithout, "the header makes room for quick label checkboxes")
     }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func ticketWarningChipsRenderOnFlaggedTicketsInTheHeader(_ scheme: ColorScheme) async throws {
+        let suiteName = "PRPageHeaderRenderingTests.Warnings.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let flagged = PRListTicket(
+            key: "WEB-31", url: "https://linear.app/acme/issue/WEB-31", title: "Let shoppers retry a failed payment",
+            state: "In Review", stateType: "started", assignee: "Alex Doe", labels: ["not-ready", "checkout"], found: true
+        )
+        let detail = try PRSamplePage.detail(tickets: [flagged, PRSamplePage.secondTicket])
+        let (session, _) = try await PRSamplePage.session(detail)
+
+        func render(named name: String) async throws -> (Bitmap, CGFloat) {
+            let view = NavigationStack {
+                PRDescriptionView(session: session, detail: detail, showDiff: {}, reviewChanges: {})
+                    .navigationTitle(session.label)
+                    .inlineNavigationTitle()
+            }
+            .defaultAppStorage(defaults)
+            .environment(\.loadsAuthorAvatars, false)
+            let window = try DrawnWindow(view, size: Self.size, in: scheme)
+            defer { window.close() }
+            let bitmap = try await window.picture(named: name)
+            return try (bitmap, window.pageHeight())
+        }
+
+        let (withoutRule, heightWithout) = try await render(named: "pr-header-ticket-plain-\(scheme)")
+        PRTicketWarningLabels.parseList("not-ready").save(to: defaults)
+        let (withRule, heightWith) = try await render(named: "pr-header-ticket-warning-\(scheme)")
+
+        try #require(withoutRule.width == withRule.width && withoutRule.height == withRule.height)
+        var changedPixels = 0
+        for row in 0 ..< withRule.height {
+            for col in 0 ..< withRule.width where withRule[col, row].distance(to: withoutRule[col, row]) >= 24 {
+                changedPixels += 1
+            }
+        }
+        #expect(changedPixels > 200, "a flagged ticket renders its warning chip: \(changedPixels) changed pixels")
+        #expect(heightWith > heightWithout, "the flagged ticket row expands for the warning chip")
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func ticketWarningSettingsSectionDrawsRulesAndSeenChips(_ scheme: ColorScheme) async throws {
+        let suiteName = "PRPageHeaderRenderingTests.Settings.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        PRTicketWarningLabels.parseList("not-ready, =blocked").save(to: defaults)
+        PRSeenTicketLabels(labels: ["not-ready", "blocked", "checkout", "backend"]).save(to: defaults)
+
+        let view = ScrollView {
+            TicketWarningLabelsSection()
+                .padding(.vertical, Space.md)
+        }
+        .background(Color.groundPage)
+        .defaultAppStorage(defaults)
+        let window = try DrawnWindow(view, size: CGSize(width: 393, height: 540), in: scheme)
+        defer { window.close() }
+        let bitmap = try await window.picture(named: "settings-ticket-warning-labels-\(scheme)")
+        #expect(bitmap.width > 0 && bitmap.height > 0)
+    }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func prListRowsShowTappableTicketsAndWarningChips(_ scheme: ColorScheme) async throws {
+        let suiteName = "PRPageHeaderRenderingTests.Rows.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let flaggedStatus = PullRequestStatus(
+            repo: "acme/web", number: 412, url: "https://github.com/acme/web/pull/412",
+            title: "Show a retry button when checkout fails", state: .open, checks: .passing, merge: .clean,
+            review: .required
+        )
+        let flaggedTicket = PRListTicket(
+            key: "WEB-31", url: "https://linear.app/acme/issue/WEB-31", title: "Let shoppers retry a failed payment",
+            state: "In Review", stateType: "started", assignee: "Alex Doe", labels: ["not-ready", "checkout"], found: true
+        )
+        let normalStatus = PullRequestStatus(
+            repo: "acme/api", number: 88, url: "https://github.com/acme/api/pull/88",
+            title: "Rate-limit the password reset endpoint", state: .open, checks: .failing, merge: .behind,
+            review: .required
+        )
+        let normalTicket = PRListTicket(
+            key: "API-88", url: "https://linear.app/acme/issue/API-88", title: "Throttle password reset emails",
+            state: "In Progress", stateType: "started", assignee: "Mona Lisa", labels: ["security"], found: true
+        )
+
+        PRTicketWarningLabels.parseList("not-ready").save(to: defaults)
+        let list = ScrollView {
+            VStack(spacing: Space.sm) {
+                PrListBlock(
+                    item: PRListItem(
+                        ticket: flaggedTicket,
+                        pullRequests: [PRListPullRequest(status: flaggedStatus, author: "mona", found: true)]
+                    ),
+                    id: "412", sentAt: now, now: now, folds: FoldSet()
+                )
+                .prListRow(isSelected: false)
+                PrListBlock(
+                    item: PRListItem(
+                        ticket: normalTicket,
+                        pullRequests: [PRListPullRequest(status: normalStatus, author: "hubot", found: true)]
+                    ),
+                    id: "88", sentAt: now, now: now, folds: FoldSet()
+                )
+                .prListRow(isSelected: false)
+            }
+            .padding(.vertical, Space.sm)
+        }
+        .background(Color.groundList)
+        .defaultAppStorage(defaults)
+        .environment(\.loadsAuthorAvatars, false)
+
+        let window = try DrawnWindow(list, size: CGSize(width: 393, height: 340), in: scheme)
+        defer { window.close() }
+        let bitmap = try await window.picture(named: "pr-list-rows-ticket-warning-\(scheme)")
+        #expect(bitmap.width > 0 && bitmap.height > 0)
+    }
 }

@@ -181,9 +181,14 @@ test("a ticket stored before Linear's assignee was asked for still reads, with n
     assignee_avatar: null,
     delegate: null,
     delegate_avatar: null,
+    labels: [],
   });
   assert.equal(
     parseStoredTicket(JSON.stringify({ ...stored, assignee: "Alex Doe" }))?.assignee,
     "Alex Doe",
+  );
+  assert.deepEqual(
+    parseStoredTicket(JSON.stringify({ ...stored, labels: ["not-ready", "backend"] }))?.labels,
+    ["not-ready", "backend"],
   );
 });

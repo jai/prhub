@@ -74,6 +74,42 @@ struct PRRowCardRenderingTests {
         #expect(two.height - one.height >= pixel(PRStyle.rowHeight), "a ticket's line: \(two.height - one.height) px")
     }
 
+    /// A PR list row flags its ticket with a compact red warning chip when a ticket label matches Settings → Ticket
+    /// warning labels, and renders cleanly without one when no rule matches.
+    @Test(arguments: [ColorScheme.light, .dark])
+    func flaggedTicketDrawsWarningChipOnPRListRow(_ scheme: ColorScheme) throws {
+        let suiteName = "PRRowCardRenderingTests.Warnings.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let status = PullRequestStatus(
+            repo: "acme/web", number: 412, url: "https://github.com/acme/web/pull/412",
+            title: "Show a retry button when checkout fails", state: .open, checks: .passing, merge: .clean,
+            review: .required
+        )
+        let ticket = PRListTicket(
+            key: "WEB-31", url: "https://linear.app/acme/issue/WEB-31", title: "Let shoppers retry a failed payment",
+            state: "In Review", stateType: "started", assignee: "Alex Doe", labels: ["not-ready", "checkout"], found: true
+        )
+        let list = VStack(spacing: Space.sm) {
+            PrListBlock(
+                item: PRListItem(
+                    ticket: ticket, pullRequests: [PRListPullRequest(status: status, author: "mona", found: true)]
+                ),
+                id: "412", sentAt: Self.now, now: Self.now, folds: FoldSet()
+            )
+            .prListRow(isSelected: false)
+        }
+        .padding(.vertical, Space.sm)
+        .background(Color.groundList)
+        .defaultAppStorage(defaults)
+
+        let plain = try render(list, in: scheme)
+        PRTicketWarningLabels.parseList("not-ready").save(to: defaults)
+        let flagged = try render(list, in: scheme)
+        #expect(flagged.height > plain.height, "the flagged ticket row expands for the warning chip")
+    }
+
     #if os(macOS)
         /// The fault cards fix (Jai, 2026-11-24: "How do we make the rows stand out and look nice on dark mode here"):
         /// the Mac's window and a block on it are one colour, so nothing could be seen between two rows.

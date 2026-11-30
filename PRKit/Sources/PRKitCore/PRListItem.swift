@@ -50,13 +50,15 @@ public struct PRListTicket: Codable, Hashable, Sendable {
     /// that has not sent them.
     public var delegate: String?
     public var delegateAvatar: String?
+    /// The issue's label names in Linear; empty when it has none or from a Worker older than ticket labels.
+    public var labels: [String]
     public var found: Bool?
     public var resolvedAt: Date?
 
     public init(
         key: String, url: String? = nil, title: String? = nil, state: String? = nil, stateType: String? = nil,
         stateColor: String? = nil, assignee: String? = nil, delegate: String? = nil, delegateAvatar: String? = nil,
-        found: Bool? = nil, resolvedAt: Date? = nil
+        labels: [String] = [], found: Bool? = nil, resolvedAt: Date? = nil
     ) {
         self.key = key
         self.url = url
@@ -67,12 +69,29 @@ public struct PRListTicket: Codable, Hashable, Sendable {
         self.assignee = assignee
         self.delegate = delegate
         self.delegateAvatar = delegateAvatar
+        self.labels = labels
         self.found = found
         self.resolvedAt = resolvedAt
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        key = try container.decode(String.self, forKey: .key)
+        url = try container.decodeIfPresent(String.self, forKey: .url)
+        title = try container.decodeIfPresent(String.self, forKey: .title)
+        state = try container.decodeIfPresent(String.self, forKey: .state)
+        stateType = try container.decodeIfPresent(String.self, forKey: .stateType)
+        stateColor = try container.decodeIfPresent(String.self, forKey: .stateColor)
+        assignee = try container.decodeIfPresent(String.self, forKey: .assignee)
+        delegate = try container.decodeIfPresent(String.self, forKey: .delegate)
+        delegateAvatar = try container.decodeIfPresent(String.self, forKey: .delegateAvatar)
+        labels = try container.decodeIfPresent([String].self, forKey: .labels) ?? []
+        found = try container.decodeIfPresent(Bool.self, forKey: .found)
+        resolvedAt = try container.decodeIfPresent(Date.self, forKey: .resolvedAt)
+    }
+
     private enum CodingKeys: String, CodingKey {
-        case key, url, title, state, assignee, delegate, found
+        case key, url, title, state, assignee, delegate, labels, found
         case delegateAvatar = "delegate_avatar"
         case stateType = "state_type"
         case stateColor = "state_color"
@@ -273,16 +292,28 @@ public extension PRListTicket {
         }
     }
 
+    /// Linear labels on this ticket matching the user's configured Ticket Warning Labels rules.
+    func matchingWarningLabels(using rules: PRTicketWarningLabels) -> [String] {
+        guard found == true else {
+            return []
+        }
+        return rules.matchingLabels(in: labels)
+    }
+
     /// VoiceOver's words for a ticket that is a button: "Linear ticket WEB-31, Let shoppers retry a failed payment,
-    /// assigned to Alex Doe, In Review". The key alone until Linear has answered, and "Not found" when it has no such
-    /// issue.
-    var spokenLine: String {
+    /// assigned to Alex Doe, In Review". Matched warning labels are spoken right after the key.
+    func spokenLine(warningLabels: [String]) -> String {
+        let warning = warningLabels.isEmpty ? nil : "Warning: \(warningLabels.joined(separator: ", "))"
         let known: [String?] = switch found {
         case .none: []
         case .some(false): [stateText]
-        case .some(true): [title, assignee.map { "assigned to \($0)" }, stateText]
+        case .some(true): [warning, title, assignee.map { "assigned to \($0)" }, stateText]
         }
         return (["Linear ticket \(key)"] + known.compactMap(\.self)).joined(separator: ", ")
+    }
+
+    var spokenLine: String {
+        spokenLine(warningLabels: [])
     }
 }
 

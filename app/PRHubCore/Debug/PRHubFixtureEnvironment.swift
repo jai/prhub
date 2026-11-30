@@ -68,6 +68,7 @@
             resources.isolateAlerts(in: environment)
             askStatus(arguments, in: environment)
             seedQuickLabels(arguments, in: resources.defaults)
+            seedTicketWarningLabels(arguments, in: resources.defaults)
             if let chat = UserDefaults.standard.string(forKey: "PRHubFeedbackPush") {
                 environment.openFeedbackChat(chat)
             }
@@ -98,6 +99,16 @@
                 return
             }
             PRQuickLabels.parseList(arguments[index + 1]).save(to: defaults)
+        }
+
+        /// `-PRHubTicketWarningLabels not-ready,=blocked`: seeds Ticket Warning Labels rules for fixture runs.
+        private static func seedTicketWarningLabels(_ arguments: [String], in defaults: UserDefaults) {
+            guard let index = arguments.firstIndex(of: "-PRHubTicketWarningLabels"),
+                  arguments.indices.contains(index + 1)
+            else {
+                return
+            }
+            PRTicketWarningLabels.parseList(arguments[index + 1]).save(to: defaults)
         }
 
         private static func pairedSamples(_ arguments: [String]) -> PRSampleSet {

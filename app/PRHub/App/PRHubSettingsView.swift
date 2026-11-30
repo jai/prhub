@@ -65,6 +65,7 @@ struct PRHubSettingsView: View {
                     workerBlocks
                 }
                 QuickLabelsSection()
+                TicketWarningLabelsSection()
                 DiffFontSection()
                     .recordsDiffFontChanges(environment.usage)
                 UsageSharingSection(usage: environment.usage)

@@ -98,7 +98,8 @@ export async function cachedTickets(
     if (ticket) {
       found.set(key, ticket);
     }
-    if (!held || held.checked_at < now - TICKET_FRESH_MS) {
+    const missingLabels = ticket?.found === true && held?.ticket?.includes('"labels"') === false;
+    if (!held || held.checked_at < now - TICKET_FRESH_MS || missingLabels) {
       stale.push(key);
     }
   }
@@ -128,7 +129,8 @@ export async function refreshTickets(
     .exec<{ key: string }>(
       `SELECT DISTINCT k.value AS key
     FROM pull_requests p, json_each(p.ticket_keys) k LEFT JOIN tickets t ON t.key = k.value
-    WHERE t.checked_at IS NULL OR t.connection <> ? OR t.checked_at < ? LIMIT ?`,
+    WHERE t.checked_at IS NULL OR t.connection <> ? OR t.checked_at < ?
+      OR (t.ticket IS NOT NULL AND t.ticket NOT LIKE '%"labels"%') LIMIT ?`,
       connection,
       now - TICKET_FRESH_MS,
       TICKET_REFRESH_MAX,

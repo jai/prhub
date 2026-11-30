@@ -83,6 +83,7 @@ test("Linear's answer fills each ticket; a key it has no issue for is Not found,
           url: "https://linear.app/acme/issue/ENG-1",
           state: { name: "In Review", type: "started", color: "#f2c94c" },
           assignee: { name: "Alex Doe" },
+          labels: { nodes: [{ name: "not-ready" }, { name: "backend" }] },
         },
         t1: null,
         t2: null,
@@ -105,6 +106,10 @@ test("Linear's answer fills each ticket; a key it has no issue for is Not found,
     lookups.every((issue) => issue.fields.some((field) => field.name === "delegate")),
     "Linear is asked which agent each ticket is delegated to",
   );
+  assert.ok(
+    lookups.every((issue) => issue.fields.some((field) => field.name === "labels")),
+    "Linear is asked each ticket's labels",
+  );
   assert.deepEqual(resolvedTickets(keys, issues), [
     {
       key: "ENG-1",
@@ -117,6 +122,7 @@ test("Linear's answer fills each ticket; a key it has no issue for is Not found,
       assignee_avatar: null,
       delegate: null,
       delegate_avatar: null,
+      labels: ["not-ready", "backend"],
       found: true,
     },
     { ...unresolved("ENG-404"), found: false },
@@ -333,6 +339,7 @@ test("a row of a bot's PR names the ticket's owner, and the agent only where Lin
     assignee_avatar: "https://avatars.example/alex",
     delegate: null,
     delegate_avatar: null,
+    labels: [],
     found: true,
   };
   const node = prNode({

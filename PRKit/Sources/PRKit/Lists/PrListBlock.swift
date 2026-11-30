@@ -21,6 +21,7 @@ public struct PrListBlock: View {
     @Environment(\.rowSwipeActions) private var swipeActions
     @Environment(\.openURL) private var openURL
     @Environment(\.askLines) private var askLines
+    @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
 
     public init(
         item: PRListItem, id: String, sentAt: Date, now: Date, format: ThreadTimeFormat = ThreadTimeFormat(),
@@ -261,11 +262,23 @@ public struct PrListBlock: View {
                     }
                 }
                 if let ticket = item.ticket {
-                    Text(([ticket.key] + (ticket.found == true ? [ticket.ownerShortName] : []).compactMap(\.self)
-                            + [ticket.stateText]).joined(separator: " · "))
-                        .font(.appCaption)
-                        .foregroundStyle(Color.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: Space.xs) {
+                        Text(([ticket.key] + (ticket.found == true ? [ticket.ownerShortName] : []).compactMap(\.self)
+                                + [ticket.stateText]).joined(separator: " · "))
+                            .font(.appCaption)
+                            .foregroundStyle(Color.secondary)
+                            .lineLimit(1)
+                        if ticket.url.flatMap(PrListLinks.openable) != nil {
+                            Image(AppIcon.openExternally)
+                                .font(.appCaption2.weight(.semibold))
+                                .foregroundStyle(Color.inkQuiet)
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    let warnings = ticket.matchingWarningLabels(using: warningLabels)
+                    if !warnings.isEmpty {
+                        TicketWarningChips(ticketKey: ticket.key, warnings: warnings)
+                    }
                 }
             }
         }
@@ -282,17 +295,17 @@ public struct PrListBlock: View {
     /// The key, the title in what room is left, and where the ticket stands. The whole line opens the ticket.
     private func ticketLine(_ ticket: PRListTicket) -> some View {
         TicketLink(ticket: ticket) {
-            TicketLine(ticket: ticket)
+            TicketLine(ticket: ticket, reportsRailAnchor: true)
+                .padding(.vertical, Space.sm)
                 .frame(minHeight: PRStyle.rowHeight)
                 .contentShape(.rect)
         }
-        .anchorPreference(key: TicketLineBounds.self, value: .bounds) { [$0] }
         .padding(.leading, textColumn + PrListGrid.ticketStep)
     }
 }
 
 /// Each ticket line's bounds, top to bottom.
-private struct TicketLineBounds: PreferenceKey {
+struct TicketLineBounds: PreferenceKey {
     static let defaultValue: [Anchor<CGRect>] = []
 
     static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {

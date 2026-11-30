@@ -294,6 +294,8 @@ const TicketSchema = z.object({
   assignee_avatar: NULLABLE_TEXT.default(null),
   delegate: NULLABLE_TEXT.default(null),
   delegate_avatar: NULLABLE_TEXT.default(null),
+  // Stored before Linear's labels were asked for: empty, until the key is checked again.
+  labels: z.array(z.string()).default([]),
   found: z.boolean().nullable(),
 });
 

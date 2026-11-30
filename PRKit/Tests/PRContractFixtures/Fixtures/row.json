@@ -5,7 +5,7 @@
   "head": "504754b2bc3ce5db892dde980e4bc83b60ff7a68",
   "revision": "504754b2bc3ce5db892dde980e4bc83b60ff7a68-main",
   "diff": "ready",
-  "detail": "2026-11-06T09:30:00Z.SUCCESS.ed708ebd7eb015a2",
+  "detail": "2026-11-06T09:30:00Z.SUCCESS.7529ba940ef2ddae",
   "status": {
     "list": "review",
     "author": "alex",
@@ -30,6 +30,9 @@
     "assignee_avatar": "https://avatars.linear.app/alex.png",
     "delegate": "Atlas",
     "delegate_avatar": "https://avatars.linear.app/atlas.png",
+    "labels": [
+      "not-ready"
+    ],
     "found": true
   },
   "tickets": [
@@ -44,6 +47,9 @@
       "assignee_avatar": "https://avatars.linear.app/alex.png",
       "delegate": "Atlas",
       "delegate_avatar": "https://avatars.linear.app/atlas.png",
+      "labels": [
+        "not-ready"
+      ],
       "found": true
     }
   ]

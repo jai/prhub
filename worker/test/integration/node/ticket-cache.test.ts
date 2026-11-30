@@ -30,6 +30,7 @@ const issue = (key: string, state = "In Progress"): Ticket => ({
   assignee_avatar: null,
   delegate: null,
   delegate_avatar: null,
+  labels: [],
   found: true,
 });
 
@@ -167,4 +168,39 @@ test("changing Linear accounts never falls back to the previous account's cached
   const empty = async () => new Map<string, Ticket>();
   assert.equal((await cachedTickets(sql, ["ENG-1"], 101, empty, "new-connection")).size, 0);
   assert.equal((await cachedTickets(sql, ["ENG-1"], 102, empty, "new-connection")).size, 0);
+});
+
+test("a cached ticket stored before labels existed refreshes immediately on the next lookup or tick", async () => {
+  const sql = index();
+  sql.exec(
+    "INSERT INTO pull_requests VALUES ('acme/app#7', 'acme/app', 7, ?)",
+    JSON.stringify(["ENG-1"]),
+  );
+  const legacy = {
+    key: "ENG-1",
+    url: "https://linear.app/acme/issue/ENG-1",
+    title: "Retry uploads",
+    state: "In Progress",
+    state_type: "started",
+    state_color: "#f2c94c",
+    assignee: "Alex Doe",
+    assignee_avatar: null,
+    delegate: null,
+    delegate_avatar: null,
+    found: true,
+  };
+  sql.exec(
+    "INSERT INTO tickets (key, ticket, checked_at, connection) VALUES ('ENG-1', ?, 100, '')",
+    JSON.stringify(legacy),
+  );
+  const withLabels = { ...issue("ENG-1"), labels: ["not-ready"] };
+  const lookup = linear(() => withLabels);
+  const result = await cachedTickets(sql, ["ENG-1"], 101, lookup.ask);
+  assert.deepEqual(lookup.calls, [["ENG-1"]]);
+  assert.deepEqual(result.get("ENG-1")?.labels, ["not-ready"]);
+
+  // Once stored with labels, it stays fresh for the hour.
+  const quiet = linear(() => withLabels);
+  assert.deepEqual(await refreshTickets(sql, 102, quiet.ask), []);
+  assert.deepEqual(quiet.calls, []);
 });
