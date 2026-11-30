@@ -39,11 +39,18 @@ struct PRDiffPage: View {
                 .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.width
-        } action: { width in
-            containerWidth = width
-            session.placePanel(.fitting(width: width, isRegularWidth: isRegularWidth, prefersColumn: prefersColumn))
+        .onGeometryChange(for: PanelGeometry.self) { [isRegularWidth, prefersColumn] proxy in
+            let width = proxy.size.width
+            return PanelGeometry(
+                width: width,
+                placement: .fitting(width: width, isRegularWidth: isRegularWidth, prefersColumn: prefersColumn)
+            )
+        } action: { geometry in
+            containerWidth = geometry.width
+            session.placePanel(geometry.placement)
+        }
+        .onChange(of: isRegularWidth) { _, isRegular in
+            session.placePanel(.fitting(width: containerWidth, isRegularWidth: isRegular, prefersColumn: prefersColumn))
         }
         #if os(iOS)
         .sidePanel(
@@ -433,6 +440,11 @@ struct PRDiffPage: View {
 private struct KeyLinesAsk: Hashable {
     let context: Int
     let isOffered: Bool
+}
+
+private struct PanelGeometry: Equatable {
+    let width: CGFloat
+    let placement: PRPanelPlacement
 }
 
 private extension View {
