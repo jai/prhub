@@ -12,6 +12,41 @@ public struct PRKeyLines: Decodable, Sendable {
         "\(count) key line\(count == 1 ? "" : "s")"
     }
 
+    /// Returns `items` sorted deterministically top-to-bottom matching the diff's file order (`files` index) and
+    /// ascending line number within each file. Items whose path does not match a file in `files` follow at the end,
+    /// grouped deterministically by path and line number.
+    static func ordered(_ items: [Item], files: [String]) -> [Item] {
+        guard items.count > 1 else {
+            return items
+        }
+        let fileOrder = Dictionary(files.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        return items.enumerated().sorted { lhs, rhs in
+            let lhsRank = fileOrder[lhs.element.path]
+            let rhsRank = fileOrder[rhs.element.path]
+            switch (lhsRank, rhsRank) {
+            case let (left?, right?) where left != right:
+                return left < right
+            case (.some, .none):
+                return true
+            case (.none, .some):
+                return false
+            case (.none, .none) where lhs.element.path != rhs.element.path:
+                return lhs.element.path < rhs.element.path
+            default:
+                break
+            }
+            if lhs.element.line != rhs.element.line {
+                return lhs.element.line < rhs.element.line
+            }
+            let lhsSide = lhs.element.side == PRDiffSide.left.rawValue ? 0 : 1
+            let rhsSide = rhs.element.side == PRDiffSide.left.rawValue ? 0 : 1
+            if lhsSide != rhsSide {
+                return lhsSide < rhsSide
+            }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
+    }
+
     public struct Item: Decodable, Identifiable, Sendable {
         public let path: String
         public let line: Int
@@ -142,18 +177,19 @@ struct PRKeyLinesList: View {
                     .buttonStyle(PRButtonStyle(.secondary))
             }
         case let .ready(lines):
+            let items = session.keyLineItems
             VStack(alignment: .leading, spacing: Space.sm) {
                 if let summary = lines.summary {
                     PRKeyLinesSummaryCard(summary: summary) { session.show($0) }
                 }
-                if !lines.items.isEmpty {
-                    Text("\(session.reviewedKeyLineCount) of \(lines.items.count) reviewed")
+                if !items.isEmpty {
+                    Text("\(session.reviewedKeyLineCount) of \(items.count) reviewed")
                         .font(.appCaption.monospacedDigit())
                         .foregroundStyle(.secondary)
                         .contentTransition(.numericText())
                         .accessibilityIdentifier("key-lines-reviewed-count")
                 }
-                ForEach(lines.items) { item in
+                ForEach(items) { item in
                     PRKeyLineRow(
                         item: item, isSelected: session.selectedKeyLine?.id == item.id,
                         isReviewed: session.isReviewed(item), show: { session.show(item) },

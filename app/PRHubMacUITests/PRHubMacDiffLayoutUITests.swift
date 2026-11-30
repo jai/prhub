@@ -84,6 +84,14 @@ final class PRHubMacDiffLayoutUITests: XCTestCase {
         XCTAssertTrue(stepperPosition.isHittable, "key lines stepper is hittable while panel is open")
         picture("mac-diff-panel-open")
 
+        // Clicking a key line jumps to that line and keeps the side-by-side sidebar open.
+        let firstKeyLine = app.buttons["key-line-src/checkout/CheckoutError.tsx:RIGHT:9"].firstMatch
+        XCTAssertTrue(firstKeyLine.waitForExistence(timeout: 5), "first key line in sidebar")
+        firstKeyLine.click()
+        XCTAssertTrue(element("key-line-note").waitForExistence(timeout: 5), "key line note appears in diff")
+        XCTAssertTrue(panel.exists, "clicking a key line in column mode keeps the sidebar open")
+        XCTAssertEqual(toolbarToggle.value as? String, "open", "toolbar toggle stays open after key line click")
+
         // Diff remains scrollable while the panel is open.
         let pendingEdit = app.buttons["pending-edit"].firstMatch
         XCTAssertTrue(pendingEdit.waitForExistence(timeout: 10), "pending comment card in diff")

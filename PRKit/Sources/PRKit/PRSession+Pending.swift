@@ -42,6 +42,19 @@ extension PRSession: PRPendingFollower {
         pending.count { $0.goesWithReview && $0.failure != nil }
     }
 
+    /// All pending review comments (GitHub's pending review and local device drafts) ordered top-to-bottom to match the
+    /// diff's file order and ascending line numbers, with file-level comments at the top of their file and non-diff
+    /// paths grouped deterministically at the end.
+    var orderedPending: [PRPendingComment] {
+        let files: [String]
+        if case let .document(document, _) = content?.diff {
+            files = document.files
+        } else {
+            files = []
+        }
+        return PRPendingComment.ordered(pending, files: files)
+    }
+
     /// The pending replies to a posted thread, for under its card.
     func pendingReplies(to thread: String) -> [PRPendingComment] {
         pending.filter { $0.thread == thread }

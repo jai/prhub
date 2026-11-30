@@ -194,23 +194,100 @@ struct PRReviewComposer: View {
 }
 
 /// What goes with the review, over its buttons and its box: how many pending comments, GitHub's and this device's, and
-/// in plain words what will not go because GitHub refused it.
+/// in plain words what will not go because GitHub refused it. Tapping opens the Pending Comments sheet.
 private struct PRPendingComments: View {
     let session: PRSession
+    @State private var isShowingPending = false
 
     var body: some View {
         let going = session.pendingGoing
-        if going > 0 {
-            Text(PRPendingWords.going(going))
-                .font(.appFootnote)
-                .foregroundStyle(Color.toneWaiting)
-                .accessibilityIdentifier("pr-pending-comments")
+        let refused = PRPendingWords.refused(comments: session.pendingNotGoing, changes: session.pendingChangesRefused)
+        Group {
+            if going > 0 {
+                bannerButton(
+                    text: PRPendingWords.going(going),
+                    tone: Color.toneWaiting,
+                    identifier: "pr-pending-comments"
+                )
+            }
+            if let refused {
+                if going > 0 {
+                    Text(refused)
+                        .font(.appFootnote)
+                        .foregroundStyle(Color.toneBad)
+                        .accessibilityIdentifier("pr-pending-refused")
+                } else {
+                    bannerButton(
+                        text: refused,
+                        tone: Color.toneBad,
+                        identifier: "pr-pending-refused"
+                    )
+                }
+            }
         }
-        if let refused = PRPendingWords.refused(comments: session.pendingNotGoing, changes: session.pendingChangesRefused) {
-            Text(refused)
-                .font(.appFootnote)
-                .foregroundStyle(Color.toneBad)
-                .accessibilityIdentifier("pr-pending-refused")
+        .sheet(isPresented: $isShowingPending) {
+            PRPendingCommentsSheet(session: session)
         }
+    }
+
+    private func bannerButton(text: String, tone: Color, identifier: String) -> some View {
+        Button {
+            isShowingPending = true
+        } label: {
+            HStack(spacing: Space.sm) {
+                Text(text)
+                    .font(.appFootnote.weight(.medium))
+                    .foregroundStyle(tone)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: Space.sm)
+                Image(AppIcon.drillIn)
+                    .font(.appCaption2.weight(.semibold))
+                    .foregroundStyle(tone)
+                    .accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: PRStyle.controlHeight, alignment: .leading)
+            .padding(.horizontal, Space.sm)
+            .padding(.vertical, Space.xs)
+            .contentShape(.rect)
+        }
+        .buttonStyle(PRPendingBannerButtonStyle())
+        .accessibilityLabel(text)
+        .accessibilityHint("View pending comments")
+        .accessibilityIdentifier(identifier)
+    }
+}
+
+/// Tappable object button style for the pending-comments review banner (DESIGN.md, Tappable objects).
+private struct PRPendingBannerButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PRPendingBannerBody(configuration: configuration)
+    }
+}
+
+private struct PRPendingBannerBody: View {
+    let configuration: ButtonStyle.Configuration
+    @State private var isHovered = false
+
+    private var fill: Color {
+        if configuration.isPressed {
+            return .groundFill
+        }
+        return isHovered ? .groundHover : .groundCard
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
+        let styled = configuration.label
+            .opacity(configuration.isPressed ? PRStyle.pressedOpacity : 1)
+            .background(fill, in: shape)
+            .overlay(shape.strokeBorder(Color.line, lineWidth: PRStyle.hairline))
+            .onHover { isHovered = $0 }
+            .animation(AppMotion.press, value: configuration.isPressed)
+            .animation(AppMotion.press, value: isHovered)
+        #if os(macOS)
+            styled.pointerStyle(.link)
+        #else
+            styled
+        #endif
     }
 }

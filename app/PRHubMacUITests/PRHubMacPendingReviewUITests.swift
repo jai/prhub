@@ -47,13 +47,50 @@ final class PRHubMacPendingReviewUITests: XCTestCase {
         XCTAssertTrue(element("pr-pending-list").waitForExistence(timeout: 5), "the page's list of pending comments")
         XCTAssertTrue(words("This file could use a test for the retry.").exists, "the comment on a whole file")
         XCTAssertTrue(words("src/checkout/CheckoutError.tsx").exists, "with its file's path")
-        XCTAssertTrue(words("2 pending comments will go with your review").exists, "GitHub's count")
+        let pendingBanner = app.buttons["pr-pending-comments"].firstMatch
+        XCTAssertTrue(pendingBanner.waitForExistence(timeout: 5), "GitHub's count banner")
+        XCTAssertEqual(pendingBanner.label, "2 pending comments will go with your review", "GitHub's count")
         picture("mac-pending-page")
 
         app.buttons["pr-files-changed"].firstMatch.click()
         XCTAssertTrue(words("Should a retry stop after a few tries?").waitForExistence(timeout: 15), "the comment on a line")
         XCTAssertTrue(app.buttons["pending-edit"].firstMatch.exists, "Edit")
         XCTAssertTrue(app.buttons["pending-delete"].firstMatch.exists, "Delete")
+
+        // Clicking the pending comments banner opens the Pending Comments sheet and dismisses cleanly on macOS.
+        let diffPendingBanner = app.buttons["pr-pending-comments"].firstMatch
+        XCTAssertTrue(diffPendingBanner.waitForExistence(timeout: 5), "tappable pending comments banner on diff")
+        diffPendingBanner.click()
+        let pendingSheet = element("pr-pending-sheet")
+        let pendingClose = element("pr-pending-sheet-close")
+        XCTAssertTrue(pendingSheet.waitForExistence(timeout: 5), "Pending Comments sheet opens")
+        XCTAssertTrue(pendingClose.waitForExistence(timeout: 5), "explicit close button in Pending Comments sheet")
+        XCTAssertTrue(app.buttons["pr-pending-row-sample-pending-412-1"].firstMatch.exists, "line comment row")
+        XCTAssertTrue(app.buttons["pr-pending-row-sample-pending-412-2"].firstMatch.exists, "file comment row")
+        picture("mac-pending-sheet")
+        pendingClose.click()
+        XCTAssertTrue(pendingSheet.waitForNonExistence(timeout: 5), "close button dismisses Pending Comments sheet")
+
+        // Clicking outside on the parent window backdrop dismisses the Pending Comments sheet cleanly.
+        diffPendingBanner.click()
+        XCTAssertTrue(pendingSheet.waitForExistence(timeout: 5), "Pending Comments sheet reopens for outside click")
+        let window = app.windows.firstMatch
+        let sheetFrame = pendingSheet.frame
+        if sheetFrame.minX > window.frame.minX + 30 {
+            window.coordinate(withNormalizedOffset: .zero)
+                .withOffset(CGVector(dx: 20, dy: window.frame.height / 2))
+                .click()
+            XCTAssertTrue(pendingSheet.waitForNonExistence(timeout: 5), "outside click dismisses Pending Comments sheet")
+        } else {
+            pendingClose.click()
+            XCTAssertTrue(pendingSheet.waitForNonExistence(timeout: 5))
+        }
+
+        // Escape dismisses the Pending Comments sheet cleanly as well.
+        diffPendingBanner.click()
+        XCTAssertTrue(pendingSheet.waitForExistence(timeout: 5), "Pending Comments sheet reopens")
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(pendingSheet.waitForNonExistence(timeout: 5), "Escape dismisses Pending Comments sheet")
         picture("mac-pending-diff")
 
         // A click on a line of code opens its box, in the table. The Mac's table draws its code itself and gives a

@@ -4,11 +4,19 @@ import SwiftUI
 
 /// What the diff page asks of its session: stepping through key lines, what it says about itself, and viewed marks.
 extension PRSession {
+    /// Key lines ordered deterministically top-to-bottom to match the diff's file order and line numbers. Both the Key
+    /// lines sidebar list and the bottom prev/next stepper read from this single ordered list.
     var keyLineItems: [PRKeyLines.Item] {
-        if offersKeyLines, case let .ready(lines) = keyLines {
-            return lines.items
+        guard offersKeyLines, case let .ready(lines) = keyLines else {
+            return []
         }
-        return []
+        let files: [String]
+        if case let .document(document, _) = content?.diff {
+            files = document.files
+        } else {
+            files = []
+        }
+        return PRKeyLines.ordered(lines.items, files: files)
     }
 
     /// The Worker's AI features, as `GET /device/config` has them in PRHub; all three in Jai's build.

@@ -122,9 +122,9 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
-    /// The line over the review's buttons that says what goes with the review.
+    /// The tappable banner over the review's buttons that says what goes with the review.
     private func pendingCount() -> String {
-        let line = app.staticTexts["pr-pending-comments"].firstMatch
+        let line = app.buttons["pr-pending-comments"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 5), "what goes with the review")
         return line.label
     }

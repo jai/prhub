@@ -434,7 +434,7 @@ final class PRSession: Hashable {
     }
 
     /// A pick in the panel shows its place: the panel over the diff goes, its column stays.
-    private func closePanelOverDiff() {
+    func closePanelOverDiff() {
         if panelPlacement == .overlay {
             closeNavigator()
         }
@@ -574,6 +574,38 @@ extension PRSession {
             return
         }
         jump = DiffJump(path: comment.path, pending: comment.id)
+    }
+
+    /// Whether the diff contains `comment`'s file so tapping it in the Pending Comments sheet can jump straight there.
+    func canJumpToDiff(for comment: PRPendingComment) -> Bool {
+        guard case let .document(document, _) = content?.diff else {
+            return false
+        }
+        return document.files.contains(comment.path)
+    }
+
+    /// Jumps straight to a pending comment's file and line in the diff when its file is in the diff, closing any
+    /// overlay panel while keeping a side-by-side column open. Returns true when a diff jump was scheduled; otherwise
+    /// asks the PR page to scroll to its pending list and returns false.
+    @discardableResult
+    func show(pending comment: PRPendingComment) -> Bool {
+        guard case let .document(document, _) = content?.diff, document.files.contains(comment.path) else {
+            pendingListShows += 1
+            return false
+        }
+        var targetLine = comment.line
+        var targetSide = comment.side
+        if targetLine == nil, let threadID = comment.thread,
+           let thread = content?.detail.reviewThreads.nodes.first(where: { $0.id == threadID })
+        {
+            targetLine = thread.line
+            if let parsed = PRDiffSide(rawValue: thread.diffSide) {
+                targetSide = parsed
+            }
+        }
+        closePanelOverDiff()
+        jump = DiffJump(path: comment.path, line: targetLine, side: targetLine != nil ? targetSide : nil)
+        return true
     }
 
     func report(document: DiffDocument, milliseconds: Double) {

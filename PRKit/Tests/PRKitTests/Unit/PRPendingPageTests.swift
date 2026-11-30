@@ -69,4 +69,57 @@ struct PRPendingPageTests {
         #expect(session.pendingOffDiff.map(\.id) == ["C_1", "C_2"])
         #expect(session.pendingOffDiff.first?.location == "src/checkout/payments.ts:13")
     }
+
+    @Test func orderedPendingFollowsDiffFileOrderAndIncludesDeviceDrafts() throws {
+        let twoFileDiff = """
+        diff --git a/src/checkout/CheckoutError.tsx b/src/checkout/CheckoutError.tsx
+        --- a/src/checkout/CheckoutError.tsx
+        +++ b/src/checkout/CheckoutError.tsx
+        @@ -1,2 +1,3 @@
+         export function CheckoutError() {}
+        +export const retryable = true;
+        diff --git a/src/checkout/payments.ts b/src/checkout/payments.ts
+        --- a/src/checkout/payments.ts
+        +++ b/src/checkout/payments.ts
+        @@ -10,2 +10,4 @@ export async function pay(order) {
+           return api.post(url);
+         }
+        +// The server ignores a second payment for the same order.
+        +export const retries = true;
+
+        """
+        let session = try session(diff: twoFileDiff)
+        session.addPendingComment(body: "Local draft on earlier line", path: "src/checkout/payments.ts", line: 11, side: .right)
+
+        let ordered = session.orderedPending
+        #expect(ordered.count == 3)
+        #expect(ordered[0].id == "C_2", "CheckoutError.tsx comes first in the diff")
+        #expect(ordered[1].path == "src/checkout/payments.ts" && ordered[1].line == 11, "earlier line draft precedes line 13")
+        #expect(ordered[2].id == "C_1", "payments.ts line 13 comes last")
+    }
+
+    @Test func showingAPendingCommentJumpsToItsDiffLocationAndRespectsPanelPlacement() throws {
+        let session = try session()
+        let onLine = try #require(session.pending.first { $0.id == "C_1" })
+        let offDiffFile = try #require(session.pending.first { $0.id == "C_2" })
+
+        #expect(session.canJumpToDiff(for: onLine))
+        #expect(!session.canJumpToDiff(for: offDiffFile))
+
+        session.placePanel(.column)
+        #expect(session.show(pending: onLine))
+        #expect(session.jump?.path == "src/checkout/payments.ts")
+        #expect(session.jump?.line == 13)
+        #expect(session.jump?.side == .right)
+        #expect(session.isPanelOpen, "column sidebar stays open when jumping to a pending comment")
+
+        session.placePanel(.overlay)
+        session.openPanel()
+        #expect(session.show(pending: onLine))
+        #expect(!session.isPanelOpen, "overlay closes when jumping to a pending comment")
+
+        let before = session.pendingListShows
+        #expect(!session.show(pending: offDiffFile))
+        #expect(session.pendingListShows == before + 1)
+    }
 }

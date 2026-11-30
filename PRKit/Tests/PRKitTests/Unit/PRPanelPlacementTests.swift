@@ -49,4 +49,40 @@ struct PRPanelPlacementTests {
         session.closePanel()
         #expect(!session.isPanelOpen)
     }
+
+    @MainActor
+    @Test func pickingAKeyLineOrFileKeepsColumnOpenAndClosesOverlay() {
+        let host = PRKitControllerTests.Host()
+        let kit = PRKitController(host: host, storage: .inMemory(), network: PRNetwork(isOnline: true))
+        let session = kit.model.session(for: PullRequestRef(repo: "acme/api", number: 1), source: .link)
+        let keyLine = PRKeyLines.Item(
+            path: "src/app.swift", line: 12, side: "RIGHT", kind: "risk", why: "Check error handling."
+        )
+
+        // Column mode (macOS & regular-width iPad): jumping to a key line or file keeps the sidebar open.
+        session.placePanel(.column)
+        #expect(session.isPanelOpen)
+        session.show(keyLine)
+        #expect(session.isPanelOpen, "clicking a key line in column mode keeps the sidebar open")
+        #expect(session.selectedKeyLine?.id == keyLine.id)
+        #expect(session.jump?.path == "src/app.swift" && session.jump?.line == 12)
+
+        session.show(file: "src/app.swift")
+        #expect(session.isPanelOpen, "clicking a file in column mode keeps the sidebar open")
+        #expect(session.jump?.path == "src/app.swift" && session.jump?.line == nil)
+
+        // Overlay mode (iPhone & compact-width iPad): jumping auto-closes the blocking overlay.
+        session.placePanel(.overlay)
+        session.openPanel(on: .keyLines)
+        #expect(session.isPanelOpen)
+        session.show(keyLine)
+        #expect(!session.isPanelOpen, "tapping a key line in overlay mode closes the overlay")
+        #expect(!session.isShowingNavigator)
+        #expect(session.selectedKeyLine?.id == keyLine.id)
+
+        session.openPanel(on: .files)
+        #expect(session.isPanelOpen)
+        session.show(file: "src/app.swift")
+        #expect(!session.isPanelOpen, "tapping a file in overlay mode closes the overlay")
+    }
 }

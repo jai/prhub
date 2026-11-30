@@ -26,6 +26,39 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         app.buttons["pr-review-changes"].tap()
         assertOnDiffWithKeyLinesOpen()
         try picture("nav-review-changes-panel")
+
+        // Clicking a key line in column mode keeps the sidebar open; in overlay mode it auto-closes the overlay.
+        let firstKeyLine = app.buttons["key-line-src/checkout/CheckoutError.tsx:RIGHT:9"].firstMatch
+        XCTAssertTrue(firstKeyLine.waitForExistence(timeout: 5), "first key line in diff order")
+        firstKeyLine.tap()
+        XCTAssertTrue(app.descendants(matching: .any)["key-line-note"].firstMatch.waitForExistence(timeout: 5), "jumped to key line")
+        if isWide {
+            XCTAssertTrue(app.buttons["key-lines-context-100"].exists, "column sidebar stays open after picking a key line")
+            try picture("nav-wide-key-line-sidebar-open")
+        } else {
+            XCTAssertTrue(
+                waitFor { !self.app.buttons["key-lines-context-100"].exists },
+                "overlay panel auto-closes after picking a key line on compact width"
+            )
+        }
+
+        // Tapping the pending comments banner opens the Pending Comments sheet with all pending comments.
+        let pendingBanner = app.buttons["pr-pending-comments"].firstMatch
+        XCTAssertTrue(pendingBanner.waitForExistence(timeout: 5), "tappable pending comments banner")
+        pendingBanner.tap()
+        let pendingSheet = app.descendants(matching: .any)["pr-pending-sheet"].firstMatch
+        XCTAssertTrue(pendingSheet.waitForExistence(timeout: 5), "Pending Comments sheet opens")
+        let lineRow = app.buttons["pr-pending-row-sample-pending-412-1"].firstMatch
+        let fileRow = app.buttons["pr-pending-row-sample-pending-412-2"].firstMatch
+        XCTAssertTrue(lineRow.waitForExistence(timeout: 5), "line pending comment is listed")
+        XCTAssertTrue(fileRow.exists, "file pending comment is listed")
+        try picture("nav-pending-comments-sheet")
+        lineRow.tap()
+        XCTAssertTrue(waitFor { !pendingSheet.exists }, "tapping a pending comment closes the sheet and jumps to the diff")
+        if isWide {
+            XCTAssertTrue(app.buttons["key-lines-context-100"].exists, "jumping to a pending comment keeps the column sidebar open")
+        }
+
         backToThePRThenTheList()
     }
 
