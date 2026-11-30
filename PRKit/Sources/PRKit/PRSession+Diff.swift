@@ -131,9 +131,23 @@ extension PRSession {
 enum PRPanelPlacement: Equatable {
     case overlay, column
 
-    /// A regular width with room for the column and a diff of `PanelStyle.diffWidth`.
-    static func fitting(width: CGFloat, isRegularWidth: Bool) -> PRPanelPlacement {
-        isRegularWidth && width >= PanelStyle.columnWidth + PanelStyle.diffWidth ? .column : .overlay
+    /// A regular width with room for the column and a diff of `PanelStyle.diffWidth`. On macOS (`prefersColumn`), the
+    /// panel is always a non-blocking column beside the diff so the diff stays scrollable and interactive.
+    static func fitting(width: CGFloat, isRegularWidth: Bool, prefersColumn: Bool = false) -> PRPanelPlacement {
+        if prefersColumn {
+            return .column
+        }
+        return isRegularWidth && width >= PanelStyle.columnWidth + PanelStyle.diffWidth ? .column : .overlay
+    }
+
+    /// How wide the trailing column sits beside the diff: `PanelStyle.columnWidth` when there is room, scaling down to
+    /// `PanelStyle.macMinColumnWidth` in narrower Mac windows so both the diff and the panel stay readable.
+    static func columnWidth(in totalWidth: CGFloat) -> CGFloat {
+        guard totalWidth > 0 else {
+            return PanelStyle.columnWidth
+        }
+        let fitted = (totalWidth * PanelStyle.maxColumnFraction).rounded(.down)
+        return min(PanelStyle.columnWidth, max(PanelStyle.macMinColumnWidth, fitted))
     }
 }
 
@@ -183,10 +197,8 @@ extension PRSession {
         }
     }
 
-    /// The panel button and its shortcut: open it, or put it away.
-    func togglePanel() {
+    func closePanel() {
         guard isPanelOpen else {
-            openPanel()
             return
         }
         withAnimation(AppMotion.fold) {
@@ -194,6 +206,15 @@ extension PRSession {
             case .overlay: isShowingNavigator = false
             case .column: isPanelColumnHidden = true
             }
+        }
+    }
+
+    /// The panel button and its shortcut: open it, or put it away.
+    func togglePanel() {
+        if isPanelOpen {
+            closePanel()
+        } else {
+            openPanel()
         }
     }
 

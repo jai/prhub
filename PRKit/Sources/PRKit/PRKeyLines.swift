@@ -312,23 +312,41 @@ enum PRNavigatorPage: String, CaseIterable, Identifiable {
     }
 }
 
-/// Finds a place in the diff: its files or its key lines, in the `sidePanel` over the code. Picking one closes it and
-/// shows the place.
+/// Finds a place in the diff: its files or its key lines, in the `sidePanel` over the code on compact screens or in a
+/// trailing column beside it where there is room. Picking one closes the overlay and keeps the column open.
 struct PRNavigator: View {
     @Bindable var session: PRSession
     let document: DiffDocument
     let files: [DiffRows.File]
+    /// Given when the panel sits beside the diff without a scrim: draws a close button in the header and closes on Esc.
+    var onClose: (() -> Void)?
 
     var body: some View {
         VStack(spacing: 0) {
             // Files alone when the Worker has no key lines and the host has no way to turn them on.
             if session.showsKeyLinesPage {
-                Picker("Navigator", selection: $session.navigatorPage) {
-                    ForEach(PRNavigatorPage.allCases) { Text($0.rawValue).tag($0) }
+                HStack(spacing: Space.sm) {
+                    Picker("Navigator", selection: $session.navigatorPage) {
+                        ForEach(PRNavigatorPage.allCases) { Text($0.rawValue).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    if let onClose {
+                        closeButton(onClose)
+                    }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
                 .padding(PRStyle.inset)
+                Divider()
+            } else if let onClose {
+                HStack(spacing: Space.sm) {
+                    Text("Files")
+                        .font(.appSubheadline.weight(.semibold))
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    closeButton(onClose)
+                }
+                .padding(.horizontal, PRStyle.inset)
+                .padding(.vertical, Space.sm)
                 Divider()
             }
             switch session.shownNavigatorPage {
@@ -347,6 +365,26 @@ struct PRNavigator: View {
         .background(Color.groundCard)
         // The panel sets its own width: a wide screen's readable margins are not for it.
         .contentMargins(.horizontal, 0, for: .scrollContent)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("diff-panel")
+        #if os(macOS)
+            .onExitCommand { onClose?() }
+        #endif
+    }
+
+    private func closeButton(_ close: @escaping () -> Void) -> some View {
+        Button(action: close) {
+            Label("Close panel", systemImage: AppIcon.close.symbol)
+                .labelStyle(.iconOnly)
+                .font(.appFootnote)
+                .foregroundStyle(Color.inkQuiet)
+                .frame(width: PRStyle.controlHeight, height: PRStyle.controlHeight)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .help("Close panel (Esc)")
+        .accessibilityLabel("Close panel")
+        .accessibilityIdentifier("diff-panel-close")
     }
 
     private var filesFoot: some View {

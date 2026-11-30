@@ -12,6 +12,7 @@ struct PRDiffPage: View {
     let rows: DiffRows
     /// What the review bar opened, while its box is open.
     @State private var reviewAction: PRReviewAction?
+    @State private var containerWidth: CGFloat = 0
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
     #if os(iOS)
@@ -31,22 +32,36 @@ struct PRDiffPage: View {
             if session.panelPlacement == .column, session.isPanelOpen {
                 Divider()
                     .ignoresSafeArea()
-                PRNavigator(session: session, document: document, files: rows.files)
-                    .frame(width: PanelStyle.columnWidth)
-                    .transition(.move(edge: .trailing).combined(with: .opacity))
+                PRNavigator(session: session, document: document, files: rows.files) {
+                    session.closePanel()
+                }
+                .frame(width: PRPanelPlacement.columnWidth(in: containerWidth))
+                .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
-        .onGeometryChange(for: PRPanelPlacement.self) { [isRegularWidth] proxy in
-            .fitting(width: proxy.size.width, isRegularWidth: isRegularWidth)
-        } action: { placement in
-            session.placePanel(placement)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.width
+        } action: { width in
+            containerWidth = width
+            session.placePanel(.fitting(width: width, isRegularWidth: isRegularWidth, prefersColumn: prefersColumn))
         }
+        #if os(iOS)
         .sidePanel(
             isPresented: session.panelPlacement == .overlay && session.isShowingNavigator,
             close: session.closeNavigator
         ) {
             PRNavigator(session: session, document: document, files: rows.files)
         }
+        #else
+        .onAppear {
+            session.placePanel(.column)
+        }
+        .macSidebarSwipe(
+            isOpen: { session.isPanelOpen },
+            open: { session.openPanel() },
+            close: { session.closePanel() }
+        )
+        #endif
         .sensoryFeedback(.selection, trigger: session.selectedKeyLine?.id)
         // Again once key lines turn on, as when the person adds their Anthropic key with the diff open.
         .task(id: KeyLinesAsk(context: session.contextLines, isOffered: session.offersKeyLines)) {
@@ -66,11 +81,60 @@ struct PRDiffPage: View {
         #if os(iOS)
             sizeClass == .regular
         #else
+            true
+        #endif
+    }
+
+    private var prefersColumn: Bool {
+        #if os(macOS)
+            true
+        #else
             false
         #endif
     }
 
+    private var showsFloatingControls: Bool {
+        guard session.composingLine == nil, session.composingOffDiff == nil, reviewAction == nil,
+              !session.isKeyboardUp
+        else {
+            return false
+        }
+        #if os(macOS)
+            return !session.keyLineItems.isEmpty
+        #else
+            return true
+        #endif
+    }
+
     private var diff: some View {
+        #if os(macOS)
+            // Stack the review/composer strip below the table on macOS: safeAreaBar overlaps the table's bottom
+            // overlay there, which pushed the floating key-line stepper on top of Request changes.
+            VStack(spacing: 0) {
+                diffTable
+                    .overlay(alignment: .bottom) {
+                        if showsFloatingControls {
+                            controls
+                                .transition(.opacity)
+                        }
+                    }
+                bottomBar
+            }
+        #else
+            diffTable
+                .overlay(alignment: .bottom) {
+                    if showsFloatingControls {
+                        controls
+                            .transition(.opacity)
+                    }
+                }
+                .safeAreaBar(edge: .bottom) {
+                    bottomBar
+                }
+        #endif
+    }
+
+    private var diffTable: some View {
         GeometryReader { proxy in
             DiffTableView(
                 document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
@@ -88,36 +152,29 @@ struct PRDiffPage: View {
             #endif
             .diffExtendsUnderBars()
         }
-        .overlay(alignment: .bottom) {
-            if session.composingLine == nil, session.composingOffDiff == nil, reviewAction == nil,
-               !session.isKeyboardUp
-            {
-                controls
-                    .transition(.opacity)
-            }
-        }
-        .safeAreaBar(edge: .bottom) {
-            Group {
-                if session.composingLine != nil {
-                    composer
-                } else if let item = session.composingOffDiff {
-                    offDiffComposer(item)
-                } else if let reviewAction {
-                    // A review sent from the diff is the end of the PR: back to the list, where the toast follows
-                    // it (Jai's feedback, build 305).
-                    PRReviewComposer(
-                        session: session, action: reviewAction, sent: { opener?.stack.leaveDiff() },
-                        close: { closeReview() }
-                    )
+    }
+
+    private var bottomBar: some View {
+        Group {
+            if session.composingLine != nil {
+                composer
+            } else if let item = session.composingOffDiff {
+                offDiffComposer(item)
+            } else if let reviewAction {
+                // A review sent from the diff is the end of the PR: back to the list, where the toast follows
+                // it (Jai's feedback, build 305).
+                PRReviewComposer(
+                    session: session, action: reviewAction, sent: { opener?.stack.leaveDiff() },
+                    close: { closeReview() }
+                )
+                .bottomStrip()
+            } else if !session.barsHidden, let detail = session.content?.detail {
+                PRReviewActions(session: session, isAuthor: detail.isAuthor, action: $reviewAction)
                     .bottomStrip()
-                } else if !session.barsHidden, let detail = session.content?.detail {
-                    PRReviewActions(session: session, isAuthor: detail.isAuthor, action: $reviewAction)
-                        .bottomStrip()
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
-            .animation(AppMotion.fold, value: session.barsHidden)
         }
+        .animation(AppMotion.fold, value: session.barsHidden)
     }
 
     private func closeReview() {
@@ -303,34 +360,38 @@ struct PRDiffPage: View {
         .bottomStrip()
     }
 
-    /// The key line stepper and the panel button, floating over the code above the review bar.
+    /// The key line stepper (and on iOS, the panel button), floating over the code above the review bar.
     private var controls: some View {
         HStack(spacing: Space.sm) {
             Spacer(minLength: 0)
             if !session.keyLineItems.isEmpty {
                 stepper
             }
-            // Rightmost, where the panel it opens slides in from.
-            panelButton
+            #if os(iOS)
+                // Rightmost, where the panel it opens slides in from. On macOS the sidebar toggle lives in the toolbar.
+                panelButton
+            #endif
         }
         .padding(.horizontal, Space.md)
         .padding(.bottom, Space.sm)
     }
 
-    private var panelButton: some View {
-        let viewed = rows.files.filter { session.viewedFiles.contains($0.path) }.count
-        return Button {
-            session.togglePanel()
-        } label: {
-            Image(systemName: "sidebar.right")
-                .frame(width: 44, height: 44)
-                .contentShape(.circle)
+    #if os(iOS)
+        private var panelButton: some View {
+            let viewed = rows.files.filter { session.viewedFiles.contains($0.path) }.count
+            return Button {
+                session.togglePanel()
+            } label: {
+                Image(systemName: AppIcon.details.symbol)
+                    .frame(width: 44, height: 44)
+                    .contentShape(.circle)
+            }
+            .buttonStyle(.plain)
+            .glassEffect(.regular.interactive(), in: .circle)
+            .accessibilityLabel("\(viewed) of \(rows.files.count) viewed")
+            .accessibilityIdentifier("diff-files")
         }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .circle)
-        .accessibilityLabel("\(viewed) of \(rows.files.count) viewed")
-        .accessibilityIdentifier("diff-files")
-    }
+    #endif
 
     private var stepper: some View {
         let items = session.keyLineItems

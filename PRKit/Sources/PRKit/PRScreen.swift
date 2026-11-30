@@ -97,6 +97,11 @@ struct PRDiffScreen: View {
                 ToolbarItem(placement: .primaryAction) {
                     DiffDisplayButton(session: session)
                 }
+                #if os(macOS)
+                    ToolbarItem(placement: .primaryAction) {
+                        DiffPanelToggleButton(session: session)
+                    }
+                #endif
             }
         }
         .pullRequestActions(session, showsAsk: session.isDiffOnScreen)
@@ -224,6 +229,35 @@ private extension View {
                             .keyboardShortcut("[", modifiers: .command)
                     }
                 }
+        }
+    }
+
+    /// Toggles the diff's trailing Files & Key lines sidebar from the macOS window toolbar.
+    private struct DiffPanelToggleButton: View {
+        let session: PRSession
+
+        var body: some View {
+            let isOpen = session.isPanelOpen
+            Group {
+                if isOpen {
+                    button(isOpen: isOpen)
+                        .buttonStyle(.glassProminent)
+                        .tint(.accentColor)
+                } else {
+                    button(isOpen: isOpen)
+                }
+            }
+            .help(isOpen ? "Hide files and key lines (⌥⌘S)" : "Show files and key lines (⌥⌘S)")
+            .accessibilityLabel(isOpen ? "Hide panel" : "Show panel")
+            .accessibilityValue(isOpen ? "open" : "closed")
+            .accessibilityIdentifier("diff-files")
+        }
+
+        private func button(isOpen: Bool) -> some View {
+            Button { session.togglePanel() } label: {
+                Label(isOpen ? "Hide panel" : "Show panel", systemImage: AppIcon.details.symbol)
+            }
+            .keyboardShortcut("s", modifiers: [.command, .option])
         }
     }
 #endif

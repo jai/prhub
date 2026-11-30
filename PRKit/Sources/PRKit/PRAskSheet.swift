@@ -24,47 +24,92 @@ struct PRAskSheet: View {
         session.isAskWorking
     }
 
+    private var sheetTitle: String {
+        "\(session.ref.repo.split(separator: "/").last ?? "")#\(session.ref.number)"
+    }
+
     var body: some View {
-        NavigationStack {
-            ChatView(
-                messages: chatMessages,
-                emptyText: !isWorking && session.askSend == .idle
-                    ? "Ask about this PR. The AI reads the whole repo at this PR's head, and can't change anything."
-                    : nil,
-                sent: asked, readsEnd: $readsEnd, focus: $isWriting,
-                extras: { chatMessage in
-                    reviewCard(for: chatMessage)
-                    linearCards(for: chatMessage)
-                },
-                header: { EmptyView() },
-                footer: {
-                    status
-                        .animation(AppMotion.fold, value: isWorking)
-                        .animation(AppMotion.swap, value: session.askSend)
-                },
-                composer: { composer }
-            )
-            .background(Color.groundPage)
-            .inlineNavigationTitle()
-            .navigationTitle(Text(verbatim: "\(session.ref.repo.split(separator: "/").last ?? "")#\(session.ref.number)"))
-            .toolbar {
-                ToolbarItem(placement: .barTrailing) {
-                    Button("Done") { dismiss() }
-                }
+        #if os(macOS)
+            VStack(spacing: 0) {
+                macHeader
+                Divider()
+                chatContent
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("pr-ask-sheet")
+            .onExitCommand { dismiss() }
+            .macDismissOnOutsideClick { dismiss() }
+            .askSheetLifecycle(session: session, isWorking: isWorking, onAppear: onSheetAppear)
+        #else
+            NavigationStack {
+                chatContent
+                    .inlineNavigationTitle()
+                    .navigationTitle(Text(verbatim: sheetTitle))
+                    .toolbar {
+                        ToolbarItem(placement: .barTrailing) {
+                            Button("Done") { dismiss() }
+                        }
+                    }
+            }
+            .askSheetLifecycle(session: session, isWorking: isWorking, onAppear: onSheetAppear)
+        #endif
+    }
+
+    private var chatContent: some View {
+        ChatView(
+            messages: chatMessages,
+            emptyText: !isWorking && session.askSend == .idle
+                ? "Ask about this PR. The AI reads the whole repo at this PR's head, and can't change anything."
+                : nil,
+            sent: asked, readsEnd: $readsEnd, focus: $isWriting,
+            extras: { chatMessage in
+                reviewCard(for: chatMessage)
+                linearCards(for: chatMessage)
+            },
+            header: { EmptyView() },
+            footer: {
+                status
+                    .animation(AppMotion.fold, value: isWorking)
+                    .animation(AppMotion.swap, value: session.askSend)
+            },
+            composer: { composer }
+        )
+        .background(Color.groundPage)
+    }
+
+    #if os(macOS)
+        private var macHeader: some View {
+            HStack(spacing: Space.sm) {
+                Text(verbatim: sheetTitle)
+                    .font(.appSubheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                Button { dismiss() } label: {
+                    Label("Close", systemImage: AppIcon.close.symbol)
+                        .labelStyle(.iconOnly)
+                        .font(.appFootnote)
+                        .foregroundStyle(Color.inkQuiet)
+                        .frame(width: PRStyle.controlHeight, height: PRStyle.controlHeight)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("Close (Esc)")
+                .accessibilityLabel("Close")
+                .accessibilityIdentifier("pr-ask-close")
+            }
+            .padding(.horizontal, PRStyle.inset)
+            .padding(.vertical, Space.sm)
+            .background(Color.groundCard)
         }
-        // Follows from each send too: a question sets the agent working after the first read has ended.
-        .task(id: session.askChat?.isWorking == true || session.isSendingAsk || session.askSend.isOnItsWay) {
-            await session.followAsk()
-        }
-        .presentedScrollMargins()
-        .askSheetSize()
+    #endif
+
+    private func onSheetAppear() {
         // Only when there is nothing yet: words from a line's box are already on their way.
-        .onAppear {
-            isWriting = messages.isEmpty && session.askDraft.isEmpty && session.askSend == .idle
-            session.model.askSheetOpened(session.ref)
-        }
-        .onDisappear { session.askSheetClosed() }
+        isWriting = messages.isEmpty && session.askDraft.isEmpty && session.askSend == .idle
+        session.model.askSheetOpened(session.ref)
     }
 
     /// The chat as every chat draws it (`ChatView`); a question about a line names the line under it, and his
@@ -444,6 +489,17 @@ struct PRAskLinearCommentCard: View {
 }
 
 private extension View {
+    func askSheetLifecycle(session: PRSession, isWorking _: Bool, onAppear: @escaping () -> Void) -> some View {
+        // Follows from each send too: a question sets the agent working after the first read has ended.
+        task(id: session.askChat?.isWorking == true || session.isSendingAsk || session.askSend.isOnItsWay) {
+            await session.followAsk()
+        }
+        .presentedScrollMargins()
+        .askSheetSize()
+        .onAppear(perform: onAppear)
+        .onDisappear { session.askSheetClosed() }
+    }
+
     @ViewBuilder func askSheetSize() -> some View {
         #if os(iOS)
             presentationDetents([.medium, .large])

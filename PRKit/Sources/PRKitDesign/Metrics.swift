@@ -46,6 +46,9 @@ public enum PanelStyle {
     /// Beside the diff, where there is room: the diff keeps at least `diffWidth`.
     public static let columnWidth: CGFloat = 340
     public static let diffWidth: CGFloat = 640
+    /// Narrowest column beside the diff in a compact Mac window, and the largest share of the window it takes.
+    public static let macMinColumnWidth: CGFloat = 280
+    public static let maxColumnFraction: CGFloat = 0.4
     /// The labels dropdown popover's size.
     public static let labelPopoverWidth: CGFloat = 310
     public static let labelPopoverHeight: CGFloat = 400
