@@ -6,6 +6,7 @@ import XCTest
 @MainActor
 final class PRKitPRPageUITests: PRHubUITestCase {
     private let checkout = "Show a retry button when checkout fails"
+    private let rateLimit = "Rate-limit the password reset endpoint"
 
     @MainActor override func setUp() async throws {
         try await super.setUp()
@@ -88,6 +89,28 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5), "still on the PR, not in a browser")
     }
 
+    /// The checks list starts collapsed even when checks are failing, and expands/collapses when its header is tapped.
+    func testChecksListStartsCollapsedWhenFailingAndExpandsOnTap() throws {
+        launch()
+        openPR(rateLimit)
+        let checks = app.buttons["checks-header"]
+        XCTAssertTrue(app.reveal(checks), "the checks summary row is reachable")
+        XCTAssertEqual(checks.value as? String, "collapsed", "the checks list starts collapsed even when failing")
+        let group = app.buttons["check-group-visual proof"]
+        XCTAssertFalse(group.exists, "individual check rows are hidden while collapsed")
+        try picture("pr-page-checks-collapsed")
+
+        checks.tap()
+        XCTAssertEqual(checks.value as? String, "open", "tapping the checks header expands the list")
+        XCTAssertTrue(app.reveal(group), "check rows appear after expanding the checks list")
+        try picture("pr-page-checks-expanded")
+
+        XCTAssertTrue(app.reveal(checks))
+        checks.tap()
+        XCTAssertEqual(checks.value as? String, "collapsed", "tapping the checks header again collapses the list")
+        XCTAssertTrue(waitFor { !group.exists }, "check rows hide again when collapsed")
+    }
+
     // MARK: - Helpers
 
     private func launch(_ arguments: [String] = []) {
@@ -97,9 +120,11 @@ final class PRKitPRPageUITests: PRHubUITestCase {
     }
 
     private func openCheckout() {
-        let row = app.staticTexts[checkout]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        row.tap()
+        openPR(checkout)
+    }
+
+    private func openPR(_ title: String) {
+        app.openPR(title)
         XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
     }
 

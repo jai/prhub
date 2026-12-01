@@ -2,7 +2,7 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// Checks, review and merge at a glance; the checks open into a list, and a failing one opens the list by itself.
+/// Checks, review and merge at a glance; the checks start collapsed and open into a list on tap.
 struct PRStatusCard: View {
     let session: PRSession
     let detail: PullRequestDetail
@@ -17,6 +17,7 @@ struct PRStatusCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("checks-header")
+                .accessibilityValue(isOpen ? "open" : "collapsed")
                 if isOpen {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(detail.checkGroups) { PRCheckLines(group: $0, folds: folds) }
@@ -136,8 +137,8 @@ struct PRStatusCard: View {
         deciding.filter { $0.state == "pending" }.count
     }
 
-    private var isOpen: Bool {
-        folds.isFlipped("checks") != (failing > 0)
+    var isOpen: Bool {
+        folds.isFlipped("checks")
     }
 
     private var symbol: String {
@@ -215,9 +216,13 @@ struct PRStatusCard: View {
 
 /// One line of the checks: a single check, or a job's legs under one line that opens to them; a failing one opens by
 /// itself.
-private struct PRCheckLines: View {
+struct PRCheckLines: View {
     let group: PullRequestDetail.CheckGroup
     let folds: FoldSet
+
+    var isOpen: Bool {
+        folds.isFlipped("check-group:\(group.id)") != (group.state == "failure")
+    }
 
     /// Skipped covers cancelled runs too: GitHub's overall state doesn't count them, so neither does the summary.
     private static func color(_ state: String) -> Color {
@@ -240,7 +245,6 @@ private struct PRCheckLines: View {
 
     var body: some View {
         if group.isGroup {
-            let isOpen = folds.isFlipped("check-group:\(group.id)") != (group.state == "failure")
             Button { folds.toggle("check-group:\(group.id)") } label: {
                 checkLine(name: group.name, detail: group.detail, state: group.state, required: group.required) {
                     PRChevron(isCollapsed: !isOpen)
