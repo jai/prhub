@@ -532,6 +532,7 @@ struct PRFilterPanel: View {
             .padding(.vertical, Space.md)
         }
         .presentedScrollMargins()
+        .prKitMacTextScaled()
         .frame(width: 300, height: 440)
     }
 

@@ -361,11 +361,19 @@ extension View {
 
 /// Under a row whose newest files would not download: it shows the last good revision until a pull tries again.
 struct PRNotUpdatedNote: View {
+    #if os(macOS)
+        private var avatarWidth: CGFloat {
+            PrListGrid.avatar * MacTextSize.layoutScale
+        }
+    #else
+        @ScaledMetric(relativeTo: .subheadline) private var avatarWidth = PrListGrid.avatar
+    #endif
+
     var body: some View {
         Text("Couldn't update · Pull to try again")
             .font(.appCaption)
             .foregroundStyle(Color.toneWaiting)
-            .padding(.leading, Space.lg + PrListGrid.avatar + PrListGrid.gutter)
+            .padding(.leading, Space.lg + avatarWidth + PrListGrid.gutter)
             .padding(.bottom, Space.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .blockGround()

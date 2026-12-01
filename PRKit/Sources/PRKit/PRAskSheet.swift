@@ -2,27 +2,78 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
+#if os(macOS)
+    /// Opens a PR's Ask AI chat in a standalone macOS window. Set in the environment by hosts that provide a dedicated
+    /// Ask window scene; when nil, `PRAskSheet` omits its Pop out button.
+    public struct OpenAskWindow: Sendable {
+        public let open: @MainActor @Sendable (PullRequestRef) -> Void
+
+        public init(open: @escaping @MainActor @Sendable (PullRequestRef) -> Void) {
+            self.open = open
+        }
+
+        @MainActor public func callAsFunction(_ ref: PullRequestRef) {
+            open(ref)
+        }
+    }
+
+    public extension EnvironmentValues {
+        @Entry var openAskWindow: OpenAskWindow?
+    }
+
+    /// Standalone, resizable macOS window for a PR's Ask AI conversation, sharing the live `PRSession` with the PR page.
+    public struct PRAskWindowView: View {
+        let kit: PRKitController
+        let ref: PullRequestRef
+        @State private var session: PRSession?
+        @State private var windowToken = UUID()
+
+        public init(kit: PRKitController, ref: PullRequestRef) {
+            self.kit = kit
+            self.ref = ref
+        }
+
+        private var windowTitle: String {
+            "\(ref.repo.split(separator: "/").last ?? "")#\(ref.number)"
+        }
+
+        public var body: some View {
+            Group {
+                if let session {
+                    PRAskChatBody(session: session)
+                        .prKitMacTextScaled(defaultStyle: .footnote)
+                        .task(id: ObjectIdentifier(session)) {
+                            await session.loadIfNeeded()
+                        }
+                } else {
+                    Color.groundPage
+                }
+            }
+            .navigationTitle(Text(verbatim: windowTitle))
+            .navigationSubtitle("Ask AI")
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("pr-ask-window")
+            .onAppear {
+                let resolved = session ?? kit.askSession(for: ref)
+                session = resolved
+                kit.model.registerAskWindow(resolved, token: windowToken)
+            }
+            .onDisappear {
+                session?.askWindowClosed(token: windowToken)
+            }
+        }
+    }
+#endif
+
 /// Asking the PR's AI agent, which has the repo at this PR's head and can only read it. A sheet, since it is a real detour:
-/// at half height the diff stays in sight. One conversation per PR, kept by the session, so it is here next time.
+/// at half height the diff stays in sight; on macOS it can also pop out into a standalone resizable window sharing the
+/// exact same live conversation state.
 struct PRAskSheet: View {
     @Bindable var session: PRSession
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var isWriting: Bool
-
-    private var messages: [PRAskChat.Message] {
-        session.askMessages
-    }
-
-    /// Whether Jai was reading the end of the chat when he last scrolled it: a new message then keeps him there.
-    @State private var readsEnd = true
-    /// How many questions the chat shows: one more is one he sent, and the sheet goes to the end with it.
-    private var asked: Int {
-        messages.count(where: \.isJai)
-    }
-
-    private var isWorking: Bool {
-        session.isAskWorking
-    }
+    #if os(macOS)
+        @Environment(\.openAskWindow) private var openAskWindow
+    #endif
 
     private var sheetTitle: String {
         "\(session.ref.repo.split(separator: "/").last ?? "")#\(session.ref.number)"
@@ -33,16 +84,18 @@ struct PRAskSheet: View {
             VStack(spacing: 0) {
                 macHeader
                 Divider()
-                chatContent
+                PRAskChatBody(session: session)
             }
+            .prKitMacTextScaled(defaultStyle: .footnote)
+            .frame(minWidth: 560, minHeight: 560)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("pr-ask-sheet")
             .onExitCommand { dismiss() }
             .macDismissOnOutsideClick { dismiss() }
-            .askSheetLifecycle(session: session, isWorking: isWorking, onAppear: onSheetAppear)
+            .onDisappear { session.askSheetClosed() }
         #else
             NavigationStack {
-                chatContent
+                PRAskChatBody(session: session)
                     .inlineNavigationTitle()
                     .navigationTitle(Text(verbatim: sheetTitle))
                     .toolbar {
@@ -51,41 +104,38 @@ struct PRAskSheet: View {
                         }
                     }
             }
-            .askSheetLifecycle(session: session, isWorking: isWorking, onAppear: onSheetAppear)
+            .presentationDetents([.medium, .large])
+            .onDisappear { session.askSheetClosed() }
         #endif
-    }
-
-    private var chatContent: some View {
-        ChatView(
-            messages: chatMessages,
-            emptyText: !isWorking && session.askSend == .idle
-                ? "Ask about this PR. The AI reads the whole repo at this PR's head, and can't change anything."
-                : nil,
-            sent: asked, readsEnd: $readsEnd, focus: $isWriting,
-            extras: { chatMessage in
-                reviewCard(for: chatMessage)
-                linearCards(for: chatMessage)
-            },
-            header: { EmptyView() },
-            footer: {
-                status
-                    .animation(AppMotion.fold, value: session.showsAskWorkingIndicator)
-                    .animation(AppMotion.swap, value: session.askSend)
-            },
-            composer: { composer }
-        )
-        .background(Color.groundPage)
     }
 
     #if os(macOS)
         private var macHeader: some View {
-            HStack(spacing: Space.sm) {
+            HStack(spacing: Space.xs) {
                 Text(verbatim: sheetTitle)
                     .font(.appSubheadline.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
+                if let openAskWindow {
+                    Button {
+                        session.popOutAsk { openAskWindow($0) }
+                        dismiss()
+                    } label: {
+                        Label("Open in separate window", systemImage: AppIcon.popOut.symbol)
+                            .labelStyle(.iconOnly)
+                            .font(.appFootnote)
+                            .foregroundStyle(Color.inkQuiet)
+                            .frame(width: PRStyle.controlHeight, height: PRStyle.controlHeight)
+                            .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .keyboardShortcut("o", modifiers: [.command, .shift])
+                    .help("Open in separate window")
+                    .accessibilityLabel("Open in separate window")
+                    .accessibilityIdentifier("pr-ask-pop-out")
+                }
                 Button { dismiss() } label: {
                     Label("Close", systemImage: AppIcon.close.symbol)
                         .labelStyle(.iconOnly)
@@ -105,8 +155,77 @@ struct PRAskSheet: View {
             .background(Color.groundCard)
         }
     #endif
+}
 
-    private func onSheetAppear() {
+/// Shared conversation body for both the modal `PRAskSheet` and the popped-out macOS `PRAskWindowView`.
+private struct PRAskChatBody: View {
+    @Bindable var session: PRSession
+    @Environment(\.chatTheme) private var theme
+    @Environment(\.scenePhase) private var scenePhase
+    @FocusState private var isWriting: Bool
+    /// Whether the user was reading the end of the chat when they last scrolled: a new message keeps them there.
+    @State private var readsEnd = true
+
+    private var followKey: PRAskFollowKey {
+        PRAskFollowKey(
+            needsFollow: session.askChat?.isWorking == true || session.isSendingAsk || session.askSend.isOnItsWay,
+            generation: session.askFollowGeneration
+        )
+    }
+
+    private var messages: [PRAskChat.Message] {
+        session.askMessages
+    }
+
+    /// How many questions the chat shows: one more is one sent, and the conversation scrolls to the end with it.
+    private var asked: Int {
+        messages.count(where: \.isJai)
+    }
+
+    private var isWorking: Bool {
+        session.isAskWorking
+    }
+
+    var body: some View {
+        PRAskConversation(
+            config: .init(
+                messages: chatMessages,
+                emptyText: !isWorking && session.askSend == .idle
+                    ? "Ask about this PR. The AI reads the whole repo at this PR's head, and can't change anything."
+                    : nil,
+                sent: asked,
+                readsEnd: $readsEnd,
+                focus: $isWriting
+            ),
+            extras: { chatMessage in
+                reviewCard(for: chatMessage)
+                linearCards(for: chatMessage)
+            },
+            footer: {
+                status
+                    .animation(AppMotion.fold, value: session.showsAskWorkingIndicator)
+                    .animation(AppMotion.swap, value: session.askSend)
+            },
+            composer: { composer }
+        )
+        .background(Color.groundPage)
+        .presentedScrollMargins()
+        // Follows from each send too: a question sets the agent working after the first read has ended.
+        .task(id: followKey) {
+            await session.followAsk()
+        }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            session.askScenePhaseChanged(phase)
+        }
+        .onChange(of: session.model.network.isOnline) { wasOnline, isOnline in
+            if isOnline, !wasOnline {
+                session.askNetworkReturned()
+            }
+        }
+        .onAppear(perform: onChatAppear)
+    }
+
+    private func onChatAppear() {
         // Only when there is nothing yet: words from a line's box are already on their way.
         isWriting = messages.isEmpty && session.askDraft.isEmpty && session.askSend == .idle
         session.model.askSheetOpened(session.ref)
@@ -181,7 +300,7 @@ struct PRAskSheet: View {
         IconText(words, icon: icon)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(words)
-            .font(.appCaption)
+            .font(theme.typography.meta?.font ?? .appCaption)
             .foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, alignment: .trailing)
             .padding(.horizontal, PRStyle.inset)
@@ -193,7 +312,7 @@ struct PRAskSheet: View {
     private func failure(_ reason: String) -> some View {
         VStack(alignment: .trailing, spacing: Space.xs) {
             Text(reason)
-                .font(.appFootnote)
+                .font(theme.typography.body?.font ?? .appFootnote)
                 .foregroundStyle(Color.toneBad)
                 .multilineTextAlignment(.trailing)
                 .textSelection(.enabled)
@@ -225,13 +344,13 @@ struct PRAskSheet: View {
                 failure(problem)
             } else {
                 Text(problem)
-                    .font(.appFootnote)
+                    .font(theme.typography.body?.font ?? .appFootnote)
                     .foregroundStyle(Color.toneBad)
                     .padding(.horizontal, PRStyle.inset)
             }
         } else if let cents = session.askChat?.costCents, !messages.isEmpty {
             Text("\((Double(cents) / 100).formatted(.currency(code: "USD"))) so far, of $2")
-                .font(.appCaption)
+                .font(theme.typography.meta?.font ?? .appCaption)
                 .foregroundStyle(.secondary)
                 .padding(.horizontal, PRStyle.inset)
         } else {
@@ -251,7 +370,7 @@ struct PRAskSheet: View {
                     Spacer()
                     Button("Ask about the whole PR", systemImage: AppIcon.close.symbol) { session.askAboutWholePR() }
                         .labelStyle(.iconOnly)
-                        .font(.appCaption)
+                        .font(theme.typography.meta?.font ?? .appCaption)
                         .foregroundStyle(.secondary)
                         .buttonStyle(.plain)
                 }
@@ -262,13 +381,13 @@ struct PRAskSheet: View {
                session.model.network.isOnline || session.askChat == nil
             {
                 Text(problem.words)
-                    .font(.appFootnote)
+                    .font(theme.typography.body?.font ?? .appFootnote)
                     .foregroundStyle(problem.isFailure ? Color.toneBad : Color.secondary)
                     .accessibilityIdentifier("pr-ask-read-problem")
             }
             if session.askModelStartsNewChat, let chip = session.askModelReasoning?.chip {
                 Text("Next question starts a new chat with \(chip).")
-                    .font(.appCaption)
+                    .font(theme.typography.meta?.font ?? .appCaption)
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("pr-ask-model-new-chat")
             }
@@ -277,6 +396,9 @@ struct PRAskSheet: View {
                 placeholder: "Ask about this PR", focused: $isWriting,
                 modelPicker: session.askModelPicker
             )
+            #if os(macOS)
+            .font(theme.typography.body?.font ?? .appFootnote)
+            #endif
         }
         .composerBar()
     }
@@ -502,51 +624,4 @@ struct PRAskLinearCommentCard: View {
 private struct PRAskFollowKey: Equatable {
     let needsFollow: Bool
     let generation: Int
-}
-
-private struct PRAskSheetLifecycle: ViewModifier {
-    let session: PRSession
-    let onAppear: () -> Void
-    @Environment(\.scenePhase) private var scenePhase
-
-    private var followKey: PRAskFollowKey {
-        PRAskFollowKey(
-            needsFollow: session.askChat?.isWorking == true || session.isSendingAsk || session.askSend.isOnItsWay,
-            generation: session.askFollowGeneration
-        )
-    }
-
-    func body(content: Content) -> some View {
-        content
-            // Follows from each send too: a question sets the agent working after the first read has ended.
-            .task(id: followKey) {
-                await session.followAsk()
-            }
-            .onChange(of: scenePhase, initial: true) { _, phase in
-                session.askScenePhaseChanged(phase)
-            }
-            .onChange(of: session.model.network.isOnline) { wasOnline, isOnline in
-                if isOnline, !wasOnline {
-                    session.askNetworkReturned()
-                }
-            }
-            .presentedScrollMargins()
-            .askSheetSize()
-            .onAppear(perform: onAppear)
-            .onDisappear { session.askSheetClosed() }
-    }
-}
-
-private extension View {
-    func askSheetLifecycle(session: PRSession, isWorking _: Bool, onAppear: @escaping () -> Void) -> some View {
-        modifier(PRAskSheetLifecycle(session: session, onAppear: onAppear))
-    }
-
-    @ViewBuilder func askSheetSize() -> some View {
-        #if os(iOS)
-            presentationDetents([.medium, .large])
-        #else
-            frame(minWidth: 560, minHeight: 560)
-        #endif
-    }
 }

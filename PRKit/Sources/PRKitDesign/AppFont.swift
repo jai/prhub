@@ -50,15 +50,10 @@ public extension Font {
     }
 
     static func app(_ style: TextStyle, design: Design? = nil, weight: Weight? = nil) -> Font {
-        let family = design == .monospaced ? DesignTokens.codeFontFamily : DesignTokens.fontFamily
         #if os(macOS)
-            let token = DesignTokens.macStyles[style] ?? DesignTokens.Style(size: 14, weight: .regular)
-            let size = token.size * MacTextSize.scale
-            if let family {
-                return .custom(family, fixedSize: size).weight(weight ?? token.weight)
-            }
-            return .system(size: size, weight: weight ?? token.weight, design: design)
+            app(style, design: design, weight: weight, macScale: MacTextSize.scale)
         #else
+            let family = design == .monospaced ? DesignTokens.codeFontFamily : DesignTokens.fontFamily
             let token = DesignTokens.styles[style] ?? DesignTokens.Style(size: 17, weight: .regular)
             if let family {
                 return .custom(family, size: token.size, relativeTo: style).weight(weight ?? token.weight)
@@ -70,6 +65,19 @@ public extension Font {
             return .system(size: scaled, weight: weight ?? token.weight, design: design)
         #endif
     }
+
+    #if os(macOS)
+        /// `app(_:design:weight:)` at an explicit macOS text `macScale`, for scale-keyed caches and tests.
+        static func app(_ style: TextStyle, design: Design? = nil, weight: Weight? = nil, macScale: Double) -> Font {
+            let family = design == .monospaced ? DesignTokens.codeFontFamily : DesignTokens.fontFamily
+            let token = DesignTokens.macStyles[style] ?? DesignTokens.Style(size: 14, weight: .regular)
+            let size = token.size * MacTextSize.scale(stored: macScale)
+            if let family {
+                return .custom(family, fixedSize: size).weight(weight ?? token.weight)
+            }
+            return .system(size: size, weight: weight ?? token.weight, design: design)
+        }
+    #endif
 
     /// The system's own weight for a style is left to it, so an unchanged token draws exactly the system style.
     private static func defaultWeight(_ token: DesignTokens.Style, _ style: TextStyle) -> Weight? {
@@ -92,6 +100,15 @@ public extension Font {
         case .caption2: 11
         @unknown default: 17
         }
+    }
+
+    /// The current platform's base point size for `style` at its default text scale (1.0 on macOS, Large on iOS).
+    static func baseSize(_ style: TextStyle) -> CGFloat {
+        #if os(macOS)
+            DesignTokens.macStyles[style]?.size ?? 14
+        #else
+            DesignTokens.styles[style]?.size ?? appleSize(style)
+        #endif
     }
 }
 
@@ -179,9 +196,11 @@ public extension Font {
 
     /// View → Make Text Bigger (⌘=), Make Text Smaller (⌘−) and Actual Size (⌘0).
     public struct MacTextSizeCommands: Commands {
-        @AppStorage(MacTextSize.key) private var scale = MacTextSize.standard
+        @AppStorage private var scale: Double
 
-        public init() {}
+        public init(store: UserDefaults? = nil) {
+            _scale = AppStorage(wrappedValue: MacTextSize.standard, MacTextSize.key, store: store)
+        }
 
         public var body: some Commands {
             CommandGroup(after: .toolbar) {
@@ -200,6 +219,32 @@ public extension Font {
                 }
                 .keyboardShortcut("0")
                 .disabled(scale == MacTextSize.standard)
+            }
+        }
+    }
+
+    public extension View {
+        /// Keeps a macOS window, sheet, or popover synchronized with View → Make Text Bigger / Smaller / Actual Size.
+        /// Set `rebuildsIdentity` to `false` on a shell whose child already rebuilds on text scale so window-scoped
+        /// lifecycle hooks (`onAppear`/`onDisappear`) are not re-fired during a text-size step.
+        func macTextScaled(defaultStyle: Font.TextStyle = .body, rebuildsIdentity: Bool = true) -> some View {
+            modifier(MacTextScaleModifier(defaultStyle: defaultStyle, rebuildsIdentity: rebuildsIdentity))
+        }
+    }
+
+    private struct MacTextScaleModifier: ViewModifier {
+        let defaultStyle: Font.TextStyle
+        let rebuildsIdentity: Bool
+        @AppStorage(MacTextSize.key) private var textScale = MacTextSize.standard
+
+        func body(content: Content) -> some View {
+            if rebuildsIdentity {
+                content
+                    .font(.app(defaultStyle, macScale: textScale))
+                    .id(textScale)
+            } else {
+                content
+                    .font(.app(defaultStyle, macScale: textScale))
             }
         }
     }

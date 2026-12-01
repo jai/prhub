@@ -236,7 +236,7 @@ private struct PRPendingComments: View {
         } label: {
             HStack(spacing: Space.sm) {
                 Text(text)
-                    .font(.appFootnote.weight(.medium))
+                    .font(.appFootnote.weight(.semibold))
                     .foregroundStyle(tone)
                     .multilineTextAlignment(.leading)
                 Spacer(minLength: Space.sm)

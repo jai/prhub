@@ -198,11 +198,20 @@ struct PRStatusCard: View {
         }
     }
 
+    #if os(macOS)
+        private var statusIconWidth: CGFloat {
+            20 * MacTextSize.layoutScale
+        }
+    #else
+        @ScaledMetric(relativeTo: .footnote) private var statusIconWidth: CGFloat = 20
+    #endif
+
     private func row(symbol: String, color: Color, text: String, isCollapsed: Bool?) -> some View {
         HStack(spacing: Space.sm) {
             Image(systemName: symbol)
+                .font(.appFootnote)
                 .foregroundStyle(color)
-                .frame(width: 20)
+                .frame(width: statusIconWidth)
             Text(text).font(.appFootnote)
             Spacer()
             if let isCollapsed {

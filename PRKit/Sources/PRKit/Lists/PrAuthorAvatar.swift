@@ -49,7 +49,8 @@ public struct PrAuthorAvatar: View {
                     ZStack {
                         Circle().fill(.quaternary)
                         Text(initials)
-                            // swiftlint:disable:next design_font - initials are drawn to the avatar's size, which follows Dynamic Type
+                            // type-check: allow initials scale proportionally with the avatar diameter (Dynamic Type + MacTextSize.layoutScale)
+                            // swiftlint:disable:next design_font - initials scale proportionally with the avatar diameter (Dynamic Type + MacTextSize.layoutScale)
                             .font(.system(size: size * 0.38, weight: .semibold, design: .rounded))
                             .foregroundStyle(.secondary)
                     }

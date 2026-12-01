@@ -107,6 +107,10 @@ public enum AppIcon: String {
     case add = "plus"
     case fold = "chevron.down"
     case close = "xmark"
+    /// Open a sheet's content in its own separate window (macOS).
+    case popOut = "macwindow.on.rectangle"
+    case selectText = "character.cursor.ibeam"
+    case scrollToEnd = "arrow.down"
 
     // Actions.
     case refresh = "arrow.clockwise"

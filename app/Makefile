@@ -6,4 +6,4 @@ design:
 	cd Tools/design && { [ -d node_modules ] || npm ci --silent; } && node generate.mjs
 
 design-check:
-	cd Tools/design && { [ -d node_modules ] || npm ci --silent; } && node generate.mjs --check
+	cd Tools/design && { [ -d node_modules ] || npm ci --silent; } && node generate.mjs --check && node type-check.mjs --scope all && node --test type-check.test.mjs

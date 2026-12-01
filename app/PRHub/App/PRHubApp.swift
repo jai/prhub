@@ -1,5 +1,6 @@
 import PRHubCore
 import PRKit
+import PRKitCore
 import SwiftUI
 
 @main
@@ -44,7 +45,7 @@ struct PRHubApp: App {
         // With no PRs window open, a link opens one: this scene, not Feedback or Settings.
         .handlesExternalEvents(matching: MacExternalEvents.all)
         .defaultSize(width: 1200, height: 800)
-        .commands { MacTextSizeCommands() }
+        .commands { MacTextSizeCommands(store: Self.macTextSizeStore) }
         #endif
         #if os(macOS)
             Window("Feedback", id: PRHubMacFeedback.windowID) {
@@ -70,6 +71,17 @@ struct PRHubApp: App {
             }
             .defaultSize(width: 720, height: 640)
             .keyboardShortcut("k", modifiers: [.command, .shift])
+            WindowGroup("Ask AI", id: PRHubMacAsk.windowID, for: PullRequestRef.self) { $ref in
+                Self.windowContent { environment in
+                    PRHubMacAsk(environment: environment, ref: ref)
+                        .prKitOfflineBanner((environment.sample ?? environment).prs)
+                }
+                .handlesExternalEvents(preferring: MacExternalEvents.none, allowing: MacExternalEvents.none)
+                .symbolVariant(DesignTokens.iconVariant)
+                .preferredColorScheme(Self.fixtureColorScheme)
+            }
+            .commandsRemoved()
+            .defaultSize(width: 680, height: 720)
             Settings {
                 Self.windowContent { PRHubMacSettings(environment: $0) }
                     .handlesExternalEvents(preferring: MacExternalEvents.none, allowing: MacExternalEvents.none)
@@ -85,6 +97,16 @@ struct PRHubApp: App {
         private enum MacExternalEvents {
             static let all: Set<String> = ["*"]
             static let none: Set<String> = []
+        }
+
+        /// Keeps View → Make Text Bigger / Smaller writing to the same `UserDefaults` store the windows observe
+        /// (isolated per run under DEBUG fixtures; `UserDefaults.standard` in production).
+        @MainActor private static var macTextSizeStore: UserDefaults? {
+            #if DEBUG
+                screenshotEnvironment != nil ? (PRHubUITestResources.current?.defaults ?? .standard) : .standard
+            #else
+                .standard
+            #endif
         }
     #endif
 

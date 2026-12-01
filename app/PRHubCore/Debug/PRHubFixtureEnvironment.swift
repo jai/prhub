@@ -138,7 +138,16 @@
             )
             let answer = PRAskChat.Message(
                 id: "a1", role: "agent",
-                text: "Yes. CheckoutView disables the retry button while a retry request is in flight.", anchor: nil
+                text: """
+                Yes. CheckoutView disables the retry button while a retry request is in flight.
+
+                **How duplicate charges are blocked**
+                - `CheckoutError.tsx` keeps `isRetrying` true until the promise settles, preventing rapid \
+                double-taps from queueing a second request.
+                - `payments.ts` reuses the original cart `idempotencyKey` across retries so the gateway \
+                returns the cached outcome instead of creating a new charge.
+                """,
+                anchor: nil
             )
             switch askStateArgument(arguments) {
             case "working":

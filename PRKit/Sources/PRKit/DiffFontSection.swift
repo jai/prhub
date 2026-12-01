@@ -86,7 +86,7 @@ public struct DiffFontSection: View {
         } label: {
             HStack(spacing: Space.sm) {
                 Text(face.name)
-                    .diffFont(DiffFont(face: face, size: Font.appleSize(.footnote)))
+                    .diffFont(DiffFont(face: face, size: Font.baseSize(.footnote)))
                     .foregroundStyle(Color.ink)
                 Spacer(minLength: 0)
                 if isChosen {

@@ -40,6 +40,7 @@ struct PRLabelsPanel: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Color.groundCard)
+        .prKitMacTextScaled()
         .presentedScrollMargins()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pr-labels-list")
@@ -166,7 +167,7 @@ struct PRLabelsPanel: View {
                 .frame(width: PRStyle.labelDotSize, height: PRStyle.labelDotSize)
             VStack(alignment: .leading, spacing: Space.xxs) {
                 Text(label.name)
-                    .font(.appFootnote.weight(.medium))
+                    .font(.appFootnote.weight(.semibold))
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
                 if let description = label.description, !description.isEmpty {

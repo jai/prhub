@@ -12,7 +12,6 @@ import SwiftUI
 /// phone's tab carries its badge.
 struct PRHubMacWindow: View {
     let environment: PRHubEnvironment
-    @AppStorage(MacTextSize.key) private var textScale = MacTextSize.standard
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
 
@@ -22,6 +21,9 @@ struct PRHubMacWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             PRKitRoot(environment.prs)
+                .environment(\.openAskWindow, OpenAskWindow { ref in
+                    openWindow(id: PRHubMacAsk.windowID, value: ref)
+                })
             if environment.prs.hasAskActivityOnScreen {
                 Divider()
                 PRAskStatusBar(environment.prs)
@@ -31,8 +33,7 @@ struct PRHubMacWindow: View {
             }
         }
         .animation(AppMotion.fold, value: environment.prs.hasAskActivityOnScreen)
-        .font(.appBody)
-        .id(textScale)
+        .macTextScaled()
         .frame(minWidth: 720, minHeight: 480)
         .toolbar {
             if environment.connection.config?.isOn(.search) == true || environment.isSample {

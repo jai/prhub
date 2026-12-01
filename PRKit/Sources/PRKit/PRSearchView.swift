@@ -40,10 +40,11 @@ public struct PRSearchView: View {
     private var searchField: some View {
         HStack(spacing: Space.sm) {
             Image(AppIcon.search)
+                .font(.appFootnote)
                 .foregroundStyle(Color.inkQuiet)
                 .accessibilityHidden(true)
             TextField("Search title, repo, author, or #number", text: $model.query)
-                .font(.appBody)
+                .font(.appFootnote)
                 .foregroundStyle(Color.ink)
                 .textFieldStyle(.plain)
                 .autocorrectionDisabled()
@@ -58,6 +59,7 @@ public struct PRSearchView: View {
                     model.clear()
                 } label: {
                     Image(AppIcon.close)
+                        .font(.appFootnote)
                         .foregroundStyle(Color.inkQuiet)
                 }
                 .buttonStyle(.plain)
@@ -115,7 +117,7 @@ public struct PRSearchView: View {
                     }
                     Text(model.isSyncing ? "Syncing…" : "Sync index")
                 }
-                .font(.appCaption.weight(.medium))
+                .font(.appCaption.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
             }
             .buttonStyle(.plain)
@@ -188,10 +190,10 @@ public struct PRSearchView: View {
     ) -> some View {
         VStack(spacing: Space.sm) {
             Image(icon)
-                .font(.appTitle2)
+                .font(.appTitle3.weight(.semibold))
                 .foregroundStyle(Color.inkQuiet)
             Text(title)
-                .font(.appHeadline)
+                .font(.appSubheadline.weight(.semibold))
                 .foregroundStyle(Color.ink)
             Text(detail)
                 .font(.appFootnote)
@@ -218,7 +220,7 @@ private struct PRSearchRow: View {
         Button(action: onTap) {
             HStack(alignment: .top, spacing: Space.sm) {
                 Image(stateIcon)
-                    .font(.appBody)
+                    .font(.appFootnote)
                     .foregroundStyle(stateTone)
                     .padding(.top, Space.xxs)
                     .accessibilityHidden(true)
@@ -240,7 +242,7 @@ private struct PRSearchRow: View {
                             )
                     }
                     Text(item.title)
-                        .font(.appHeadline)
+                        .font(.appSubheadline.weight(.semibold))
                         .foregroundStyle(Color.ink)
                         .multilineTextAlignment(.leading)
                         .lineLimit(2)

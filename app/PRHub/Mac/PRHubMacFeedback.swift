@@ -11,20 +11,10 @@ struct PRHubMacFeedback: View {
     static let windowID = "prhub-feedback"
 
     let environment: PRHubEnvironment
-    @AppStorage(MacTextSize.key) private var textScale = MacTextSize.standard
 
     private var shown: PRHubEnvironment {
         environment.sample ?? environment
     }
-
-    /// The Mac's list marks the open chat's row with the system's own fill, and `.primary` text over it turns white:
-    /// on the row's card that was a white title on white. The label colours stay themselves.
-    private static let theme: ChatTheme = {
-        var theme = ChatTheme.prHub
-        theme.ink = Color(nsColor: .labelColor)
-        theme.inkQuiet = Color(nsColor: .secondaryLabelColor)
-        return theme
-    }()
 
     var body: some View {
         Group {
@@ -33,7 +23,7 @@ struct PRHubMacFeedback: View {
                     // The chat whatever opened this window asked for, until the window closes.
                     .opening(shown.navigation.feedbackChat)
                     .onDisappear { shown.navigation.feedbackChat = nil }
-                    .chatTheme(Self.theme)
+                    .chatTheme(.prHubMacList)
                     // The view keeps its first model: another path's model is another view.
                     .id(ObjectIdentifier(shown.feedback))
             } else {
@@ -51,8 +41,7 @@ struct PRHubMacFeedback: View {
         .prKitEnvironment(shown.prs)
         // Open on its own, this window follows the Worker's FeedbackKit path too.
         .onChange(of: environment.feedbackPathWanted) { environment.followFeedbackPath() }
-        .font(.appBody)
-        .id(textScale)
+        .macTextScaled()
         .frame(minWidth: 640, minHeight: 480)
     }
 }

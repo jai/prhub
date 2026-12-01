@@ -1,4 +1,5 @@
 import PRHubCore
+import PRKitDesign
 import SwiftUI
 
 enum AccountKeyProvider: String {
@@ -222,9 +223,12 @@ struct DeleteAccountSheet: View {
         }
         .presentedScrollMargins()
         .background(Color.groundCard)
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
-        .interactiveDismissDisabled(isDeleting)
+        #if os(macOS)
+            .macTextScaled()
+        #endif
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .interactiveDismissDisabled(isDeleting)
     }
 
     private static let deleted = [

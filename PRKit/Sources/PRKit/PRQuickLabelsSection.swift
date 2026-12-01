@@ -80,7 +80,7 @@ public struct QuickLabelsSection: View {
         HStack(spacing: Space.sm) {
             ruleMarker(rule)
             Text(rule.displayText)
-                .font(.appFootnote.weight(.medium))
+                .font(.appFootnote.weight(.semibold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(1)
             if rule.match == .prefix {

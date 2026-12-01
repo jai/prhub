@@ -1,7 +1,7 @@
 import Foundation
 
 /// A PR named by a link: it may be on neither of the lists.
-public struct PullRequestRef: Hashable, Sendable {
+public struct PullRequestRef: Hashable, Codable, Sendable {
     public let repo: String
     public let number: Int
 

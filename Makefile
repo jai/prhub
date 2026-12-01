@@ -66,6 +66,8 @@ lint-ios:
 lint-prkit:
 	$(SWIFTFORMAT) PRKit Package.swift --lint
 	$(SWIFTLINT) lint --strict --quiet PRKit
+	node app/Tools/design/type-check.mjs --scope prkit
+	node --test app/Tools/design/type-check.test.mjs
 	$(GITLEAKS) PRKit
 
 lint-worker:

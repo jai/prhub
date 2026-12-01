@@ -101,6 +101,7 @@ private struct DiffDisplayPopover: View {
             fontSizeSection
         }
         .padding(PRStyle.inset)
+        .prKitMacTextScaled()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("diff-display-popover")
     }
@@ -108,7 +109,7 @@ private struct DiffDisplayPopover: View {
     private var wrappingSection: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Text("Line wrapping")
-                .font(.appCaption.weight(.medium))
+                .font(.appCaption.weight(.semibold))
                 .foregroundStyle(Color.inkQuiet)
             Picker("Line wrapping", selection: wrapsBinding) {
                 Text("Wrap").tag(true)
@@ -123,7 +124,7 @@ private struct DiffDisplayPopover: View {
     private var lineNumbersSection: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Text("Line numbers")
-                .font(.appCaption.weight(.medium))
+                .font(.appCaption.weight(.semibold))
                 .foregroundStyle(Color.inkQuiet)
             Picker("Line numbers", selection: lineNumbersBinding) {
                 ForEach(DiffLineNumbers.allCases) { mode in
@@ -140,7 +141,7 @@ private struct DiffDisplayPopover: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             HStack(spacing: Space.sm) {
                 Text("Font size")
-                    .font(.appCaption.weight(.medium))
+                    .font(.appCaption.weight(.semibold))
                     .foregroundStyle(Color.inkQuiet)
                 Spacer(minLength: 0)
                 Text("\(Int(diffFont.size)) pt")

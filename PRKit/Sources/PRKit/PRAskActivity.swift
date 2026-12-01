@@ -197,7 +197,7 @@ public struct PRAskStatusBar: View {
         if let activity = kit.askActivityOnScreen {
             Button { kit.openAskOnScreen() } label: {
                 HStack(spacing: Space.sm) {
-                    PRAskStatusMark(phase: activity.phase)
+                    PRAskStatusMark(phase: activity.phase, font: .appFootnote.weight(.semibold))
                     Text(activity.words)
                         .font(.appFootnote.weight(.semibold))
                         .foregroundStyle(Color.ink)
@@ -227,6 +227,7 @@ public struct PRAskStatusBar: View {
 /// The spinner while the agent works; a green tick once it has answered unread; an accent chat bubble for an active chat.
 struct PRAskStatusMark: View {
     let phase: PRAskActivity.Phase
+    var font: Font = .appFootnote.weight(.semibold)
 
     var body: some View {
         Group {
@@ -236,12 +237,12 @@ struct PRAskStatusMark: View {
                     .controlSize(.small)
             case .answered:
                 Image(AppIcon.done)
+                    .font(font)
                     .foregroundStyle(Color.toneGood)
-                    .fontWeight(.semibold)
             case .active:
                 Image(AppIcon.awaitingReply)
+                    .font(font)
                     .foregroundStyle(Color.accentColor)
-                    .fontWeight(.semibold)
             }
         }
         .transition(.opacity)
@@ -267,7 +268,7 @@ struct PRAskLine: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: Space.sm) {
-                PRAskStatusMark(phase: activity.phase)
+                PRAskStatusMark(phase: activity.phase, font: .appCaption.weight(.semibold))
                     .frame(width: PrListGrid.state)
                 Text(activity.words)
                     .font(.appCaption.weight(.semibold))

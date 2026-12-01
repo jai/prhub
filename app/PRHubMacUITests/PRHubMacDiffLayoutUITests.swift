@@ -168,4 +168,91 @@ final class PRHubMacDiffLayoutUITests: XCTestCase {
         app.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(closeButton.waitForNonExistence(timeout: 5), "Escape dismisses Ask AI dialog")
     }
+
+    func testMacAskSheetPopsOutIntoStandaloneWindowAndReopensCleanly() {
+        // Key/value pairs first so macOS UserDefaults does not leave a bare token as a document path.
+        app.launchArguments = [
+            "-ApplePersistenceIgnoreState", "YES",
+            "-PRHubAskState", "active",
+            "-PRHubAppearance", "dark",
+            "-PRHubPaired",
+        ]
+        app.launch()
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Show a retry button when checkout fails"))
+            .firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30), "the sample PR's card")
+        app.activate()
+        card.click()
+
+        let askButton = app.buttons["pr-ask"].firstMatch
+        XCTAssertTrue(askButton.waitForExistence(timeout: 15), "Ask AI button in PR toolbar")
+        askButton.click()
+
+        let popOutButton = element("pr-ask-pop-out")
+        let sheet = element("pr-ask-sheet")
+        let assistantMessage = element("chat-message-agent-ask-1")
+        let replyText = app.staticTexts.matching(
+            NSPredicate(format: "value CONTAINS[c] %@", "reuses the original cart")
+        ).firstMatch
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "Ask AI modal sheet opens")
+        XCTAssertTrue(popOutButton.waitForExistence(timeout: 5), "Pop out button appears in sheet header")
+        XCTAssertTrue(assistantMessage.waitForExistence(timeout: 10), "assistant reply container renders inside sheet")
+        XCTAssertTrue(replyText.waitForExistence(timeout: 5), "assistant reply text renders inside sheet")
+        picture("mac-ask-sheet-over-pr")
+        XCTAssertGreaterThanOrEqual(
+            assistantMessage.frame.width / sheet.frame.width, 0.88,
+            "assistant message (\(assistantMessage.frame.width) pt) fills sheet width (\(sheet.frame.width) pt)"
+        )
+        XCTAssertGreaterThanOrEqual(
+            replyText.frame.width / sheet.frame.width, 0.76,
+            "assistant text (\(replyText.frame.width) pt) fills sheet width (\(sheet.frame.width) pt); old 75% cap was ~64%"
+        )
+        popOutButton.click()
+
+        let askWindow = element("pr-ask-window")
+        XCTAssertTrue(askWindow.waitForExistence(timeout: 10), "standalone Ask AI window opens")
+        XCTAssertTrue(sheet.waitForNonExistence(timeout: 5), "modal sheet dismisses cleanly on pop out")
+        XCTAssertGreaterThanOrEqual(app.windows.count, 2, "PR window and popped-out Ask window coexist")
+        let askWindowContainer = app.windows.containing(.any, identifier: "pr-ask-window").firstMatch
+        let windowScope = askWindowContainer.exists ? askWindowContainer : askWindow
+        let poppedMessage = windowScope.descendants(matching: .any)["chat-message-agent-ask-1"].firstMatch
+        let poppedReply = windowScope.staticTexts.matching(
+            NSPredicate(format: "value CONTAINS[c] %@", "reuses the original cart")
+        ).firstMatch
+        XCTAssertTrue(poppedMessage.waitForExistence(timeout: 10), "live Ask conversation appears in standalone window")
+        XCTAssertTrue(poppedReply.waitForExistence(timeout: 5), "assistant reply text appears in standalone window")
+        let heightBeforeScale = poppedMessage.frame.height
+        let askPicture = XCTAttachment(screenshot: windowScope.screenshot())
+        askPicture.name = "mac-ask-standalone-window"
+        askPicture.lifetime = .keepAlways
+        add(askPicture)
+        XCTAssertGreaterThanOrEqual(
+            poppedMessage.frame.width / askWindow.frame.width, 0.88,
+            "assistant message (\(poppedMessage.frame.width) pt) fills standalone window width (\(askWindow.frame.width) pt)"
+        )
+
+        // View → Make Text Bigger scales the popped-out Ask window live without losing its registration.
+        app.typeKey("=", modifierFlags: .command)
+        app.typeKey("=", modifierFlags: .command)
+        app.typeKey("=", modifierFlags: .command)
+        for _ in 0 ..< 20 where poppedMessage.frame.height <= heightBeforeScale + 10 {
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
+        }
+        XCTAssertGreaterThan(
+            poppedMessage.frame.height, heightBeforeScale + 10,
+            "Make Text Bigger scales popped-out Ask text live (before \(heightBeforeScale), after \(poppedMessage.frame.height))"
+        )
+        let scaledPicture = XCTAttachment(screenshot: windowScope.screenshot())
+        scaledPicture.name = "mac-ask-standalone-window-large"
+        scaledPicture.lifetime = .keepAlways
+        add(scaledPicture)
+        app.typeKey("0", modifierFlags: .command)
+
+        // Close the popped-out Ask window with Cmd+W and verify reopening Ask works cleanly.
+        app.typeKey("w", modifierFlags: .command)
+        XCTAssertTrue(askWindow.waitForNonExistence(timeout: 5), "Cmd+W closes popped-out Ask window")
+
+        askButton.click()
+        XCTAssertTrue(sheet.waitForExistence(timeout: 5), "Ask AI sheet reopens cleanly after closing standalone window")
+    }
 }

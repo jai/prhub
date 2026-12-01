@@ -35,9 +35,15 @@ struct PRHubRootView: View {
                     signIn: { Task { await environment.signIn() } },
                     trySamples: connection.build.samples ? { environment.startSample() } : nil
                 )
+                #if os(macOS)
+                .macTextScaled()
+                #endif
                 .transition(.opacity)
             case .signedOut:
                 SignedOutView(environment: environment)
+                #if os(macOS)
+                    .macTextScaled()
+                #endif
                     .transition(.opacity)
             case .samples:
                 if let sample = environment.sample {

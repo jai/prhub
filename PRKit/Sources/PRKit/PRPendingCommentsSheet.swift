@@ -60,6 +60,7 @@ struct PRPendingCommentsSheet: View {
                 Divider()
                 content
             }
+            .prKitMacTextScaled()
             .frame(minWidth: 460, idealWidth: 520, minHeight: 300, idealHeight: 440)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("pr-pending-sheet")

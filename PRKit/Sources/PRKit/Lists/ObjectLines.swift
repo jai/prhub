@@ -47,7 +47,7 @@ public struct TicketLine: View {
             HStack(spacing: Space.sm) {
                 LinearMark()
                 Text(ticket.key)
-                    .fontWeight(isTappable ? .medium : .regular)
+                    .fontWeight(isTappable ? .semibold : .regular)
                     .foregroundStyle(isTappable ? Color.ink : Color.inkQuiet)
                     .fixedSize()
                 if asksToConnectLinear, ticket.found == nil {

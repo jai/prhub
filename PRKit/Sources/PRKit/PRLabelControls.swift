@@ -173,7 +173,7 @@ struct PRQuickLabelToggle: View {
                     .fill(color)
                     .frame(width: PRStyle.quickLabelDotSize, height: PRStyle.quickLabelDotSize)
                 Text(label.name)
-                    .font(.appCaption.weight(isOn ? .semibold : .medium))
+                    .font(.appCaption.weight(isOn ? .semibold : .regular))
                     .foregroundStyle(isOn ? Color.ink : Color.inkQuiet)
                     .lineLimit(1)
             }

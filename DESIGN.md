@@ -169,7 +169,7 @@ all of them are in scope. A new screen adds a row here and a step in `PRHubScree
 | PR labels | PRs → a PR → circular outlined ellipsis button (`...`) opens the repo's labels in a dropdown popover with checkboxes and colour dots; labels matching Settings → Quick labels render directly as one-tap checkboxes on the PR | `PRHeaderLabels`, `PRLabelMenuButton`, `PRQuickLabelToggle`, `PRLabelsPanel`, `QuickLabelsSection`, `StatusChip` |
 | Ticket warning labels | Settings → Ticket warning labels: contains or exact label rules (empty by default, plus one-tap chips from seen ticket labels) that flag matching Linear tickets with a red warning chip wherever the ticket appears | `TicketWarningLabelsSection`, `PRTicketWarningLabels`, `TicketLine`, `StatusChip` |
 | Review in the background | PRs → a PR → Approve, Request changes or Comment → send: the box closes, the toast follows the review | `PRReviewComposer`, `PRReviewToastView` |
-| Ask AI | PRs → a PR → the toolbar, a line's comment box, or a key line's Explain | `PRAskSheet`, `ChatView`, `SessionComposer` |
+| Ask AI | PRs → a PR → the toolbar, a line's comment box, or a key line's Explain; on macOS, Pop out opens a standalone resizable window sharing the live chat | `PRAskSheet`, `PRAskWindowView`, `PRAskConversation`, `SessionComposer`, `PRHubMacAsk` |
 | Ask AI at work | a chat going on, or answered, after its sheet closed: the PR's Ask AI tinted (a badge once answered), a bar above the tabs on that PR's pages, a line on its row in the list; any number of PRs at once | `PRAskToolbarButton`, `PRAskStatusBar`, `PRAskLine`, `PRAskActivity` |
 | PR diff | PRs → a PR → Review changes, or Files changed | `PRDiffScreen`, `DiffTableView`, `PRDiffPage`, `PRNavigator`, `PRReviewActions` |
 | Settings | Settings; signed in: account, GitHub access, Anthropic key, Sign out, Delete account | `PRHubSettingsView`, `PRPageBlock`, `PRValueLine`, `AnthropicKeySection`, `DeleteAccountSheet` |
@@ -252,11 +252,10 @@ callout 13, body 14, title3 16, code 12. View → Make Text Bigger and Make Text
 | `.appTitle3` | semibold | a screen's or a sheet's title (`PageHeader`) |
 | `.appSubheadline` | semibold | an object's title (a PR row's title), and a heading over a page's comments |
 | `.appFootnote` | semibold | a section's title (`PRSectionTitle`), a comment's author, buttons (`PRButtonStyle`) |
-| `.appFootnote` | regular | notes, summaries, and all that people write on a PR (`PRCommentText`) |
+| `.appFootnote` | regular | notes, summaries, Ask AI messages (`PRAskConversation`), and all that people write on a PR (`PRCommentText`) |
 | `.appCaption` | regular | meta, signals, what you did, the ticket line, a check's name |
 | `.appCaption2` | semibold | inside a chip (`StatusChip`) |
 | `.app(.caption, design: .monospaced)` | regular | a file and line reference outside the diff |
-| `.appCallout` | regular | a chat message (`SessionBubble`) |
 
 **A heading is a step bigger.** A section's heading is one step bigger than the content under it, and it follows the
 content's size: when the content grows or shrinks, the heading moves with it. "Conversation" (subheadline) over comments
@@ -524,7 +523,7 @@ purpose: The ticket supporting a block's PRs, in Agent Pager's lists and on the 
   at a ticket never leaves the PR.
 parts:
   mark:     { column: text + 16, holds: LinearMark, size: 16 }
-  key:      { after: mark, font: "appCaption medium", ink: "Color.ink when openable or offering Connect Linear, else Color.inkQuiet", never truncates }
+  key:      { after: mark, font: "appCaption semibold", ink: "Color.ink when openable or offering Connect Linear, else Color.inkQuiet", never truncates }
   title:    { after: key, font: appCaption, lines: 1, gives way first, gone at xxLarge and up }
   owner:    { before: word, holds: "the first name of the person Linear assigns it to", font: appCaption, lines: 1, gives way after the title, gone at xxLarge and up, optional: true }
   word:     { before: circle, holds: Linear's state word, font: appCaption, never truncates }
@@ -887,10 +886,14 @@ detour (Ask AI, Delete account).
 
 - SwiftLint's `design_font`, `design_colour`, `design_space`, `design_corner`, `design_motion` and `design_symbols`
   rules (`.swiftlint.yml`, run by `make lint-ios` and `make lint-prkit`): no font size, colour, padding, gap, corner,
-  animation or SF Symbol name typed in a view outside PRKitDesign; a symbol is its meaning in `AppIcon`. `make lint-ios`
-  also runs `make -C app design-check`. A real exception is `// swiftlint:disable:next design_<rule> - <why>` on the line
-  above; a file waiting on other work is in that rule's `excluded` list. AppIcon's raw values are unique, so the compiler refuses two meanings on one symbol: give the
-  new meaning its own symbol, or use the existing case if it is the same meaning.
+  animation or SF Symbol name typed in a view outside PRKitDesign; a symbol is its meaning in `AppIcon`. Both
+  `make lint-ios` and `make lint-prkit` also run the typography and scaling linter (`app/Tools/design/type-check.mjs`
+  and its unit tests), which enforces DESIGN.md's type levels, weights, Dynamic Type / `MacTextSize` parity,
+  non-static `ChatTheme`, complete `ChatTypography` roles, and macOS window scaling. `make lint-ios` also runs
+  `make -C app design-check`. A real exception is `// swiftlint:disable:next design_<rule> - <why>` (and
+  `// type-check: allow <why>` for the typography linter); a file waiting on other work is in that rule's `excluded`
+  list. AppIcon's raw values are unique, so the compiler refuses two meanings on one symbol: give the new meaning its
+  own symbol, or use the existing case if it is the same meaning.
 - `make test-ui-ios` keeps each UI test's pictures in its result bundle (`app/build/results/PRHubUITests.xcresult`;
   CI uploads it). Look at them before calling UI work done; an agent reads the images, it doesn't count on a script to
   judge them.

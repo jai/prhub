@@ -9,7 +9,6 @@ struct PRHubMacSearch: View {
     static let windowID = "prhub-search"
 
     let environment: PRHubEnvironment
-    @AppStorage(MacTextSize.key) private var textScale = MacTextSize.standard
 
     private var shown: PRHubEnvironment {
         environment.sample ?? environment
@@ -30,8 +29,7 @@ struct PRHubMacSearch: View {
             }
         }
         .prKitEnvironment(shown.prs)
-        .font(.appBody)
-        .id(textScale)
+        .macTextScaled()
         .frame(minWidth: 560, minHeight: 460)
     }
 }

@@ -121,6 +121,20 @@ public final class PRKitController {
         return true
     }
 
+    /// Resolves the live `PRSession` for a standalone Ask AI window: reuses an active popped-out session or an open
+    /// route session for `ref`, or creates one for window restoration.
+    func askSession(for ref: PullRequestRef) -> PRSession {
+        if let active = model.askWindowSession(for: ref) {
+            return active
+        }
+        if let routeSession = navigation.routes.last(where: {
+            $0.session.ref.normalizedAskKey == ref.normalizedAskKey
+        })?.session {
+            return routeSession
+        }
+        return model.session(for: ref, source: .link)
+    }
+
     /// How many screens are pushed over the list: a PR, and its diff over it.
     public var openCount: Int {
         navigation.routes.count
@@ -240,6 +254,9 @@ final class PRNavigation {
 /// The PRs tab: the host puts it in a tab of its own.
 public struct PRKitRoot: View {
     let kit: PRKitController
+    #if os(macOS)
+        @Environment(\.openAskWindow) private var openAskWindow
+    #endif
 
     public init(_ kit: PRKitController) {
         self.kit = kit
@@ -249,6 +266,9 @@ public struct PRKitRoot: View {
         PRsView(model: kit.model, navigation: kit.navigation, launchOptions: kit.launchOptions)
             .environment(kit.model)
             .chatTheme(.prHub)
+        #if os(macOS)
+            .onAppear { kit.model.onOpenAskWindow = openAskWindow?.open }
+        #endif
     }
 }
 

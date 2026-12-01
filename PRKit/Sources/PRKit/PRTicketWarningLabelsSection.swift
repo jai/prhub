@@ -81,7 +81,7 @@ public struct TicketWarningLabelsSection: View {
                 .foregroundStyle(Color.toneBad)
                 .accessibilityHidden(true)
             Text(rule.displayText)
-                .font(.appFootnote.weight(.medium))
+                .font(.appFootnote.weight(.semibold))
                 .foregroundStyle(Color.ink)
                 .lineLimit(1)
             if rule.match == .exact {

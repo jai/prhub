@@ -150,6 +150,39 @@ extension DrawnWindow {
         #endif
     }
 
+    #if os(macOS)
+        /// Captures the scroll view's document view directly over `backdrop`. Needed on macOS when `.safeAreaBar`
+        /// installs a layer-backed glass pocket over `NSScrollView` that AppKit's offscreen `cacheDisplay` draws blank.
+        func documentPicture(named name: String? = nil, backdrop: Color? = nil) async throws -> Bitmap {
+            _ = try await picture()
+            let scroll = try page()
+            let document = try #require(scroll.documentView)
+            document.layoutSubtreeIfNeeded()
+            let drawing = try #require(document.bitmapImageRepForCachingDisplay(in: document.bounds))
+            document.cacheDisplay(in: document.bounds, to: drawing)
+            let foreground = try #require(drawing.cgImage)
+            let width = foreground.width
+            let height = foreground.height
+            let context = try #require(CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            let appearance = window.appearance ?? NSAppearance(named: .aqua)
+            appearance?.performAsCurrentDrawingAppearance {
+                let resolved = (backdrop.map { NSColor($0) } ?? NSColor.windowBackgroundColor).cgColor
+                context.setFillColor(resolved)
+                context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            }
+            context.draw(foreground, in: CGRect(x: 0, y: 0, width: width, height: height))
+            let composited = try #require(context.makeImage())
+            if let name {
+                let png = try #require(NSBitmapImageRep(cgImage: composited).representation(using: .png, properties: [:]))
+                Attachment.record(png, named: "\(name).png")
+            }
+            return try Bitmap(composited)
+        }
+    #endif
+
     /// How far down the page is scrolled, from where it rests.
     func scrolled() throws -> CGFloat {
         #if os(iOS)

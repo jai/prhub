@@ -69,6 +69,12 @@ final class PRsModel {
     var askActivities: [PullRequestRef: PRAskActivity] = [:]
     /// Reads each of those chats while its sheet is away (`followAskAway`).
     @ObservationIgnored var askAwayFollows: [PullRequestRef: Task<Void, Never>] = [:]
+    /// Live `PRSession` instances currently open in standalone macOS Ask windows, keyed by normalized PR ref.
+    var openAskWindows: [String: PRSession] = [:]
+    /// Per-window registration tokens so redraws or overlapping appearances never clear an active Ask window.
+    @ObservationIgnored var openAskWindowTokens: [String: Set<UUID>] = [:]
+    /// Focuses or opens a standalone macOS Ask window, wired by hosts that provide one (`OpenAskWindow`).
+    @ObservationIgnored var onOpenAskWindow: (@MainActor (PullRequestRef) -> Void)?
     /// A sample set's one refused review has been refused (`PRSampleSet.refusesFirstReview`).
     var sampleReviewRefused = false
     /// Outbox answers by item id, until the screen that is waiting on one takes it.
@@ -303,6 +309,8 @@ final class PRsModel {
         }
         askAwayFollows = [:]
         askActivities = [:]
+        openAskWindows = [:]
+        openAskWindowTokens = [:]
         saveAnswers([:])
         settings.removeObject(forKey: "prOrgFilter")
         settings.removeObject(forKey: PRSeenLabels.storageKey)
@@ -347,6 +355,9 @@ final class PRsModel {
         let tappedAt = CACurrentMediaTime()
         let ref = PullRequestRef(repo: row.repo, number: row.number)
         onEvent(.opened(ref))
+        if let active = openAskWindows[ref.normalizedAskKey] {
+            return active
+        }
         let content = localContent(row)
         let opening = PROpening(
             source: source, cache: content == nil ? .miss : newer == nil ? .hit : .stale,
@@ -365,6 +376,10 @@ final class PRsModel {
     func session(
         for ref: PullRequestRef, pushed: PullRequestRow? = nil, source: PROpenReport.Source = .link
     ) -> PRSession {
+        if let active = openAskWindows[ref.normalizedAskKey] {
+            onEvent(.opened(ref))
+            return active
+        }
         let isThisPR = { (row: PullRequestRow) in
             row.repo.caseInsensitiveCompare(ref.repo) == .orderedSame && row.number == ref.number
         }
@@ -758,5 +773,45 @@ struct PROpenEvent: Encodable, Sendable {
 struct SamplesPostNothing: LocalizedError {
     var errorDescription: String? {
         "Sample PRs don't post to Linear."
+    }
+}
+
+extension PullRequestRef {
+    /// Case-insensitive key for matching a PR across standalone macOS Ask windows and routes.
+    var normalizedAskKey: String {
+        "\(repo.lowercased())#\(number)"
+    }
+}
+
+extension PRsModel {
+    func askWindowSession(for ref: PullRequestRef) -> PRSession? {
+        openAskWindows[ref.normalizedAskKey]
+    }
+
+    /// Reserves `session` for an incoming standalone Ask window handoff before its view appears.
+    func prepareAskWindow(_ session: PRSession) {
+        openAskWindows[session.ref.normalizedAskKey] = session
+    }
+
+    /// Registers a live standalone Ask window instance for `session`.
+    func registerAskWindow(_ session: PRSession, token: UUID) {
+        let key = session.ref.normalizedAskKey
+        openAskWindows[key] = session
+        openAskWindowTokens[key, default: []].insert(token)
+    }
+
+    /// Unregisters a closed standalone Ask window instance. Returns true when no Ask window remains open for `session`.
+    @discardableResult
+    func unregisterAskWindow(_ session: PRSession, token: UUID) -> Bool {
+        let key = session.ref.normalizedAskKey
+        openAskWindowTokens[key]?.remove(token)
+        guard openAskWindowTokens[key]?.isEmpty != false else {
+            return false
+        }
+        openAskWindowTokens.removeValue(forKey: key)
+        if openAskWindows[key] === session {
+            openAskWindows.removeValue(forKey: key)
+        }
+        return true
     }
 }

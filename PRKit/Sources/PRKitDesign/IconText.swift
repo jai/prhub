@@ -36,8 +36,14 @@ public struct IconText: View {
 private struct IconTextLine<Icon: View, Words: View>: View {
     let icon: Icon
     let words: Words
-    /// The slot grows with the text, as the icon does.
-    @ScaledMetric(relativeTo: .footnote) private var slot = Space.lg
+    // The slot grows with the text, as the icon does.
+    #if os(macOS)
+        private var slot: CGFloat {
+            Space.lg * MacTextSize.scale
+        }
+    #else
+        @ScaledMetric(relativeTo: .footnote) private var slot = Space.lg
+    #endif
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
@@ -62,7 +68,13 @@ public enum RowGrid {
 public struct LeadingIcon: View {
     let icon: AppIcon
     let tint: Color
-    @ScaledMetric(relativeTo: .subheadline) private var width = RowGrid.leading
+    #if os(macOS)
+        private var width: CGFloat {
+            RowGrid.leading * MacTextSize.layoutScale
+        }
+    #else
+        @ScaledMetric(relativeTo: .subheadline) private var width = RowGrid.leading
+    #endif
 
     public init(_ icon: AppIcon, tint: Color) {
         self.icon = icon
@@ -71,6 +83,7 @@ public struct LeadingIcon: View {
 
     public var body: some View {
         Image(icon)
+            // type-check: allow leading row symbol uses regular title3 glyph weight
             .font(.appTitle3)
             .foregroundStyle(tint)
             .frame(width: width)

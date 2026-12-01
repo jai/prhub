@@ -81,21 +81,55 @@ extension PRSession {
         askFollow.resumeWaiter()
     }
 
+    /// True while this PR's Ask AI chat is open in a standalone macOS window.
+    var isAskWindowOpen: Bool {
+        model.askWindowSession(for: ref) === self
+    }
+
+    /// True while Ask AI is visible either in the modal sheet or in a standalone macOS window.
+    var isAskPresented: Bool {
+        isShowingAsk || isAskWindowOpen
+    }
+
     /// The chat, about a line when there is one. Words already written go at once, as asked from `origin`.
+    /// When this PR's Ask chat is already open in a standalone macOS window, focuses that window instead of opening a
+    /// duplicate sheet.
     func openAsk(about anchor: PRAskQuestion.Anchor? = nil, words: String = "", origin: PRAskOrigin? = nil) {
         askAnchor = anchor ?? askAnchor
-        isShowingAsk = true
+        if isAskWindowOpen, let openWindow = model.onOpenAskWindow {
+            isShowingAsk = false
+            openWindow(ref)
+        } else {
+            isShowingAsk = true
+        }
         if !words.isEmpty {
             askDraft = words
             Task { await sendAsk(origin: origin) }
         }
     }
 
+    /// Moves this live Ask AI chat from its modal sheet into an independent macOS window without losing state.
+    func popOutAsk(_ openWindow: (PullRequestRef) -> Void) {
+        model.prepareAskWindow(self)
+        isShowingAsk = false
+        openWindow(ref)
+    }
+
     /// The sheet went away. With the agent still at work, or a question still on its way, the model keeps reading the
-    /// chat, so the toolbar and the bar say when it answers.
+    /// chat, so the toolbar and the bar say when it answers — unless a standalone Ask window is still showing it.
     func askSheetClosed() {
+        guard !isAskPresented else {
+            return
+        }
         if isAskWorking || isSendingAsk || askSend.isOnItsWay {
             model.followAskAway(ref)
+        }
+    }
+
+    /// A standalone Ask window closed. Unregisters its token and resumes background follow if no Ask UI stays open.
+    func askWindowClosed(token: UUID) {
+        if model.unregisterAskWindow(self, token: token) {
+            askSheetClosed()
         }
     }
 
@@ -236,7 +270,7 @@ extension PRSession {
             askSend = .after(outcome, of: question, isOnline: model.isOnline())
         }
         if let chat = askChat {
-            model.askHydrated(ref, chat: chat, isOnItsWay: askSend.isOnItsWay, isSheetOpen: isShowingAsk)
+            model.askHydrated(ref, chat: chat, isOnItsWay: askSend.isOnItsWay, isSheetOpen: isAskPresented)
         } else {
             model.askSheetRead(ref, chat: nil, isOnItsWay: askSend.isOnItsWay)
         }
@@ -272,10 +306,10 @@ extension PRSession {
         if askChat == nil, let kept = model.keptAskChat(ref) {
             askChat = kept
             model.askHydrated(
-                ref, chat: kept, isOnItsWay: isSendingAsk || askSend.isOnItsWay, isSheetOpen: isShowingAsk
+                ref, chat: kept, isOnItsWay: isSendingAsk || askSend.isOnItsWay, isSheetOpen: isAskPresented
             )
         }
-        guard !isShowingAsk, model.samples != nil || model.network.isOnline else {
+        guard !isAskPresented, model.samples != nil || model.network.isOnline else {
             return
         }
         do {
@@ -285,7 +319,7 @@ extension PRSession {
                     askError = nil
                 }
                 model.askHydrated(
-                    ref, chat: read.chat, isOnItsWay: isSendingAsk || askSend.isOnItsWay, isSheetOpen: isShowingAsk
+                    ref, chat: read.chat, isOnItsWay: isSendingAsk || askSend.isOnItsWay, isSheetOpen: isAskPresented
                 )
             }
         } catch {

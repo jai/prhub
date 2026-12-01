@@ -7,8 +7,18 @@ import SwiftUI
 /// that opened the PR.
 struct PRByline: View {
     let detail: PullRequestDetail
-    /// Under the person's name: past their face.
-    private static let branchIndent: CGFloat = 20 + Space.xs
+    // Under the person's name: past their face, scaling with `PRAvatar`.
+    #if os(macOS)
+        private var avatarWidth: CGFloat {
+            20 * MacTextSize.layoutScale
+        }
+    #else
+        @ScaledMetric(relativeTo: .caption2) private var avatarWidth: CGFloat = 20
+    #endif
+
+    private var branchIndent: CGFloat {
+        avatarWidth + Space.xs
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.xs) {
@@ -22,7 +32,7 @@ struct PRByline: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
-                .padding(.leading, Self.branchIndent)
+                .padding(.leading, branchIndent)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(detail.byline) wants \(detail.headBranch) in \(detail.base)")
@@ -60,7 +70,7 @@ struct PRByline: View {
             PRAvatar(author: detail.agent ?? detail.author)
             if let agent = detail.agent {
                 Text(agent.login)
-                    .font(.appCaption.weight(.medium))
+                    .font(.appCaption.weight(.semibold))
                     .layoutPriority(1)
                 Text("· \(login)")
                     .font(.appCaption2)
