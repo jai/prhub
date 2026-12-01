@@ -73,6 +73,8 @@ public enum ToastStyle {
     public static let progressHeight: CGFloat = 3
     /// How far the bar fills while GitHub has not answered: the rest waits on its answer.
     public static let progressWhileSending = 0.85
+    /// How long the bar eases towards `progressWhileSending`, slowing as it nears it.
+    public static let progressDuration = Duration.seconds(4)
     /// The bar easing towards `progressWhileSending`, slowing as it nears it.
     public static let progressMotion = Animation.easeOut(duration: 4)
 }

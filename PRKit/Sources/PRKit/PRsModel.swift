@@ -727,6 +727,10 @@ extension Duration {
     var milliseconds: Int {
         Int((Double(components.seconds) * 1000 + Double(components.attoseconds) / 1e15).rounded())
     }
+
+    var seconds: Double {
+        Double(components.seconds) + Double(components.attoseconds) / 1e18
+    }
 }
 
 /// One tap on a PR: how long the diff took and whether it was already on the phone.

@@ -102,6 +102,42 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         try picture("nav-diff-review-sent-list")
     }
 
+    /// Submitting a review from the PR info page keeps the toast continuous when swiping back to the list and tapping
+    /// back into the PR page.
+    func testReviewToastFollowsNavigationBackToListAndIntoPR() {
+        launch(["-PRHubSlowReview"])
+        openCheckout()
+        let approve = app.buttons["pr-review-approve"]
+        XCTAssertTrue(waitForHittable(approve), "Approve button on PR page")
+        approve.tap()
+        let send = app.buttons["inline-composer-send"]
+        XCTAssertTrue(send.waitForExistence(timeout: 5), "composer send button")
+        send.tap()
+
+        let toast = app.descendants(matching: .any)["pr-review-toast"]
+        let words = app.descendants(matching: .any)["pr-review-toast-words"]
+        XCTAssertTrue(toast.waitForExistence(timeout: 5), "toast appears on PR page")
+        XCTAssertEqual(words.label, "Submitting review…")
+
+        if !isWide {
+            // Interactive swipe-back from the left edge to the PR list, then tap back into the PR page.
+            let leftEdge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
+            let rightMid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
+            leftEdge.press(forDuration: 0.05, thenDragTo: rightMid)
+            XCTAssertTrue(waitForHittable(app.staticTexts[checkout]), "swiped back to PR list")
+            XCTAssertTrue(toast.waitForExistence(timeout: 5), "toast stays visible on PR list")
+            let listBar = app.navigationBars.firstMatch
+            XCTAssertGreaterThanOrEqual(toast.frame.minY, listBar.frame.maxY - 1, "under list nav bar")
+
+            openCheckout()
+            XCTAssertTrue(toast.waitForExistence(timeout: 5), "toast stays visible when returning to PR page")
+            let prBar = app.navigationBars.firstMatch
+            XCTAssertGreaterThanOrEqual(toast.frame.minY, prBar.frame.maxY - 1, "under PR nav bar")
+        }
+
+        XCTAssertTrue(waitFor(timeout: 20) { words.label == "Approved" }, "review lands and toast says Approved")
+    }
+
     func testSwipingARowRightOffersReviewChanges() throws {
         launch()
         let row = app.staticTexts[checkout]

@@ -25,11 +25,13 @@ struct PRReviewToast: Identifiable, Equatable {
     var phase = Phase.sending
     /// The outbox's id for it, once saved there: a later answer or refusal finds the toast by it.
     var job: String?
+    /// When the current send attempt started, so every screen renders the bar at the same progress instead of restarting.
+    var startedAt: ContinuousClock.Instant = .now
     /// The PR's screen, while it is open: told what became of the review, so it shows the drafts and words again.
     let settle: @MainActor (Phase, PullRequestDetail?) -> Void
 
     static func == (lhs: PRReviewToast, rhs: PRReviewToast) -> Bool {
-        lhs.id == rhs.id && lhs.phase == rhs.phase
+        lhs.id == rhs.id && lhs.phase == rhs.phase && lhs.startedAt == rhs.startedAt
     }
 
     var words: String {
@@ -70,6 +72,41 @@ struct PRReviewToast: Identifiable, Equatable {
         }
     }
 
+    /// How far the bar has filled at `now`: eases towards `ToastStyle.progressWhileSending` over
+    /// `ToastStyle.progressDuration` while sending, whole once it has landed, zero otherwise.
+    /// Derived from `startedAt` so every screen and any re-created toast renders the same progress.
+    func progress(at now: ContinuousClock.Instant) -> Double {
+        switch phase {
+        case .sending:
+            let duration = ToastStyle.progressDuration.seconds
+            guard duration > 0 else {
+                return ToastStyle.progressWhileSending
+            }
+            let elapsed = max(0, (now - startedAt).seconds)
+            let fraction = min(1, elapsed / duration)
+            let remaining = 1 - fraction
+            let eased = 1 - remaining * remaining * remaining
+            return eased * ToastStyle.progressWhileSending
+        case .done:
+            return 1
+        case .waitingForNetwork, .failed:
+            return 0
+        }
+    }
+
+    /// How long remains until the sending bar reaches `ToastStyle.progressWhileSending`, or `.zero` once there or not
+    /// sending.
+    func remainingProgressDuration(at now: ContinuousClock.Instant) -> Duration {
+        guard phase == .sending else {
+            return .zero
+        }
+        let elapsed = now - startedAt
+        if elapsed >= ToastStyle.progressDuration {
+            return .zero
+        }
+        return ToastStyle.progressDuration - max(.zero, elapsed)
+    }
+
     var icon: AppIcon? {
         switch phase {
         case .sending: nil
@@ -98,7 +135,7 @@ extension PRsModel {
         settle: @escaping @MainActor (PRReviewToast.Phase, PullRequestDetail?) -> Void
     ) -> Task<Void, Never> {
         let toast = PRReviewToast(
-            ref: ref, write: write, drafts: drafts, head: head, answer: answer, settle: settle
+            ref: ref, write: write, drafts: drafts, head: head, answer: answer, startedAt: now(), settle: settle
         )
         withAnimation(AppMotion.fold) { reviewToast = toast }
         return Task { await send(toast) }
@@ -111,6 +148,7 @@ extension PRsModel {
             return nil
         }
         toast.phase = .sending
+        toast.startedAt = now()
         toast.job = nil
         removeDrafts(toast.drafts, from: toast.ref)
         withAnimation(AppMotion.swap) { reviewToast = toast }
@@ -246,10 +284,20 @@ struct PRReviewToastView: View {
 
 /// One toast: its mark, words and buttons, and the bar that follows the review.
 private struct PRReviewToastBox: View {
+    private struct ProgressTaskID: Equatable {
+        let id: UUID
+        let phase: PRReviewToast.Phase
+        let startedAt: ContinuousClock.Instant
+    }
+
     let toast: PRReviewToast
     let model: PRsModel
-    /// How far the bar has filled: towards `ToastStyle.progressWhileSending` while it goes, whole once it has landed.
-    @State private var progress = 0.0
+    /// True once the sending bar has reached `ToastStyle.progressWhileSending`, so the `TimelineView` pauses.
+    @State private var reachedSendingCap = false
+
+    private var progressTaskID: ProgressTaskID {
+        ProgressTaskID(id: toast.id, phase: toast.phase, startedAt: toast.startedAt)
+    }
 
     var body: some View {
         HStack(spacing: Space.sm) {
@@ -294,33 +342,42 @@ private struct PRReviewToastBox: View {
         .padding(.horizontal, Space.lg)
         .padding(.top, Space.xs)
         .animation(AppMotion.swap, value: toast.phase)
-        .onChange(of: toast.phase, initial: true) { _, phase in follow(phase) }
+        .task(id: progressTaskID) { await waitForSendingCap() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pr-review-toast")
         .accessibilityAddTraits(.updatesFrequently)
     }
 
     /// Along the foot: the tint while it goes, green once it lands; none while it waits or after it failed.
+    /// Driven from `toast.startedAt`, so navigating between screens keeps the bar where it is instead of restarting.
     private var bar: some View {
-        GeometryReader { box in
-            Rectangle()
-                .fill(toast.phase == .done ? Color.toneGood : Color.accentColor)
-                .frame(width: box.size.width * progress)
+        TimelineView(.animation(paused: toast.phase != .sending || reachedSendingCap)) { _ in
+            let sampleTime = reachedSendingCap && toast.phase == .sending
+                ? toast.startedAt + ToastStyle.progressDuration
+                : model.now()
+            let fraction = toast.progress(at: sampleTime)
+            GeometryReader { box in
+                Rectangle()
+                    .fill(toast.phase == .done ? Color.toneGood : Color.accentColor)
+                    .frame(width: box.size.width * fraction)
+            }
         }
         .frame(height: ToastStyle.progressHeight)
         .opacity(toast.showsProgress ? 1 : 0)
         .accessibilityHidden(true)
     }
 
-    private func follow(_ phase: PRReviewToast.Phase) {
-        switch phase {
-        case .sending:
-            progress = 0
-            withAnimation(ToastStyle.progressMotion) { progress = ToastStyle.progressWhileSending }
-        case .done:
-            withAnimation(AppMotion.swap) { progress = 1 }
-        case .waitingForNetwork, .failed:
-            break
+    private func waitForSendingCap() async {
+        let remaining = toast.remainingProgressDuration(at: model.now())
+        guard remaining > .zero else {
+            reachedSendingCap = toast.phase == .sending
+            return
         }
+        reachedSendingCap = false
+        try? await Task.sleep(for: remaining)
+        guard !Task.isCancelled else {
+            return
+        }
+        reachedSendingCap = true
     }
 }
