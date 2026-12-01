@@ -11,7 +11,7 @@ import { detailVersionOf, mergedRow, pullRequest } from "../../../src/github.ts"
 import { DEFAULT_CONTEXT } from "../../../src/key-lines.ts";
 
 import { botAuthorsOf, rowPeopleOf, withTicketOwner } from "../../../src/requester.ts";
-import { resolvedTickets, rowTickets } from "../../../src/tickets.ts";
+import { primaryTickets, resolvedTickets, rowTickets } from "../../../src/tickets.ts";
 import { authenticate, hostedAccountConfig } from "../../../src/hosted.ts";
 import { bearer, hostedWorld, ORIGIN, signIn } from "../../support/hosted-world.ts";
 import { prNode, readPr as read, REVIEW_WEEK } from "../../support/pr-node.ts";
@@ -37,29 +37,27 @@ test("a row of GET /prs, on the review list, with the ticket its branch names", 
   const pr = read({ headRefName: "alex/eng-7-retry" });
   assert.ok(pr.status);
   // As `readPullRequests` fills it, with Linear's answer.
-  pr.detail.tickets = resolvedTickets(
-    pr.ticketKeys,
-    new Map([
-      [
-        "ENG-7",
-        {
-          key: "ENG-7",
-          url: "https://linear.app/acme/issue/ENG-7/retry-uploads",
-          title: "Retry failed uploads",
-          state: "In Progress",
-          state_type: "started",
-          state_color: "#f2c94c",
-          assignee: "Alex Doe",
-          assignee_avatar: "https://avatars.linear.app/alex.png",
-          delegate: "Atlas",
-          delegate_avatar: "https://avatars.linear.app/atlas.png",
-          labels: ["not-ready"],
-          found: true,
-        },
-      ],
-    ]),
-  );
-  pr.tickets = rowTickets(pr.ticketKeys, pr.detail.tickets);
+  const issues = new Map([
+    [
+      "ENG-7",
+      {
+        key: "ENG-7",
+        url: "https://linear.app/acme/issue/ENG-7/retry-uploads",
+        title: "Retry failed uploads",
+        state: "In Progress",
+        state_type: "started",
+        state_color: "#f2c94c",
+        assignee: "Alex Doe",
+        assignee_avatar: "https://avatars.linear.app/alex.png",
+        delegate: "Atlas",
+        delegate_avatar: "https://avatars.linear.app/atlas.png",
+        labels: ["not-ready"],
+        found: true,
+      },
+    ],
+  ]);
+  pr.detail.tickets = resolvedTickets(pr.ticketKeys, issues);
+  pr.tickets = rowTickets(pr.ticketKeys, issues);
   pr.ticket = pr.tickets[0] ?? null;
   // As `PrIndex.rows` serves it: the status as stored and read back.
   matchesFixture("row.json", {
@@ -91,33 +89,35 @@ test("a row of GET /prs for a bot's PR, with the ticket's owner and no delegate"
   );
   assert.ok(pr.status);
   // As `readPullRequests` fills it, with Linear's answer.
-  pr.detail = withTicketOwner({
-    ...pr.detail,
-    tickets: resolvedTickets(
-      pr.ticketKeys,
-      new Map([
-        [
-          "ENG-7",
-          {
-            key: "ENG-7",
-            url: "https://linear.app/acme/issue/ENG-7/retry-uploads",
-            title: "Retry failed uploads",
-            state: "In Review",
-            state_type: "started",
-            state_color: "#0f783c",
-            assignee: "Alex Doe",
-            assignee_avatar: "https://avatars.linear.app/alex.png",
-            delegate: null,
-            delegate_avatar: null,
-            labels: [],
-            found: true,
-          },
-        ],
-      ]),
-    ),
-  });
-  pr.status = { ...pr.status, ...rowPeopleOf(pr.detail) };
-  pr.tickets = rowTickets(pr.ticketKeys, pr.detail.tickets);
+  const issues = new Map([
+    [
+      "ENG-7",
+      {
+        key: "ENG-7",
+        url: "https://linear.app/acme/issue/ENG-7/retry-uploads",
+        title: "Retry failed uploads",
+        state: "In Review",
+        state_type: "started",
+        state_color: "#0f783c",
+        assignee: "Alex Doe",
+        assignee_avatar: "https://avatars.linear.app/alex.png",
+        delegate: null,
+        delegate_avatar: null,
+        labels: [],
+        found: true,
+      },
+    ],
+  ]);
+  const primary = primaryTickets(pr.ticketKeys, issues);
+  pr.detail = withTicketOwner(
+    {
+      ...pr.detail,
+      tickets: resolvedTickets(pr.ticketKeys, issues),
+    },
+    primary,
+  );
+  pr.status = { ...pr.status, ...rowPeopleOf(pr.detail, primary) };
+  pr.tickets = rowTickets(pr.ticketKeys, issues);
   pr.ticket = pr.tickets[0] ?? null;
   matchesFixture("bot-row.json", {
     repo: pr.repo,

@@ -119,12 +119,17 @@ export interface OwnedDetail {
 }
 
 /**
- * A bot's PR is for its Linear ticket's assignee, unless its description names someone ("Requested by"). A PR whose
- * ticket Linear delegated to an agent is that agent's, opened by an account GitHub calls a user (an agent's machine
- * account), unless the viewer or the assignee opened it: its author is a bot and the assignee asked for it.
+ * A bot's PR is for its primary Linear ticket's assignee, unless its description names someone ("Requested by"). A PR
+ * whose primary ticket Linear delegated to an agent is that agent's, opened by an account GitHub calls a user (an
+ * agent's machine account), unless the viewer or the assignee opened it: its author is a bot and the assignee asked
+ * for it. Only `primary` tickets (title, else branch, else magic-word body links) are inspected so background mentions
+ * never misattribute a PR.
  */
-export function withTicketOwner<Detail extends OwnedDetail>(detail: Detail): Detail {
-  const owned = detail.tickets.find((ticket) => ticket.found === true && ticket.assignee);
+export function withTicketOwner<Detail extends OwnedDetail>(
+  detail: Detail,
+  primary: readonly Ticket[] = detail.tickets,
+): Detail {
+  const owned = primary.find((ticket) => ticket.found === true && ticket.assignee);
   if (!owned?.assignee) {
     return detail;
   }
@@ -137,7 +142,7 @@ export function withTicketOwner<Detail extends OwnedDetail>(detail: Detail): Det
   if (detail.authorIsBot) {
     return detail.requestedBy?.source === "body" ? detail : { ...detail, requestedBy: owner };
   }
-  const delegated = detail.tickets.some(
+  const delegated = primary.some(
     (ticket) => ticket.found === true && ticket.delegate && ticket.assignee === owned.assignee,
   );
   const authorName = detail.author?.name?.trim().toLowerCase();
@@ -166,15 +171,18 @@ export interface RowPeople {
 
 /**
  * Who a list row leads with on a bot's PR, as its page does: the human it was opened for (`requestedBy`) and the agent
- * Linear delegated the ticket to (`agent`), from the ticket that named the human where Linear named them. Nothing for
- * a person's PR, or a bot's with no one behind it.
+ * Linear delegated its primary ticket to (`agent`), from the ticket that named the human where Linear named them.
+ * Nothing for a person's PR, or a bot's with no one behind it.
  */
-export function rowPeopleOf(detail: OwnedDetail): RowPeople {
+export function rowPeopleOf(
+  detail: OwnedDetail,
+  primary: readonly Ticket[] = detail.tickets,
+): RowPeople {
   if (!detail.authorIsBot || !detail.requestedBy) {
     return {};
   }
   const { requestedBy } = detail;
-  const delegated = detail.tickets.find(
+  const delegated = primary.find(
     (ticket) =>
       ticket.found === true &&
       ticket.delegate &&

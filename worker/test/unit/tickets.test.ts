@@ -13,6 +13,7 @@ import {
   type Ticket,
   allKeys,
   lookUpTickets,
+  primaryTickets,
   resolvedTickets,
   rowTickets,
   ticketKeysOf,
@@ -24,23 +25,25 @@ import { stubFetch } from "../support/fake-fetch.ts";
 test("a title's bracketed keys come first, each once, then keys only the branch names", () => {
   assert.deepEqual(
     ticketKeysOf("[ENG-1686] [CORE-12] Count the bonus once [ENG-1686]", "jai/core-12-bonus"),
-    { title: ["ENG-1686", "CORE-12"], branch: [], body: [] },
+    { title: ["ENG-1686", "CORE-12"], branch: [], body: [], mentions: [] },
   );
   assert.deepEqual(ticketKeysOf("fix: Count it once [ENG-1686, CORE-12]", "nm-663-a3-truid"), {
     title: ["ENG-1686", "CORE-12"],
     branch: ["NM-663"],
     body: [],
+    mentions: [],
   });
 });
 
-test("a description links tickets as Linear does: after its magic words, or by the issue's URL", () => {
+test("a description links tickets as Linear does: magic words in body, bare issue URLs in mentions", () => {
   const body =
     "Fixes ENG-1, eng-3 and ENG-4.\n\nPart of: https://linear.app/acme/issue/OPS-9/retry\n" +
     "See https://linear.app/acme/issue/DOC-2 too. Reads UTF-8 names, refs #12, and fixed the bug in CORE-2.";
   assert.deepEqual(ticketKeysOf("Retry [ENG-1]", "alex/core-2-retry", body), {
     title: ["ENG-1"],
     branch: ["CORE-2"],
-    body: ["ENG-3", "ENG-4", "OPS-9", "DOC-2"],
+    body: ["ENG-3", "ENG-4", "OPS-9"],
+    mentions: ["DOC-2"],
   });
   assert.deepEqual(ticketKeysOf("Retry", "alex/retry", "Closes ENG-5\nRelated to ENG-6").body, [
     "ENG-5",
@@ -54,11 +57,13 @@ test("words that only look like keys are no tickets", () => {
     title: [],
     branch: [],
     body: [],
+    mentions: [],
   });
   assert.deepEqual(ticketKeysOf("Bump to v2", "release-2026-01"), {
     title: [],
     branch: [],
     body: [],
+    mentions: [],
   });
 });
 
@@ -66,11 +71,7 @@ test("without Linear a title's keys show unresolved and a branch's key does not 
   const keys = ticketKeysOf("Retry [ENG-1]", "core-2-retry");
   const issues = await lookUpTickets(allKeys(keys), {} as Env);
   assert.deepEqual(resolvedTickets(keys, issues), [unresolved("ENG-1")]);
-  assert.deepEqual(
-    rowTickets(keys, resolvedTickets(keys, issues)),
-    [],
-    "a row shows no ticket Linear has not confirmed",
-  );
+  assert.deepEqual(rowTickets(keys, issues), [], "a row shows no ticket Linear has not confirmed");
 });
 
 test("Linear's answer fills each ticket; a key it has no issue for is Not found, a branch's is dropped", async () => {
@@ -128,7 +129,7 @@ test("Linear's answer fills each ticket; a key it has no issue for is Not found,
     { ...unresolved("ENG-404"), found: false },
   ]);
   assert.deepEqual(
-    rowTickets(keys, resolvedTickets(keys, issues)).map(({ key }) => key),
+    rowTickets(keys, issues).map(({ key }) => key),
     ["ENG-1"],
   );
 });
@@ -136,15 +137,12 @@ test("Linear's answer fills each ticket; a key it has no issue for is Not found,
 test("a row's tickets: the title's Linear has, else the first of the branch's and the description's", () => {
   const found = (key: string) => ({ ...unresolved(key), title: key, found: true });
   const keys = ticketKeysOf("Retry [ENG-404]", "core-2-retry", "Fixes OPS-9");
-  const tickets = (known: string[]) =>
-    resolvedTickets(
-      keys,
-      new Map<string, Ticket>([
-        ["ENG-404", { ...unresolved("ENG-404"), found: false }],
-        ...known.map((key) => [key, found(key)] as const),
-      ]),
-    );
-  const shown = (known: string[]) => rowTickets(keys, tickets(known)).map(({ key }) => key);
+  const issuesOf = (known: string[]) =>
+    new Map<string, Ticket>([
+      ["ENG-404", { ...unresolved("ENG-404"), found: false }],
+      ...known.map((key) => [key, found(key)] as const),
+    ]);
+  const shown = (known: string[]) => rowTickets(keys, issuesOf(known)).map(({ key }) => key);
   assert.deepEqual(shown(["CORE-2", "OPS-9"]), ["CORE-2"]);
   assert.deepEqual(shown(["OPS-9"]), ["OPS-9"]);
   assert.deepEqual(shown([]), []);
@@ -157,12 +155,12 @@ test("a title naming several tickets in one bracket shows each Linear has, in th
     ["DEVOP-1", "DEVOP-2", "DEVOP-3", "OPS-9"].map((key) => [key, found(key)] as const),
   );
   assert.deepEqual(
-    rowTickets(keys, resolvedTickets(keys, issues)).map(({ key }) => key),
+    rowTickets(keys, issues).map(({ key }) => key),
     ["DEVOP-1", "DEVOP-2"],
   );
   issues.set("DEVOP-1", { ...unresolved("DEVOP-1"), found: false });
   assert.deepEqual(
-    rowTickets(keys, resolvedTickets(keys, issues)).map(({ key }) => key),
+    rowTickets(keys, issues).map(({ key }) => key),
     ["DEVOP-2"],
   );
 });
@@ -382,4 +380,236 @@ test("a row of a bot's PR names the ticket's owner, and the agent only where Lin
   // A person's PR on someone else's ticket stays the person's.
   const byPerson = pullRequest(prNode() as never, "jai", true, null, null, bots).detail;
   assert.deepEqual(rowPeopleOf(withTicketOwner({ ...byPerson, tickets: [ticket] })), {});
+});
+
+test("a bot PR with an unassigned primary title ticket never falls through to an assigned body ticket", () => {
+  const ticket = (key: string, fields: Partial<Ticket> = {}): Ticket => ({
+    ...unresolved(key),
+    url: `https://linear.app/acme/issue/${key}`,
+    title: key,
+    found: true,
+    ...fields,
+  });
+  const body =
+    "Fixes ENG-10.\n\nBackground context: https://linear.app/acme/issue/OLD-5/prior-work\n" +
+    "Related to ENG-99.";
+  const keys = ticketKeysOf("fix: Retry uploads [ENG-10]", "bot/eng-10-retry", body);
+  const issues = new Map<string, Ticket>([
+    ["ENG-10", ticket("ENG-10")],
+    [
+      "OLD-5",
+      ticket("OLD-5", {
+        assignee: "Sam Roe",
+        assignee_avatar: "https://avatars.example/sam",
+        delegate: "Atlas",
+        delegate_avatar: "https://avatars.example/atlas",
+      }),
+    ],
+    ["ENG-99", ticket("ENG-99", { assignee: "Mona Lisa", delegate: "Atlas" })],
+  ]);
+  const primary = primaryTickets(keys, issues);
+  assert.deepEqual(
+    primary.map(({ key }) => key),
+    ["ENG-10"],
+  );
+  const botNode = prNode({
+    title: "fix: Retry uploads [ENG-10]",
+    headRefName: "bot/eng-10-retry",
+    body,
+    author: { __typename: "User", login: "atlas-bot", avatarUrl: "https://avatars.example/a" },
+    viewerDidAuthor: false,
+  });
+  const detail = pullRequest(botNode as never, "jai", true, null, null, bots).detail;
+  const owned = withTicketOwner({ ...detail, tickets: resolvedTickets(keys, issues) }, primary);
+  assert.equal(owned.requestedBy, null);
+  assert.deepEqual(rowPeopleOf(owned, primary), {});
+
+  // Even when a bot PR already has a co-author or Requested-by human, a background ticket's delegate is ignored.
+  const coAuthor = {
+    login: "artdoe",
+    name: "Art Doe",
+    avatarUrl: null,
+    source: "co_author" as const,
+  };
+  const withCoAuthor = withTicketOwner(
+    { ...detail, requestedBy: coAuthor, tickets: resolvedTickets(keys, issues) },
+    primary,
+  );
+  assert.deepEqual(withCoAuthor.requestedBy, coAuthor);
+  assert.deepEqual(rowPeopleOf(withCoAuthor, primary), { requestedBy: coAuthor });
+});
+
+test("primary ticket tiers: branch beats body, magic-word body works without title/branch, bare URLs never attribute", () => {
+  const ticket = (key: string, assignee: string | null = null): Ticket => ({
+    ...unresolved(key),
+    url: `https://linear.app/acme/issue/${key}`,
+    title: key,
+    assignee,
+    found: true,
+  });
+
+  // Unassigned branch ticket does not fall through to assigned body ticket.
+  const branchKeys = ticketKeysOf(
+    "fix: Retry uploads",
+    "bot/eng-10-retry",
+    "Fixes ENG-99\nSee https://linear.app/acme/issue/OLD-5",
+  );
+  const branchIssues = new Map<string, Ticket>([
+    ["ENG-10", ticket("ENG-10", null)],
+    ["ENG-99", ticket("ENG-99", "Sam Roe")],
+    ["OLD-5", ticket("OLD-5", "Mona Lisa")],
+  ]);
+  assert.deepEqual(
+    primaryTickets(branchKeys, branchIssues).map(({ key }) => key),
+    ["ENG-10"],
+  );
+
+  // Unresolved title ticket (Linear outage/miss) does not fall through to cached body ticket.
+  const unresolvedTitleKeys = ticketKeysOf("fix: Retry [ENG-10]", "bot/retry", "Fixes ENG-99");
+  assert.deepEqual(
+    primaryTickets(unresolvedTitleKeys, new Map([["ENG-99", ticket("ENG-99", "Sam Roe")]])),
+    [],
+  );
+
+  // Non-existent title key (`found: false`) falls through to a confirmed branch ticket.
+  const missingTitleKeys = ticketKeysOf("fix: Retry [HTTP-404]", "bot/eng-7-retry");
+  assert.deepEqual(
+    primaryTickets(
+      missingTitleKeys,
+      new Map([
+        ["HTTP-404", { ...unresolved("HTTP-404"), found: false }],
+        ["ENG-7", ticket("ENG-7", "Alex Doe")],
+      ]),
+    ).map(({ key }) => key),
+    ["ENG-7"],
+  );
+
+  // No title or branch tickets: magic-word body ref attributes, bare URL mention does not.
+  const magicBodyKeys = ticketKeysOf(
+    "fix: Retry uploads",
+    "bot/retry-uploads",
+    "Fixes ENG-7\n\nBackground: https://linear.app/acme/issue/OLD-5",
+  );
+  assert.deepEqual(
+    primaryTickets(
+      magicBodyKeys,
+      new Map([
+        ["ENG-7", ticket("ENG-7", "Alex Doe")],
+        ["OLD-5", ticket("OLD-5", "Sam Roe")],
+      ]),
+    ).map(({ key }) => key),
+    ["ENG-7"],
+  );
+
+  const mentionOnlyKeys = ticketKeysOf(
+    "chore: Bump lockfile",
+    "bot/bump-lockfile",
+    "Context: https://linear.app/acme/issue/OLD-5/background",
+  );
+  const mentionIssues = new Map([["OLD-5", ticket("OLD-5", "Sam Roe")]]);
+  assert.deepEqual(primaryTickets(mentionOnlyKeys, mentionIssues), []);
+  // Bare URL still resolves on detail and row fallback, just never for ownership.
+  assert.deepEqual(
+    rowTickets(mentionOnlyKeys, mentionIssues).map(({ key }) => key),
+    ["OLD-5"],
+  );
+});
+
+test("a moved primary title ticket (OLD-10 -> NEW-20) keeps primary title status in rowTickets and withTicketOwner", () => {
+  const moved: Ticket = {
+    ...unresolved("NEW-20"),
+    url: "https://linear.app/acme/issue/NEW-20",
+    title: "Moved ticket",
+    assignee: null,
+    found: true,
+  };
+  const secondTitle: Ticket = {
+    ...unresolved("ENG-2"),
+    url: "https://linear.app/acme/issue/ENG-2",
+    title: "Second title ticket",
+    assignee: null,
+    found: true,
+  };
+  const background: Ticket = {
+    ...unresolved("OTHER-9"),
+    url: "https://linear.app/acme/issue/OTHER-9",
+    title: "Background context",
+    assignee: "Sam Roe",
+    delegate: "Atlas",
+    found: true,
+  };
+
+  // Both title tickets stay on the row even when the first moved to a new Linear key; duplicate NEW-20 in body is deduped.
+  const keys = ticketKeysOf(
+    "fix: Retry [OLD-10, ENG-2]",
+    "bot/new-20-retry",
+    "See https://linear.app/acme/issue/OTHER-9",
+  );
+  const issues = new Map<string, Ticket>([
+    ["OLD-10", moved],
+    ["ENG-2", secondTitle],
+    ["NEW-20", moved],
+    ["OTHER-9", background],
+  ]);
+  assert.deepEqual(
+    rowTickets(keys, issues).map(({ key }) => key),
+    ["NEW-20", "ENG-2"],
+  );
+  assert.deepEqual(
+    resolvedTickets(keys, issues).map(({ key }) => key),
+    ["NEW-20", "ENG-2", "OTHER-9"],
+  );
+
+  // Unassigned moved title ticket does not fall through to OTHER-9.
+  const botDetail = pullRequest(
+    prNode({
+      title: "fix: Retry [OLD-10, ENG-2]",
+      headRefName: "bot/new-20-retry",
+      body: "See https://linear.app/acme/issue/OTHER-9",
+      author: { __typename: "User", login: "atlas-bot", avatarUrl: "https://avatars.example/a" },
+      viewerDidAuthor: false,
+    }) as never,
+    "jai",
+    true,
+    null,
+    null,
+    bots,
+  ).detail;
+  const unassignedPrimary = primaryTickets(keys, issues);
+  const unassignedOwned = withTicketOwner(
+    { ...botDetail, tickets: resolvedTickets(keys, issues) },
+    unassignedPrimary,
+  );
+  assert.equal(unassignedOwned.requestedBy, null);
+  assert.deepEqual(rowPeopleOf(unassignedOwned, unassignedPrimary), {});
+
+  // Assigned moved title ticket attributes its own assignee (and delegate), not OTHER-9's.
+  const assignedMoved: Ticket = {
+    ...moved,
+    assignee: "Alex Doe",
+    assignee_avatar: "https://avatars.example/alex",
+    delegate: "Atlas",
+    delegate_avatar: "https://avatars.example/atlas",
+  };
+  const assignedIssues = new Map<string, Ticket>([
+    ["OLD-10", assignedMoved],
+    ["ENG-2", secondTitle],
+    ["NEW-20", assignedMoved],
+    ["OTHER-9", background],
+  ]);
+  const assignedPrimary = primaryTickets(keys, assignedIssues);
+  const assignedOwned = withTicketOwner(
+    { ...botDetail, tickets: resolvedTickets(keys, assignedIssues) },
+    assignedPrimary,
+  );
+  assert.deepEqual(assignedOwned.requestedBy, {
+    login: null,
+    name: "Alex Doe",
+    avatarUrl: "https://avatars.example/alex",
+    source: "linear",
+  });
+  assert.deepEqual(rowPeopleOf(assignedOwned, assignedPrimary), {
+    requestedBy: assignedOwned.requestedBy,
+    agent: { name: "Atlas", avatarUrl: "https://avatars.example/atlas" },
+  });
 });

@@ -29,6 +29,7 @@ import {
 import {
   allKeys,
   lookUpTickets,
+  primaryTickets,
   resolvedTickets,
   rowTickets,
   type Ticket,
@@ -1421,12 +1422,16 @@ async function readOwnedPullRequests(
   const issues = keys.length > 0 ? await lookUp(keys) : new Map<string, Ticket>();
   for (const pr of read) {
     if (pr) {
-      pr.detail = withTicketOwner({
-        ...pr.detail,
-        tickets: resolvedTickets(pr.ticketKeys, issues),
-      });
-      pr.status = pr.status && { ...pr.status, ...rowPeopleOf(pr.detail) };
-      pr.tickets = rowTickets(pr.ticketKeys, pr.detail.tickets);
+      const primary = primaryTickets(pr.ticketKeys, issues);
+      pr.detail = withTicketOwner(
+        {
+          ...pr.detail,
+          tickets: resolvedTickets(pr.ticketKeys, issues),
+        },
+        primary,
+      );
+      pr.status = pr.status && { ...pr.status, ...rowPeopleOf(pr.detail, primary) };
+      pr.tickets = rowTickets(pr.ticketKeys, issues);
       pr.ticket = pr.tickets[0] ?? null;
     }
   }

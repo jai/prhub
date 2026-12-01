@@ -49,16 +49,21 @@ const MAGIC = new RegExp(
 const LINEAR_URL = /https:\/\/linear\.app\/[\w-]+\/issue\/([A-Za-z][A-Za-z0-9]{1,9}-\d+)\b/g;
 const BODY_KEY = /([A-Za-z][A-Za-z0-9]{1,9}-\d+)\b/g;
 
-/** Where a PR names its tickets, each key once: its title in brackets, then its branch, then its description. */
+/**
+ * Where a PR names its tickets, each key once: its title in brackets, then its branch, then its description's magic-word
+ * links (`Fixes …`), then bare Linear URL mentions.
+ */
 export interface TicketKeys {
   title: string[];
   branch: string[];
   body: string[];
+  /** Keys only mentioned as bare Linear URLs in the description (context/background links). */
+  mentions?: string[];
 }
 
 /**
  * The keys a title names in brackets, then the ones only its branch names, then the ones only its description links
- * the way Linear does (`MAGIC`, `LINEAR_URL`), each once, in the order written.
+ * via Linear's magic words (`MAGIC`), then bare Linear issue URLs (`LINEAR_URL`), each once, in the order written.
  */
 export function ticketKeysOf(title: string, branch: string, body = ""): TicketKeys {
   const inTitle = [...title.matchAll(BRACKET)].flatMap(([, inside]) =>
@@ -68,21 +73,24 @@ export function ticketKeysOf(title: string, branch: string, body = ""): TicketKe
   const fromBranch = [
     ...new Set([...branch.matchAll(BRANCH_KEY)].map(([, key]) => key.toUpperCase())),
   ].filter((key) => !fromTitle.includes(key));
-  const named = [
-    ...[...body.matchAll(MAGIC)].flatMap(([, refs]) =>
-      [...refs.matchAll(BODY_KEY)].map(([key]) => key),
+  const fromBody = [
+    ...new Set(
+      [...body.matchAll(MAGIC)].flatMap(([, refs]) =>
+        [...refs.matchAll(BODY_KEY)].map(([key]) => key.toUpperCase()),
+      ),
     ),
-    ...[...body.matchAll(LINEAR_URL)].map(([, key]) => key),
-  ].map((key) => key.toUpperCase());
-  const fromBody = [...new Set(named)].filter(
-    (key) => !fromTitle.includes(key) && !fromBranch.includes(key),
+  ].filter((key) => !fromTitle.includes(key) && !fromBranch.includes(key));
+  const fromMentions = [
+    ...new Set([...body.matchAll(LINEAR_URL)].map(([, key]) => key.toUpperCase())),
+  ].filter(
+    (key) => !fromTitle.includes(key) && !fromBranch.includes(key) && !fromBody.includes(key),
   );
-  return { title: fromTitle, branch: fromBranch, body: fromBody };
+  return { title: fromTitle, branch: fromBranch, body: fromBody, mentions: fromMentions };
 }
 
 /** Every key, in order: what Linear is asked about. */
 export function allKeys(keys: TicketKeys): string[] {
-  return [...keys.title, ...keys.branch, ...keys.body];
+  return [...keys.title, ...keys.branch, ...keys.body, ...(keys.mentions ?? [])];
 }
 
 /** A key before Linear has been asked. */
@@ -223,25 +231,78 @@ export async function lookUpTickets(keys: string[], env: Env): Promise<Map<strin
   return found;
 }
 
+/** Found tickets for `keys`, matched by requested key and deduplicated by canonical Linear identifier. */
+function uniqueFound(keys: readonly string[], issues: ReadonlyMap<string, Ticket>): Ticket[] {
+  const seen = new Set<string>();
+  const found: Ticket[] = [];
+  for (const key of keys) {
+    const issue = issues.get(key);
+    if (issue?.found === true) {
+      const id = issue.key.toUpperCase();
+      if (!seen.has(id)) {
+        seen.add(id);
+        found.push(issue);
+      }
+    }
+  }
+  return found;
+}
+
 /**
  * The tickets a PR shows: its title's keys as Linear has them, a title's key Linear lacks as Not found, and a key only
  * the branch or description names only once Linear has it, since a branch's `fix-12` may be no ticket at all.
  */
 export function resolvedTickets(keys: TicketKeys, issues: ReadonlyMap<string, Ticket>): Ticket[] {
-  const fromTitle = keys.title.map((key) => issues.get(key) ?? unresolved(key));
-  const linked = [...keys.branch, ...keys.body].flatMap((key) => {
+  const seen = new Set<string>();
+  const fromTitle: Ticket[] = [];
+  for (const key of keys.title) {
+    const issue = issues.get(key) ?? unresolved(key);
+    const id = issue.key.toUpperCase();
+    if (!seen.has(id)) {
+      seen.add(id);
+      fromTitle.push(issue);
+    }
+  }
+  const linked: Ticket[] = [];
+  for (const key of [...keys.branch, ...keys.body, ...(keys.mentions ?? [])]) {
     const issue = issues.get(key);
-    return issue?.found ? [issue] : [];
-  });
+    if (issue?.found === true) {
+      const id = issue.key.toUpperCase();
+      if (!seen.has(id)) {
+        seen.add(id);
+        linked.push(issue);
+      }
+    }
+  }
   return [...fromTitle, ...linked];
 }
 
 /**
- * The tickets a PRs-tab row shows: every ticket its title names that Linear has, in the title's order; without one, the
- * first its branch or description names that Linear has. Empty without one.
+ * The PR's primary tickets for requester and delegate attribution: its title's found tickets when the title names any
+ * real or unresolved ticket; else its branch's found tickets; else its description's magic-word (`Fixes …`) found
+ * tickets. Bare Linear URL mentions are never primary, and a PR with a title or branch ticket never falls through to
+ * body tickets. Matched by requested key so moved tickets keep their primary status.
  */
-export function rowTickets(keys: TicketKeys, tickets: readonly Ticket[]): Ticket[] {
-  const found = tickets.filter((ticket) => ticket.found === true);
-  const fromTitle = found.filter((ticket) => keys.title.includes(ticket.key));
-  return fromTitle.length > 0 ? fromTitle : found.slice(0, 1);
+export function primaryTickets(keys: TicketKeys, issues: ReadonlyMap<string, Ticket>): Ticket[] {
+  if (keys.title.some((key) => issues.get(key)?.found !== false)) {
+    return uniqueFound(keys.title, issues);
+  }
+  const fromBranch = uniqueFound(keys.branch, issues);
+  if (fromBranch.length > 0) {
+    return fromBranch;
+  }
+  return uniqueFound(keys.body, issues);
+}
+
+/**
+ * The tickets a PRs-tab row shows: every ticket its title names that Linear has, in the title's order (matched by
+ * requested key so moved tickets stay primary); without one, the first its branch or description names that Linear has.
+ * Empty without one.
+ */
+export function rowTickets(keys: TicketKeys, issues: ReadonlyMap<string, Ticket>): Ticket[] {
+  const fromTitle = uniqueFound(keys.title, issues);
+  if (fromTitle.length > 0) {
+    return fromTitle;
+  }
+  return uniqueFound([...keys.branch, ...keys.body, ...(keys.mentions ?? [])], issues).slice(0, 1);
 }
