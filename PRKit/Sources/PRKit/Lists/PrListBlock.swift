@@ -21,6 +21,7 @@ public struct PrListBlock: View {
     @Environment(\.rowSwipeActions) private var swipeActions
     @Environment(\.openURL) private var openURL
     @Environment(\.askLines) private var askLines
+    @Environment(\.prInStackGroup) private var inStackGroup
     @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
 
     public init(
@@ -185,7 +186,7 @@ public struct PrListBlock: View {
                             .padding(.vertical, -Space.xxs)
                     }
                     .opacity(opacity)
-                    metaLine(pullRequest)
+                    metaRow(pullRequest)
                         .opacity(opacity)
                         .padding(.trailing, underTitle)
                     let signals = pullRequest.status.signalMarks
@@ -211,6 +212,25 @@ public struct PrListBlock: View {
             .lineLimit(3)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Non-stacked PRs draw `metaLine` unchanged. Stacked PRs place their compact stack position badge beside the meta
+    /// line when both fit horizontally, and stack above it at large Dynamic Type sizes.
+    @ViewBuilder private func metaRow(_ pullRequest: PRListPullRequest) -> some View {
+        if let stack = pullRequest.stack {
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: Space.sm) {
+                    PrStackBadge(stack: stack, isGrouped: inStackGroup)
+                    metaLine(pullRequest)
+                }
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    PrStackBadge(stack: stack, isGrouped: inStackGroup)
+                    metaLine(pullRequest)
+                }
+            }
+        } else {
+            metaLine(pullRequest)
+        }
     }
 
     /// The name goes first, then the repository's front; the number and the age stay.

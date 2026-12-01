@@ -22,6 +22,8 @@ public enum PRStyle {
     public static let listRowPadding: CGFloat = 5
     /// A box's border and a ring.
     public static let hairline: CGFloat = 0.5
+    /// The subtle leading rail binding grouped stacked PR rows in the PR list.
+    public static let stackRailWidth: CGFloat = 3
     /// A focused field's ring.
     public static let focusRing: CGFloat = 1
     /// The outlined circular label menu button's diameter and stroke.

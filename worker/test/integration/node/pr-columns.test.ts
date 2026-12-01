@@ -26,6 +26,7 @@ test("a table made with key_lines_ready alone gains the rest without adding it t
     "key_lines_tried_at",
     "people",
     "people_at",
+    "stack",
     "status",
     "ticket",
     "ticket_keys",
@@ -38,5 +39,5 @@ test("the first table shape gains every column", () => {
   const sql = memorySql();
   sql.exec("CREATE TABLE pull_requests (id TEXT PRIMARY KEY)");
   addMissingColumns(sql);
-  assert.equal(columnsOf(sql).length, 12);
+  assert.equal(columnsOf(sql).length, 13);
 });

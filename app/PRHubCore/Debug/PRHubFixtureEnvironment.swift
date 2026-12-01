@@ -125,6 +125,9 @@
             if arguments.contains("-PRHubHiddenLines") {
                 samples = .prHubHiddenLines
             }
+            if arguments.contains("-PRHubStackedPRs") {
+                samples = Self.stackedSamples(from: samples)
+            }
             if arguments.contains("-PRHubSlowReview") {
                 samples.reviewDelay = .seconds(10)
                 samples.reviewDwell = .seconds(3600)
@@ -162,6 +165,57 @@
                 break
             }
             return samples
+        }
+
+        /// Generic `acme/*` stacked-PR fixture for `-PRHubStackedPRs`: clusters disjoint stack members #2 and #4 of a
+        /// 4-PR stack together (with #1 and #3 omitted from Review Pending), keeps a standalone non-stacked PR untouched,
+        /// and shows a single visible member of another stack (`Stack 2 of 3`).
+        private static func stackedSamples(from base: PRSampleSet) -> PRSampleSet {
+            let webStackID = "acme/web#411"
+            let mobileStackID = "acme/mobile#56"
+            var mapped: [PRSampleSet.Sample] = base.samples.map { sample in
+                var row = sample.row
+                if row.repo == "acme/web", row.number == 412 {
+                    row.stack = PullRequestStack(id: webStackID, position: 2, total: 4)
+                    return PRSampleSet.Sample(
+                        row: row, detail: sample.detail, diff: sample.diff, keyLines: sample.keyLines,
+                        files: sample.files
+                    )
+                }
+                if row.repo == "acme/mobile", row.number == 57 {
+                    row.stack = PullRequestStack(id: mobileStackID, position: 2, total: 3)
+                    return PRSampleSet.Sample(
+                        row: row, detail: sample.detail, diff: sample.diff, keyLines: sample.keyLines,
+                        files: sample.files
+                    )
+                }
+                return sample
+            }
+            if let checkout = base.samples.first(where: { $0.row.repo == "acme/web" && $0.row.number == 412 }) {
+                let overdue = Date.now.addingTimeInterval(-36 * 3600).ISO8601Format()
+                let topStatus = checkout.row.status.map { status in
+                    PullRequestRow.Status(
+                        list: "review", author: status.author, checks: "passing", review: "required", merge: "clean",
+                        jaiReview: nil, jaiReviewedAt: nil,
+                        requestedAt: Date.now.addingTimeInterval(-60 * 3600).ISO8601Format(),
+                        reviewDueAt: overdue
+                    )
+                }
+                let topRow = PullRequestRow(
+                    repo: "acme/web", number: 414, title: "Persist checkout retry telemetry across sessions",
+                    head: checkout.row.head, revision: checkout.row.revision, diff: checkout.row.diff,
+                    detail: checkout.row.detail, status: topStatus, keyLines: checkout.row.keyLines,
+                    stack: PullRequestStack(id: webStackID, position: 4, total: 4)
+                )
+                mapped.append(PRSampleSet.Sample(
+                    row: topRow, detail: checkout.detail, diff: checkout.diff, keyLines: checkout.keyLines,
+                    files: checkout.files
+                ))
+            }
+            return PRSampleSet(
+                samples: mapped, mergedReviewed: base.mergedReviewed, mergedMine: base.mergedMine,
+                answersOnPhone: base.answersOnPhone
+            )
         }
 
         /// The hosted Worker's stand-in: sign-in, sign-out, Delete Account and the Anthropic key answer at once, and the

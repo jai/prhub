@@ -10,6 +10,7 @@ import type { RowStatus } from "./github.ts";
 import { type DeviceToken, parseRepoFullName, parseSha, type Sha } from "./ids.ts";
 import { type AiJob, EFFORTS, SUPPORTED_MODELS } from "./models.ts";
 import { MAX_KEY_LINE_ID } from "./reviewed-key-lines.ts";
+import type { PullRequestStack } from "./stacks.ts";
 import type { Ticket } from "./tickets.ts";
 import { PULL_REQUEST_CHECKS, PULL_REQUEST_MERGE_STATES, PULL_REQUEST_REVIEWS } from "./vocab.ts";
 import type { Write } from "./write-input.ts";
@@ -320,6 +321,26 @@ export function parseStoredTickets(stored: string | null): Ticket[] {
     return parser<Ticket[]>(z.array(TicketSchema))(JSON.parse(stored)) ?? [];
   } catch {
     return [];
+  }
+}
+
+const StackSchema = z
+  .object({
+    id: z.string().min(1),
+    position: z.number().int().positive(),
+    total: z.number().int().min(2),
+  })
+  .refine((stack) => stack.position <= stack.total);
+
+/** The stack metadata the index stored for a row (`pull_requests.stack`); null for none, or for one that won't parse. */
+export function parseStoredStack(stored: string | null): PullRequestStack | null {
+  if (stored === null) {
+    return null;
+  }
+  try {
+    return parser<PullRequestStack>(StackSchema)(JSON.parse(stored));
+  } catch {
+    return null;
   }
 }
 

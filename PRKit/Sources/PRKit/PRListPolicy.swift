@@ -14,15 +14,18 @@ enum PRListPage: String, CaseIterable, Identifiable {
     }
 
     /// A line of the list. On the review list, what Jai still has to review, then what he has approved, sent back or
-    /// commented on.
+    /// commented on. Two or more visible PRs from the same stack cluster into one `.stack` entry at the highest-ranked
+    /// member's position, ordered base-first.
     enum Entry: Identifiable {
         case header(String)
         case row(PullRequestRow)
+        case stack(id: String, stackID: String, rows: [PullRequestRow])
 
         var id: String {
             switch self {
             case let .header(title): "header:\(title)"
             case let .row(row): row.id
+            case let .stack(id, _, _): id
             }
         }
     }
@@ -31,11 +34,11 @@ enum PRListPage: String, CaseIterable, Identifiable {
     /// list the groups hold what Jai still has to review, and Recently Reviewed stays one section under them.
     func entries(_ rows: [PullRequestRow], grouping: PRListGrouping = .none) -> [Entry] {
         let section = { (title: String, rows: [PullRequestRow]) -> [Entry] in
-            rows.isEmpty ? [] : [.header(title)] + rows.map(Entry.row)
+            rows.isEmpty ? [] : [.header(title)] + Self.clustered(rows, scope: title)
         }
-        let grouped = { (rows: [PullRequestRow]) -> [Entry] in
+        let grouped = { (rows: [PullRequestRow], scope: String) -> [Entry] in
             guard let key = grouping.key else {
-                return rows.map(Entry.row)
+                return Self.clustered(rows, scope: scope)
             }
             var names: [String] = []
             var groups: [String: [PullRequestRow]] = [:]
@@ -49,11 +52,43 @@ enum PRListPage: String, CaseIterable, Identifiable {
             return names.flatMap { section($0, groups[$0] ?? []) }
         }
         guard self == .review, !rows.contains(where: \.isMerged) else {
-            return grouped(rows)
+            return grouped(rows, rawValue)
         }
         let pending = rows.filter { !$0.isAnswered }
-        return (grouping == .none ? section("Review Pending", pending) : grouped(pending))
+        return (grouping == .none ? section("Review Pending", pending) : grouped(pending, "pending"))
             + section("Recently Reviewed", rows.filter(\.isAnswered))
+    }
+
+    /// Clusters any 2+ visible rows sharing the same `stack.id` into one `.stack` entry placed at the first-appearing
+    /// (highest-ranked) visible member's slot, ordered base-first (`position` ascending, tie-broken by PR number).
+    /// Non-stacked rows and single visible members of a stack stay `.row` entries at their original rank.
+    static func clustered(_ rows: [PullRequestRow], scope: String = "") -> [Entry] {
+        var membersByStack: [String: [PullRequestRow]] = [:]
+        for row in rows {
+            if let stackID = row.stack?.id {
+                membersByStack[stackID, default: []].append(row)
+            }
+        }
+        var emittedStacks = Set<String>()
+        var result: [Entry] = []
+        result.reserveCapacity(rows.count)
+        for row in rows {
+            guard let stackID = row.stack?.id, let members = membersByStack[stackID], members.count >= 2 else {
+                result.append(.row(row))
+                continue
+            }
+            guard emittedStacks.insert(stackID).inserted else {
+                continue
+            }
+            let baseFirst = members.sorted { first, second in
+                let firstPos = first.stack?.position ?? Int.max
+                let secondPos = second.stack?.position ?? Int.max
+                return firstPos == secondPos ? first.number < second.number : firstPos < secondPos
+            }
+            let entryID = scope.isEmpty ? "stack:\(stackID)" : "stack:\(scope):\(stackID)"
+            result.append(.stack(id: entryID, stackID: stackID, rows: baseFirst))
+        }
+        return result
     }
 
     /// `.sla`: past the review SLA first, the longest overdue on top; then the rows waiting on Jai's own change

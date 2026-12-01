@@ -141,12 +141,14 @@ public struct PRListPullRequest: Equatable, Sendable {
     /// When Jai's review is due, by the review SLA: the PRs tab's row, and a list's `review_due_at`. Past it, the row
     /// says so.
     public var reviewDueAt: Date?
+    /// Open-PR stack membership across the repo, when this PR belongs to a stack of size >= 2.
+    public var stack: PullRequestStack?
 
     public init(
         status: PullRequestStatus, createdAt: Date? = nil, author: String? = nil, authorName: String? = nil,
         requestedBy: PRListPerson? = nil, agent: PRListPerson? = nil, jaiReview: PRJaiReview? = nil,
         jaiReviewedAt: Date? = nil, jaiReviewRequested: Bool? = nil, found: Bool? = nil, resolvedAt: Date? = nil,
-        isAnswered: Bool? = nil, reviewDueAt: Date? = nil
+        isAnswered: Bool? = nil, reviewDueAt: Date? = nil, stack: PullRequestStack? = nil
     ) {
         self.status = status
         self.createdAt = createdAt
@@ -161,6 +163,7 @@ public struct PRListPullRequest: Equatable, Sendable {
         self.resolvedAt = resolvedAt
         self.isAnswered = isAnswered
         self.reviewDueAt = reviewDueAt
+        self.stack = stack
     }
 
     public func pastSLA(now: Date) -> Date? {
@@ -193,6 +196,7 @@ extension PRListPullRequest: Decodable {
         case jaiReviewRequested = "jai_review_requested"
         case resolvedAt = "resolved_at"
         case reviewDueAt = "review_due_at"
+        case stack
     }
 
     /// A state word a newer Worker added reads as no state, never as a list that cannot be read.
@@ -217,6 +221,7 @@ extension PRListPullRequest: Decodable {
         found = try container.decodeIfPresent(Bool.self, forKey: .found)
         resolvedAt = try container.decodeIfPresent(Date.self, forKey: .resolvedAt)
         reviewDueAt = try? container.decodeIfPresent(Date.self, forKey: .reviewDueAt)
+        stack = try? container.decodeIfPresent(PullRequestStack.self, forKey: .stack)
     }
 }
 

@@ -15,6 +15,8 @@ const ADDED_COLUMNS: [name: string, type: string][] = [
   ["people", "TEXT"],
   /** When that full read ran: a checks-only read trusts `people` for the policy TTL alone. */
   ["people_at", "INTEGER"],
+  /** Stack membership from the repo's full open-PR graph (`stacks.ts`), as JSON; NULL when not stacked. */
+  ["stack", "TEXT"],
 ];
 
 export function addMissingColumns(sql: LimitSql): void {

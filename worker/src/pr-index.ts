@@ -36,6 +36,7 @@ import {
   type PullRequestRef,
   readChecks,
   readPullRequests,
+  readRepoOpenPullRequests,
   type ReviewWeek,
   type RowStatus,
   searchListings,
@@ -59,7 +60,13 @@ import {
   throttledDue,
 } from "./marks";
 import type { PeopleDecision } from "./policy-people";
-import { parseRowStatus, parseStoredTicket, parseStoredTickets } from "./boundary";
+import {
+  parseRowStatus,
+  parseStoredStack,
+  parseStoredTicket,
+  parseStoredTickets,
+} from "./boundary";
+import { type PullRequestStack, resolveRepoStacks } from "./stacks";
 import { cachedTickets, createTicketsTable, refreshTickets, resetTickets } from "./ticket-cache";
 import { allKeys, lookUpTickets, type Ticket } from "./tickets";
 import {
@@ -137,7 +144,7 @@ const OTHER_KEY_LINES_PER_PASS = 1;
 /** A job that failed, say at a usage limit, goes again after this long, so the list heals without being asked. */
 const KEY_LINES_RETRY_MS = 30 * 60_000;
 /** Raise it when what a row or detail holds changes shape: every held PR is then read again, once. */
-const ROW_SHAPE = 17;
+const ROW_SHAPE = 18;
 /** The retention sweep (`retention.ts`) runs at most this often. */
 const RETENTION_SWEEP_MS = 86_400_000;
 const LIST_ORDER = "CASE list WHEN 'mine' THEN 1 ELSE 0 END, updated_at DESC";
@@ -174,6 +181,8 @@ export interface Row {
   tickets: Ticket[];
   /** The first of `tickets`, for an app older than them; null without one. */
   ticket: Ticket | null;
+  /** Open-PR stack membership across the repo, when this PR belongs to a stack of size >= 2. */
+  stack?: PullRequestStack;
 }
 
 /**
@@ -227,25 +236,30 @@ export class PrIndex extends DurableObject<Env> {
   private selectRows(rest: string, ...bindings: unknown[]): Row[] {
     const rows = this.sql
       .exec<
-        Omit<Row, "status" | "ticket" | "tickets"> & {
+        Omit<Row, "status" | "ticket" | "tickets" | "stack"> & {
           status: string | null;
           ticket: string | null;
           tickets: string | null;
+          stack: string | null;
         }
       >(
         `SELECT repo, number, title, head,
       revision, diff_state AS diff, COALESCE(detail_version, NULLIF(version, ''), updated_at) AS detail, status,
-      CASE WHEN key_lines_ready = head THEN ${DEFAULT_CONTEXT} END AS keyLines, ticket, tickets
+      CASE WHEN key_lines_ready = head THEN ${DEFAULT_CONTEXT} END AS keyLines, ticket, tickets, stack
       FROM pull_requests ${rest}`,
         ...bindings,
       )
       .toArray();
-    return rows.map((row) => ({
-      ...row,
-      status: parseRowStatus(row.status),
-      ticket: parseStoredTicket(row.ticket),
-      tickets: parseStoredTickets(row.tickets),
-    }));
+    return rows.map(({ stack: rawStack, ...row }) => {
+      const stack = parseStoredStack(rawStack);
+      return {
+        ...row,
+        status: parseRowStatus(row.status),
+        ticket: parseStoredTicket(row.ticket),
+        tickets: parseStoredTickets(row.tickets),
+        ...(stack ? { stack } : {}),
+      };
+    });
   }
 
   /**
@@ -375,6 +389,10 @@ export class PrIndex extends DurableObject<Env> {
         }
         finishRead(this.sql, "full", marked, Date.now());
       }
+      await this.refreshStacks(
+        dirty.map((marked) => marked.repo),
+        env,
+      );
     }
     await this.readMarkedChecks(env, due("checks", CHECK_READS_PER_PASS));
     await this.storeDiffs(env);
@@ -635,9 +653,61 @@ export class PrIndex extends DurableObject<Env> {
         this.markDirty(ref.id, ref.repo, ref.number);
       }
     }
+    const stackRepos = [
+      ...held.flatMap((row) => {
+        const repo = parseRepoFullName(row.repo);
+        return repo ? [repo] : [];
+      }),
+      ...[...listings.values()].map((listing) => listing.repo),
+    ];
+    await this.refreshStacks(stackRepos, env);
     const next = nextDueAt(this.sql);
     if (next !== null || this.exists("pending")) {
       await this.ensureAlarm(Math.max(0, (next ?? now) - now));
+    }
+  }
+
+  /**
+   * Resolves stack membership across ALL open PRs of each named repo (not just the user's filtered rows) so disjoint
+   * visible PRs of the same stack share one deterministic `stack.id` and full-stack position.
+   */
+  private async refreshStacks(repos: RepoFullName[], env: Env): Promise<void> {
+    if (repos.length === 0) {
+      return;
+    }
+    let snapshots: Awaited<ReturnType<typeof readRepoOpenPullRequests>>;
+    try {
+      snapshots = await readRepoOpenPullRequests(repos, env);
+    } catch (error) {
+      this.addEvent("stack_refresh_failed", { error: String(error) });
+      return;
+    }
+    const now = Date.now();
+    let changed = false;
+    for (const [repo, snapshot] of snapshots) {
+      const stacks = resolveRepoStacks(repo, snapshot.pullRequests, snapshot.defaultBranch);
+      const rows = this.sql
+        .exec<{ id: string; number: number; stack: string | null }>(
+          "SELECT id, number, stack FROM pull_requests WHERE repo = ? COLLATE NOCASE AND list <> 'merged'",
+          repo,
+        )
+        .toArray();
+      for (const row of rows) {
+        const next = stacks.get(row.number) ?? null;
+        const nextJson = next ? JSON.stringify(next) : null;
+        if (nextJson !== row.stack) {
+          this.sql.exec(
+            "UPDATE pull_requests SET stack = ?, changed_at = ? WHERE id = ?",
+            nextJson,
+            now,
+            row.id,
+          );
+          changed = true;
+        }
+      }
+    }
+    if (changed) {
+      this.setMeta("changed_at", now);
     }
   }
 

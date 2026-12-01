@@ -36,6 +36,7 @@ import {
   type TicketKeys,
   ticketKeysOf,
 } from "./tickets.ts";
+import type { OpenPullRequestBranch } from "./stacks.ts";
 import type {
   CheckState,
   ChecksSummary,
@@ -1491,6 +1492,143 @@ async function readOwnedChecks(
       failed.has(`p${index}`) ? ("error" as const) : (data[`p${index}`]?.pullRequest ?? null),
     ]),
   );
+}
+
+/** One repository's open PR branch graph, read across ALL open PRs in the repo (not just the user's slice). */
+export interface RepoOpenPullRequests {
+  defaultBranch: string | null;
+  pullRequests: OpenPullRequestBranch[];
+}
+
+const REPO_OPEN_PRS_PAGE_SIZE = 100;
+/** Cap pagination per repo at 500 open PRs so huge public repos never exhaust the token's hour. */
+const MAX_REPO_OPEN_PRS_PAGES = 5;
+const REPO_OPEN_PRS_BATCH = 10;
+
+const REPO_OPEN_PRS_NEXT_PAGE_QUERY = `query($owner: String!, $name: String!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequests(states: [OPEN], first: ${REPO_OPEN_PRS_PAGE_SIZE}, after: $after, orderBy: { field: CREATED_AT, direction: ASC }) {
+      pageInfo { hasNextPage endCursor }
+      nodes { number headRefName baseRefName isCrossRepository }
+    }
+  }
+}`;
+
+interface RepoOpenPrsConnection {
+  pageInfo: { hasNextPage: boolean; endCursor: string | null };
+  nodes: (OpenPullRequestBranch | null)[];
+}
+
+interface RepoOpenPrsNode {
+  defaultBranchRef: { name: string } | null;
+  pullRequests: RepoOpenPrsConnection;
+}
+
+/** Batched GraphQL query for the first page of open PR branches across one owner's repositories. */
+export function repoOpenPullRequestsQuery(repos: RepoFullName[]): string {
+  const parts = repos.map((repo, index) => {
+    const { owner, name } = repoParts(repo);
+    return `r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
+      defaultBranchRef { name }
+      pullRequests(states: [OPEN], first: ${REPO_OPEN_PRS_PAGE_SIZE}, orderBy: { field: CREATED_AT, direction: ASC }) {
+        pageInfo { hasNextPage endCursor }
+        nodes { number headRefName baseRefName isCrossRepository }
+      }
+    }`;
+  });
+  return `query { ${parts.join("\n")} }`;
+}
+
+/**
+ * Fetches all open PR branch pairs (`headRefName`, `baseRefName`) for each repository.
+ *
+ * Uses `readGroups` so read App tokens / `GITHUB_READ_TOKEN` cover every org they can. One repo failing (SAML,
+ * deleted, forbidden) is skipped without failing the remaining repos.
+ */
+export async function readRepoOpenPullRequests(
+  repos: RepoFullName[],
+  env: Env,
+): Promise<Map<RepoFullName, RepoOpenPullRequests>> {
+  const unique = [...new Map(repos.map((repo) => [repo.toLowerCase(), repo])).values()];
+  if (unique.length === 0) {
+    return new Map();
+  }
+  const groups = await readGroups(env, unique, (repo) => repoParts(repo).owner);
+  const answers = await eachGroup(groups, readOwnedRepoOpenPullRequests);
+  return new Map(answers.flatMap((answer) => [...answer]));
+}
+
+async function readOwnedRepoOpenPullRequests(
+  repos: RepoFullName[],
+  env: Env,
+): Promise<Map<RepoFullName, RepoOpenPullRequests>> {
+  const result = new Map<RepoFullName, RepoOpenPullRequests>();
+  for (let start = 0; start < repos.length; start += REPO_OPEN_PRS_BATCH) {
+    const batch = repos.slice(start, start + REPO_OPEN_PRS_BATCH);
+    const response = await postGraphql(repoOpenPullRequestsQuery(batch), {}, env);
+    if (!response.ok) {
+      throw new Error(`GitHub GraphQL answered ${response.status}`);
+    }
+    const body = (await response.json()) as {
+      data?: Record<string, RepoOpenPrsNode | null> | null;
+      errors?: { type?: string; path?: (string | number)[] }[];
+    };
+    const failed = new Set<string>();
+    for (const error of body.errors ?? []) {
+      const alias = error.path?.[0];
+      if (typeof alias !== "string") {
+        throw new Error(`GitHub GraphQL failed: ${error.type ?? "no path"}`);
+      }
+      failed.add(alias);
+    }
+    if (!body.data) {
+      throw new Error("GitHub GraphQL failed: no data");
+    }
+    for (let index = 0; index < batch.length; index += 1) {
+      const repo = batch[index]!;
+      const alias = `r${index}`;
+      const node = failed.has(alias) ? null : body.data[alias];
+      if (!node) {
+        continue;
+      }
+      const pullRequests: OpenPullRequestBranch[] = node.pullRequests.nodes.filter(
+        (pr): pr is OpenPullRequestBranch => pr !== null,
+      );
+      let after = node.pullRequests.pageInfo.hasNextPage
+        ? node.pullRequests.pageInfo.endCursor
+        : null;
+      let pages = 1;
+      let complete = true;
+      while (after !== null && pages < MAX_REPO_OPEN_PRS_PAGES) {
+        const { owner, name } = repoParts(repo);
+        try {
+          const next = await graphql<{
+            repository: { pullRequests: RepoOpenPrsConnection } | null;
+          }>(REPO_OPEN_PRS_NEXT_PAGE_QUERY, { owner, name, after }, env);
+          const connection = next.repository?.pullRequests;
+          if (!connection) {
+            complete = false;
+            break;
+          }
+          pullRequests.push(
+            ...connection.nodes.filter((pr): pr is OpenPullRequestBranch => pr !== null),
+          );
+          after = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
+          pages += 1;
+        } catch {
+          complete = false;
+          break;
+        }
+      }
+      if (complete) {
+        result.set(repo, {
+          defaultBranch: node.defaultBranchRef?.name ?? null,
+          pullRequests,
+        });
+      }
+    }
+  }
+  return result;
 }
 
 /** A picker row for any PR, open or not (`GET /prs/{owner}/{repo}/{n}/summary`). */

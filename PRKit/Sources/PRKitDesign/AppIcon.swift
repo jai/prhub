@@ -134,6 +134,7 @@ public enum AppIcon: String {
     case commentOrder = "arrow.up.arrow.down"
     case compose = "square.and.pencil"
     case openPullRequest = "arrow.triangle.pull"
+    case stack = "square.stack"
     case reviewChanges = "plus.forwardslash.minus"
     case openInGitHub = "safari"
     case copyLink = "link"

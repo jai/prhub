@@ -425,12 +425,16 @@ struct PRsList: View {
                 PRSectionTitle(title)
                     .padding(.top, Space.sm)
             case let .row(row):
-                rowView(row)
+                rowView(row, asCard: true)
+            case let .stack(_, _, stackRows):
+                PRStackGroup(rows: stackRows, selected: selected) { row in
+                    rowView(row, asCard: false)
+                }
             }
         }
     }
 
-    @ViewBuilder private func rowView(_ row: PullRequestRow) -> some View {
+    @ViewBuilder private func rowView(_ row: PullRequestRow, asCard: Bool) -> some View {
         let ref = PullRequestRef(repo: row.repo, number: row.number)
         let block = PrListBlock(
             item: PRListItem(
@@ -440,7 +444,6 @@ struct PRsList: View {
             id: row.id, sentAt: .now, now: .now, folds: folds
         )
         .notUpdated(model.notUpdated.contains(row.id))
-        .prListRow(isSelected: selected == ref)
         .environment(\.openURL, OpenURLAction { url in
             guard let link = PRLink(url: url), let opener else {
                 openURL(url)
@@ -460,7 +463,11 @@ struct PRsList: View {
                 id: "pr-remove-request", tone: .destructive
             ) { model.removeReviewRequest(row) } : nil
         ) {
-            block
+            if asCard {
+                block.prListRow(isSelected: selected == ref)
+            } else {
+                block
+            }
         }
     }
 }

@@ -4,7 +4,7 @@
 // refuses as GitHub does (fake-fetch.ts), and these tests hold the Worker's own PR queries to it.
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { readPullRequests } from "../../src/github.ts";
+import { readPullRequests, repoOpenPullRequestsQuery } from "../../src/github.ts";
 import { prId, repoOf } from "../../src/ids.ts";
 import { LABEL_FIELDS, PEOPLE_FIELDS } from "../../src/policy-people.ts";
 import { statesQuery } from "../../src/pr-states.ts";
@@ -95,5 +95,10 @@ test("a PR's detail query is one GitHub accepts, read in one query or split betw
 
 test("the states query is one GitHub accepts", () => {
   const { query } = statesQuery([REF.id, prId(repoOf("acme/web"), 9)]);
+  assert.equal(refusalOf(query), null);
+});
+
+test("the repo open pull requests stack query is one GitHub accepts", () => {
+  const query = repoOpenPullRequestsQuery([repoOf("acme/app"), repoOf("acme/web")]);
   assert.equal(refusalOf(query), null);
 });

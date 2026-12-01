@@ -1,5 +1,48 @@
 import Foundation
 
+/// A pull request's place in an open PR stack in its repository.
+///
+/// The Worker resolves the full open-PR branch graph per repo, so disjoint visible members of the same stack
+/// (e.g. #2 and #4 of 4) share one deterministic `id` and know their base-first `position` out of `total`.
+public struct PullRequestStack: Codable, Hashable, Sendable {
+    public let id: String
+    /// 1-based base-first order in the full open-PR stack (1 = bottom PR).
+    public let position: Int
+    /// Total number of open PRs in this stack across the repository.
+    public let total: Int
+
+    public init(id: String, position: Int, total: Int) {
+        self.id = id
+        self.position = position
+        self.total = total
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let id = try container.decode(String.self, forKey: .id)
+        let position = try container.decode(Int.self, forKey: .position)
+        let total = try container.decode(Int.self, forKey: .total)
+        guard !id.isEmpty, position >= 1, total >= 2, position <= total else {
+            throw DecodingError.dataCorrupted(.init(
+                codingPath: decoder.codingPath, debugDescription: "Invalid PullRequestStack bounds"
+            ))
+        }
+        self.id = id
+        self.position = position
+        self.total = total
+    }
+
+    /// Label for a standalone visible stack member, e.g. `"Stack 2 of 4"`.
+    public var badgeText: String {
+        "Stack \(position) of \(total)"
+    }
+
+    /// Compact position label inside a grouped stack container, e.g. `"2 of 4"`.
+    public var shortPositionText: String {
+        "\(position) of \(total)"
+    }
+}
+
 /// One row of the PRs tab, as `GET /prs` on the pr-viewer Worker answers it.
 public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     public let repo: String
@@ -19,11 +62,13 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     /// Every ticket the row shows, `ticket` first: each its title names that Linear has. Absent from a Worker older
     /// than it, and then the row shows `ticket` alone.
     public var tickets: [PRListTicket]?
+    /// Open-PR stack membership across the repo, when this PR belongs to a stack of size >= 2. Absent from older Workers.
+    public var stack: PullRequestStack?
 
     public init(
         repo: String, number: Int, title: String, head: String, revision: String, diff: DiffAvailability,
         detail: String, status: Status?, keyLines: Int? = nil, ticket: PRListTicket? = nil,
-        tickets: [PRListTicket]? = nil
+        tickets: [PRListTicket]? = nil, stack: PullRequestStack? = nil
     ) {
         self.repo = repo
         self.number = number
@@ -36,6 +81,23 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         self.keyLines = keyLines
         self.ticket = ticket
         self.tickets = tickets
+        self.stack = stack
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        repo = try container.decode(String.self, forKey: .repo)
+        number = try container.decode(Int.self, forKey: .number)
+        title = try container.decode(String.self, forKey: .title)
+        head = try container.decode(String.self, forKey: .head)
+        revision = try container.decode(String.self, forKey: .revision)
+        diff = try container.decode(DiffAvailability.self, forKey: .diff)
+        detail = try container.decode(String.self, forKey: .detail)
+        status = try container.decodeIfPresent(Status.self, forKey: .status)
+        keyLines = try container.decodeIfPresent(Int.self, forKey: .keyLines)
+        ticket = try container.decodeIfPresent(PRListTicket.self, forKey: .ticket)
+        tickets = try container.decodeIfPresent([PRListTicket].self, forKey: .tickets)
+        stack = try? container.decodeIfPresent(PullRequestStack.self, forKey: .stack)
     }
 
     public struct Status: Codable, Hashable, Sendable {
@@ -99,7 +161,7 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     public func with(_ status: Status) -> PullRequestRow {
         PullRequestRow(
             repo: repo, number: number, title: title, head: head, revision: revision, diff: diff, detail: detail,
-            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets
+            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack
         )
     }
 
@@ -166,7 +228,8 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
             status: marked, author: status?.author, requestedBy: status?.requestedBy, agent: status?.agent,
             jaiReview: status?.jaiReview.flatMap(PRJaiReview.init(rawValue:)),
             jaiReviewedAt: status?.jaiReviewedAt.flatMap { try? Date($0, strategy: .iso8601) },
-            jaiReviewRequested: isReviewRequest, found: true, isAnswered: isAnswered, reviewDueAt: reviewDue
+            jaiReviewRequested: isReviewRequest, found: true, isAnswered: isAnswered, reviewDueAt: reviewDue,
+            stack: stack
         )
     }
 
