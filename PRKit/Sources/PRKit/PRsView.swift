@@ -15,7 +15,7 @@ struct PRsView: View {
 
     var body: some View {
         layout
-            .environment(\.askLines, PRAskLines(activities: model.askActivities) { [navigation] ref in
+            .environment(\.askLines, PRAskLines(activities: model.askActivities.filter(\.value.showsOnListRow)) { [navigation] ref in
                 navigation.opensAskOnArrival = ref
                 navigation.pending = PRPendingOpen(link: PRLink(ref: ref), source: .list, pushed: nil)
             })

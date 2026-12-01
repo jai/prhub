@@ -235,6 +235,10 @@ final class PRSession: Hashable {
         if let labels = content?.detail.labels {
             model.recordSeenLabels(labels)
         }
+        if offersAsk, let kept = model.keptAskChat(ref) {
+            askChat = kept
+            model.askHydrated(ref, chat: kept, isOnItsWay: false, isSheetOpen: false, startsFollowIfWorking: false)
+        }
         model.pendingSync.follow(ref, self)
     }
 

@@ -2,14 +2,24 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// A PR's Ask AI chat still going, or answered and unread, after its sheet went away (Jai's feedback: once the sheet was
-/// dismissed nothing said a chat was live). One per PR; several can go at once. Kept while the app runs.
+/// A PR's Ask AI chat status: still going, answered and unread, or an existing active chat on that PR.
+/// One per PR; several can go at once. Kept while the app runs.
 struct PRAskActivity: Equatable {
     enum Phase: Equatable {
         /// The agent at work, in its own words ("Reading the repo").
         case working(String)
         /// It answered while the sheet was away, and the answer has not been read.
         case answered
+        /// An existing Ask AI chat on this PR, idle and already read (or hydrated on PR open).
+        case active
+
+        var isWorking: Bool {
+            if case .working = self {
+                true
+            } else {
+                false
+            }
+        }
     }
 
     let ref: PullRequestRef
@@ -19,15 +29,18 @@ struct PRAskActivity: Equatable {
         switch phase {
         case let .working(activity): activity.hasSuffix("…") ? activity : activity + "…"
         case .answered: "Answer ready"
+        case .active: "Active chat"
         }
     }
 
     var isWorking: Bool {
-        if case .working = phase {
-            true
-        } else {
-            false
-        }
+        phase.isWorking
+    }
+
+    /// Only in-flight work and unread answers claim a line on the PR list's rows; an already-read active chat shows on
+    /// the PR's own page and diff (toolbar button and lower status bar).
+    var showsOnListRow: Bool {
+        phase != .active
     }
 }
 
@@ -54,8 +67,13 @@ extension PRsModel {
                         continue
                     }
                     version = read?.version
-                    let phase = chat.isWorking ? PRAskActivity.Phase.working(chat.activity ?? "Thinking") : .answered
-                    let next = PRAskActivity(ref: ref, phase: phase)
+                    let next: PRAskActivity? = if chat.isWorking {
+                        PRAskActivity(ref: ref, phase: .working(chat.activity ?? "Thinking"))
+                    } else if !chat.messages.isEmpty {
+                        PRAskActivity(ref: ref, phase: .answered)
+                    } else {
+                        nil
+                    }
                     // Read again and again: the PR list is drawn again only when the line says something else.
                     if askActivities[ref] != next {
                         withAnimation(AppMotion.swap) { askActivities[ref] = next }
@@ -73,20 +91,50 @@ extension PRsModel {
         }
     }
 
-    /// The sheet shows this PR's chat again: it reads the chat itself, and an answer there is read.
+    /// The sheet shows this PR's chat again: it reads the chat itself, and an unread answer becomes an active chat.
     func askSheetOpened(_ ref: PullRequestRef) {
         askAwayFollows.removeValue(forKey: ref)?.cancel()
-        if askActivities[ref] != nil {
-            withAnimation(AppMotion.fold) { askActivities[ref] = nil }
+        if askActivities[ref]?.phase == .answered {
+            withAnimation(AppMotion.swap) { askActivities[ref] = PRAskActivity(ref: ref, phase: .active) }
         }
     }
 
-    /// What the sheet last read, while it shows: working, or nothing to say once it has answered in sight.
+    /// What the sheet last read, while it shows: working, active when messages exist, or nothing when empty.
     func askSheetRead(_ ref: PullRequestRef, chat: PRAskChat?, isOnItsWay: Bool) {
-        let isWorking = chat?.isWorking == true || isOnItsWay
-        let next = isWorking ? PRAskActivity(ref: ref, phase: .working(chat?.activity ?? "Thinking")) : nil
+        let next: PRAskActivity? = if chat?.isWorking == true || isOnItsWay {
+            PRAskActivity(ref: ref, phase: .working(chat?.activity ?? "Thinking"))
+        } else if let chat, !chat.messages.isEmpty {
+            PRAskActivity(ref: ref, phase: .active)
+        } else {
+            nil
+        }
         if askActivities[ref] != next {
             withAnimation(AppMotion.swap) { askActivities[ref] = next }
+        }
+    }
+
+    /// Hydrates a PR's Ask AI status when its screen opens: reflects working or existing chats without requiring the
+    /// user to open the Ask sheet first, preserves an unread answer until opened, and follows a working chat in the
+    /// background when the sheet is closed.
+    func askHydrated(
+        _ ref: PullRequestRef, chat: PRAskChat, isOnItsWay: Bool, isSheetOpen: Bool, startsFollowIfWorking: Bool = true
+    ) {
+        if isSheetOpen {
+            askSheetRead(ref, chat: chat, isOnItsWay: isOnItsWay)
+            return
+        }
+        let next: PRAskActivity? = if chat.isWorking || isOnItsWay {
+            PRAskActivity(ref: ref, phase: .working(chat.activity ?? "Thinking"))
+        } else if !chat.messages.isEmpty {
+            PRAskActivity(ref: ref, phase: askActivities[ref]?.phase == .answered ? .answered : .active)
+        } else {
+            nil
+        }
+        if askActivities[ref] != next {
+            withAnimation(AppMotion.swap) { askActivities[ref] = next }
+        }
+        if startsFollowIfWorking, chat.isWorking, askAwayFollows[ref] == nil {
+            followAskAway(ref)
         }
     }
 }
@@ -166,7 +214,7 @@ public struct PRAskStatusBar: View {
     }
 }
 
-/// The spinner while the agent works; a green tick once it has answered.
+/// The spinner while the agent works; a green tick once it has answered unread; an accent chat bubble for an active chat.
 struct PRAskStatusMark: View {
     let phase: PRAskActivity.Phase
 
@@ -179,6 +227,10 @@ struct PRAskStatusMark: View {
             case .answered:
                 Image(AppIcon.done)
                     .foregroundStyle(Color.toneGood)
+                    .fontWeight(.semibold)
+            case .active:
+                Image(AppIcon.awaitingReply)
+                    .foregroundStyle(Color.accentColor)
                     .fontWeight(.semibold)
             }
         }

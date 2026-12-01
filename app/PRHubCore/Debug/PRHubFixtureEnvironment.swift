@@ -79,17 +79,21 @@
             return environment
         }
 
-        /// `-PRHubAskState working|answered`: a live Ask AI chat on acme/web#412, as if its sheet had been closed.
+        /// `-PRHubAskState working|answered|active`: Ask AI chat fixture on acme/web#412. `working` and `answered`
+        /// start already surfaced on the list row as if the sheet had been closed; `active` seeds only the PR's
+        /// stored chat so opening the PR exercises live hydration on open.
         @MainActor private static func askStatus(_ arguments: [String], in environment: PRHubEnvironment) {
-            let value = { (name: String) in
-                arguments.firstIndex(of: name).flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
-            }
             let ref = PullRequestRef(repo: "acme/web", number: 412)
-            switch value("-PRHubAskState") {
+            switch askStateArgument(arguments) {
             case "working": environment.prs.showAskActivity(on: ref, answered: false)
             case "answered": environment.prs.showAskActivity(on: ref, answered: true)
             default: break
             }
+        }
+
+        private static func askStateArgument(_ arguments: [String]) -> String? {
+            arguments.firstIndex(of: "-PRHubAskState")
+                .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         }
 
         /// `-PRHubQuickLabels auto-merge,bot:*,needs-qa`: seeds Quick Labels rules for fixture runs and screenshots.
@@ -127,6 +131,26 @@
             }
             if arguments.contains("-PRHubPendingAddRefused") {
                 samples.refusesLinePendingAdds = "GitHub didn't take the comment. Its line may no longer be in the diff."
+            }
+            let askRef = PullRequestRef(repo: "acme/web", number: 412)
+            let question = PRAskChat.Message(
+                id: "q1", role: "you", text: "Does the retry button prevent duplicate submissions?", anchor: nil
+            )
+            let answer = PRAskChat.Message(
+                id: "a1", role: "agent",
+                text: "Yes. CheckoutView disables the retry button while a retry request is in flight.", anchor: nil
+            )
+            switch askStateArgument(arguments) {
+            case "working":
+                samples.askChats[askRef] = PRAskChat(
+                    messages: [question], isWorking: true, activity: "Reading the repo", problem: nil, costCents: nil
+                )
+            case "answered", "active":
+                samples.askChats[askRef] = PRAskChat(
+                    messages: [question, answer], isWorking: false, activity: nil, problem: nil, costCents: 12
+                )
+            default:
+                break
             }
             return samples
         }

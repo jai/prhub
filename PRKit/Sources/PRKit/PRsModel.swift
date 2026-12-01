@@ -292,6 +292,11 @@ final class PRsModel {
         removedRequests = []
         notUpdated = []
         lateRefusal = nil
+        for task in askAwayFollows.values {
+            task.cancel()
+        }
+        askAwayFollows = [:]
+        askActivities = [:]
         saveAnswers([:])
         settings.removeObject(forKey: "prOrgFilter")
         settings.removeObject(forKey: PRSeenLabels.storageKey)
@@ -457,7 +462,7 @@ final class PRsModel {
     func readAsk(_ ref: PullRequestRef, after version: String? = nil) async throws -> (chat: PRAskChat, version: String?)? {
         if let samples {
             let empty = PRAskChat(messages: [], isWorking: false, activity: nil, problem: nil, costCents: nil)
-            return (samples.askChat ?? empty, nil)
+            return (samples.askChats[ref] ?? samples.askChat ?? empty, nil)
         }
         guard let read = try await client.readAsk(ref, after: version) else {
             return nil

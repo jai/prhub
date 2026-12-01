@@ -156,6 +156,7 @@ extension PRSession {
         isSendingAsk = true
         askError = nil
         withAnimation(AppMotion.swap) { askSend = .sending(question) }
+        model.askSheetRead(ref, chat: askChat, isOnItsWay: true)
         defer { isSendingAsk = false }
         let outcome: Result<PRAskOutcome, any Error>
         do {
@@ -171,6 +172,11 @@ extension PRSession {
                 }
             }
             askSend = .after(outcome, of: question, isOnline: model.isOnline())
+        }
+        if let chat = askChat {
+            model.askHydrated(ref, chat: chat, isOnItsWay: askSend.isOnItsWay, isSheetOpen: isShowingAsk)
+        } else {
+            model.askSheetRead(ref, chat: nil, isOnItsWay: askSend.isOnItsWay)
         }
         let told: PRActionOutcome? = switch outcome {
         case .success(.answered): .done
@@ -193,6 +199,33 @@ extension PRSession {
         }
         reportedAskFailure = failed.id
         model.onEvent(.askAnswerFailed)
+    }
+
+    /// Hydrates an existing Ask AI chat when the PR opens so the toolbar button and lower status bar reflect it
+    /// without waiting for the user to open the Ask sheet first.
+    func hydrateAskIfNeeded() async {
+        guard offersAsk else {
+            return
+        }
+        if askChat == nil, let kept = model.keptAskChat(ref) {
+            askChat = kept
+            model.askHydrated(
+                ref, chat: kept, isOnItsWay: isSendingAsk || askSend.isOnItsWay, isSheetOpen: isShowingAsk
+            )
+        }
+        guard !isShowingAsk, model.samples != nil || model.network.isOnline else {
+            return
+        }
+        do {
+            if let read = try await model.readAsk(ref) {
+                askChat = read.chat
+                model.askHydrated(
+                    ref, chat: read.chat, isOnItsWay: isSendingAsk || askSend.isOnItsWay, isSheetOpen: isShowingAsk
+                )
+            }
+        } catch {
+            // Hydration is best-effort; opening the Ask sheet reports any read problem directly.
+        }
     }
 
     /// While the sheet shows: the conversation, until the agent has answered. While it works, the Worker holds each read

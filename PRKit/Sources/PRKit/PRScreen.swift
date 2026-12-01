@@ -178,6 +178,11 @@ private extension View {
         sheet(isPresented: Binding(
             get: { showsAsk && session.isShowingAsk }, set: { session.isShowingAsk = $0 }
         )) { PRAskSheet(session: session) }
+            .task(id: AskHydrationKey(session: ObjectIdentifier(session), isOffered: session.offersAsk, isTop: showsAsk)) {
+                if showsAsk {
+                    await session.hydrateAskIfNeeded()
+                }
+            }
             .toolbar {
                 if session.content != nil, session.offersAsk {
                     ToolbarItem(placement: .primaryAction) {
@@ -262,9 +267,14 @@ private extension View {
     }
 #endif
 
-/// Ask AI in a PR's toolbar. While this PR's chat works it is the accent's prominent glass, its symbol pulsing; once the
-/// agent has answered with the sheet away it carries a badge until the chat is opened (Jai's feedback: a dismissed chat
-/// left no sign it was live).
+private struct AskHydrationKey: Hashable {
+    let session: ObjectIdentifier
+    let isOffered: Bool
+    let isTop: Bool
+}
+
+/// Ask AI in a PR's toolbar. Highlighted in the accent's prominent glass whenever this PR has an Ask AI chat — pulsing
+/// while the agent works, badged once it has answered unread, and cleanly highlighted for an existing active chat.
 private struct PRAskToolbarButton: View {
     let session: PRSession
 
@@ -272,30 +282,41 @@ private struct PRAskToolbarButton: View {
         session.model.askActivities[session.ref]?.phase
     }
 
+    private var statusValue: String {
+        switch phase {
+        case .working: "Working"
+        case .answered: "Answer ready"
+        case .active: "Active chat"
+        case nil: ""
+        }
+    }
+
+    private var buttonLabel: String {
+        statusValue.isEmpty ? "Ask AI" : "Ask AI, \(statusValue)"
+    }
+
     var body: some View {
         let phase = phase
-        let isWorking = session.model.askActivities[session.ref]?.isWorking == true
+        let isWorking = phase?.isWorking == true
         Group {
-            if isWorking {
-                button
+            if phase != nil {
+                button(isWorking: isWorking)
                     .buttonStyle(.glassProminent)
                     .tint(.accentColor)
             } else {
-                button
+                button(isWorking: false)
             }
         }
         .badge(phase == .answered ? Text(verbatim: "1") : nil)
-        .accessibilityValue(phase == .answered ? "Answer ready" : isWorking ? "Working" : "")
-        .accessibilityIdentifier("pr-ask")
     }
 
-    private var button: some View {
+    private func button(isWorking: Bool) -> some View {
         Button { session.openAsk() } label: {
             Label("Ask AI", systemImage: AppIcon.awaitingReply.symbol)
-                .symbolEffect(
-                    .variableColor.iterative, options: .repeating,
-                    isActive: session.model.askActivities[session.ref]?.isWorking == true
-                )
+                .symbolEffect(.variableColor.iterative, options: .repeating, isActive: isWorking)
         }
+        .accessibilityLabel(buttonLabel)
+        .accessibilityValue(statusValue)
+        .accessibilityIdentifier("pr-ask")
     }
 }

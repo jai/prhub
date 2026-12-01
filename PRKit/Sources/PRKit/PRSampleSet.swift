@@ -35,6 +35,8 @@ public struct PRSampleSet: Sendable {
     public let answersOnPhone: Bool
     /// Every sample PR's Ask AI conversation; none when nil.
     public var askChat: PRAskChat?
+    /// Per-PR Ask AI conversations on sample PRs; overrides `askChat` for those PRs.
+    public var askChats: [PullRequestRef: PRAskChat] = [:]
     /// How long a review sent from its box takes to answer, as a Worker's would: long enough to see it go.
     public var reviewDelay = Duration.milliseconds(900)
     /// How long a landed review's toast stays before it goes; nil is the app's own time (`ToastStyle.dwell`). A UI test

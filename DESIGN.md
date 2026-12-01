@@ -824,17 +824,20 @@ parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold,
 
 ```text
 name: PRAskActivity
-purpose: A PR's Ask AI chat still going, or answered and unread, once its sheet has closed (Jai's feedback, build 306:
-  a dismissed chat left no sign it was live). One per PR, any number at once, kept while the app runs.
+purpose: A PR's Ask AI chat when still going, answered and unread, or already active on that PR (hydrated on PR open
+  without requiring the user to open the Ask sheet first). One per PR, any number at once, kept while the app runs.
 parts:
-  button: { holds: "the PR's Ask AI: the accent's prominent glass, its symbol pulsing, while the agent works; a badge once it answered; plain otherwise", place: "the PR's and its diff's toolbar" }
-  bar:    { holds: "PRAskStatusMark, the agent's words (appFootnote semibold) or Answer ready, Ask AI (appCaption quiet)", place: "the tab bar's bottom accessory, while a PR whose chat is live is on top of the PRs tab; nowhere else", only: "iOS 26.1 and up" }
-  line:   { holds: "PRAskStatusMark in the state column's width, the words (appCaption semibold), Ask AI (appCaption quiet)", place: "its PR row's rail, above the tickets, 44 pt tall at least" }
-  mark:   { holds: "a small spinner while it works; AppIcon.done toneGood once it answered" }
+  button: { holds: "the PR's Ask AI: the accent's prominent glass whenever a chat exists (symbol pulsing while working, badge 1 while answered unread, solid highlight when active); plain otherwise", place: "the PR's and its diff's toolbar" }
+  bar:    { holds: "PRAskStatusMark, the agent's words (appFootnote semibold), Answer ready, or Active chat, plus Ask AI (appCaption quiet)", place: "the tab bar's bottom accessory on iOS 26.1+ (and window footer on macOS), while a PR with a chat is on top of the PRs tab; nowhere else" }
+  line:   { holds: "PRAskStatusMark in the state column's width, the words (appCaption semibold), Ask AI (appCaption quiet)", place: "its PR row's rail while working or answered unread, above the tickets, 44 pt tall at least" }
+  mark:   { holds: "a small spinner while it works; AppIcon.done toneGood once it answered unread; AppIcon.awaitingReply accentColor for an active chat" }
 rules:
   - The bar and the line open the chat: the bar over the PR on screen, the line by opening its PR with the sheet over it.
+  - Opening a PR hydrates its Ask chat state (from cache immediately, then live) so an existing or working chat shows
+    its highlighted toolbar button and lower status bar before tapping Ask AI.
   - The model reads a chat whose sheet closed while it worked, as the sheet did, until it answers. Opening the chat
-    reads the answer, and every mark goes.
+    reads an unread answer (clearing its badge and list row) while keeping the PR's highlighted button and Active chat
+    bar.
   - Its words change in place (AppMotion.swap); the line folds in and out (AppMotion.fold).
 antiPatterns:
   - A bar for another PR's chat: each PR's chat shows on its own pages and its own row.
