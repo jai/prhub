@@ -81,6 +81,10 @@ test("the git tool runs a read in the checkout, refuses a write itself, and keep
   for (const name of ["draft_review", "github_act", "linear_act"]) {
     assert.ok(server.instance._registeredTools[name], `${name} is offered without a token`);
   }
+  const linearActDesc = server.instance._registeredTools.linear_act.description;
+  assert.match(linearActDesc, /proactively/i);
+  assert.match(linearActDesc, /delegated agent or assignee/i);
+  assert.doesNotMatch(linearActDesc, /Only when the reviewer asked for it/i);
   for (const name of ["linear_issue", "linear_search"]) {
     assert.equal(server.instance._registeredTools[name], undefined, `${name} needs the Worker`);
   }

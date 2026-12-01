@@ -6,7 +6,26 @@
 //
 // The agent is told whose review it helps: --login, else the user of GITHUB_TOKEN when that is set. Creates resources
 // every run, so run it once per Worker and keep what it prints.
-import { createAskResources } from "../src/ask-setup.ts";
+import { readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { fileURLToPath } from "node:url";
+
+// Matches Wrangler's `Text` rule so `ask-setup.ts` can import standalone `*.md` prompt files under plain Node too.
+registerHooks({
+  load(url, context, nextLoad) {
+    if (url.endsWith(".md")) {
+      const text = readFileSync(fileURLToPath(url), "utf8");
+      return {
+        format: "module",
+        shortCircuit: true,
+        source: `export default ${JSON.stringify(text)};`,
+      };
+    }
+    return nextLoad(url, context);
+  },
+});
+
+const { createAskResources } = await import("../src/ask-setup.ts");
 
 async function reviewerLogin(): Promise<string | null> {
   const flag = process.argv.indexOf("--login");

@@ -304,14 +304,14 @@ function linearReadTools(askWorker) {
 }
 
 /**
- * A comment on one of the PR's Linear tickets, as the reviewer, as they asked: the container has no Linear key, so it
- * goes to the Worker with the answer. The reviewer sees it as a card and posts it from the phone; the Worker posts it
- * with their own Linear key, its @mentions made Linear's own.
+ * A comment on one of the PR's Linear tickets, as the reviewer: the container has no Linear key, so it goes to the
+ * Worker with the answer. The reviewer sees it as a 1-tap card and posts it from the phone; the Worker posts it with
+ * their own Linear key, its @mentions made Linear's own.
  */
 function linearActTool(onLinear) {
   return tool(
     "linear_act",
-    `Proposes a comment on one of this PR's Linear tickets, posted as the reviewer once they confirm it on their phone. Only when the reviewer asked for it in their message ("tag Octbot on the ticket", "comment on the ticket"). \`issue\` is a ticket key the PR names, such as ENG-12. Write @Name for each person or agent to mention, as the reviewer named them ("@Octbot"): the Worker finds them in Linear. Up to ${LINEAR_ACTS} a turn.`,
+    `Proposes a comment on one of this PR's Linear tickets, posted as the reviewer only after they confirm the 1-tap card on their phone. Use when the reviewer asks to comment or tag someone on the ticket ("tag Octbot on the ticket"), OR proactively whenever your investigation hits a real unknown outside the repo that only the ticket's delegated agent or assignee can answer — propose the comment card tagging @<delegate> (or @<assignee> when there is no delegate) with the exact question instead of telling the reviewer in prose to ask them. \`issue\` is a ticket key the PR names, such as ENG-12. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe): the Worker resolves them in Linear. Up to ${LINEAR_ACTS} a turn.`,
     INPUTS.linear_act,
     linearActHandler(onLinear),
   );
