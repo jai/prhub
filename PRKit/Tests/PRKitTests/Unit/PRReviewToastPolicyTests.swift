@@ -89,4 +89,32 @@ struct PRReviewToastPolicyTests {
         #expect(failed.progress(at: start + .seconds(2)) == 0)
         #expect(failed.remainingProgressDuration(at: start) == .zero)
     }
+
+    @Test func hasLandedMatchesNewReviewAndIgnoresPreExistingOrOtherAuthors() throws {
+        let submitted = Date(timeIntervalSince1970: 1_700_000_100)
+        let toast = PRReviewToast(
+            ref: ref, write: .pendingSubmit(.approve, body: "Ship it"), drafts: [], head: "h", answer: "approved",
+            submittedAt: submitted, knownIDs: ["R_old"]
+        ) { _, _ in }
+
+        let oldOnly = try PullRequestDetail.decode(Data("""
+        {"url":"u","head":"h","base":"main","headBranch":"b","author":null,"isAuthor":false,"body":"","additions":0,
+        "deletions":0,"changedFiles":0,"reviewDecision":null,"mergeState":"CLEAN","labels":[],"checks":[],
+        "comments":{"nodes":[]},"reviews":{"nodes":[
+            {"id":"R_old","author":{"login":"octocat","avatarUrl":null},"state":"APPROVED","body":"Ship it","submittedAt":"2023-11-14T22:15:00Z"},
+            {"id":"R_other","author":{"login":"teammate","avatarUrl":null},"state":"APPROVED","body":"Ship it","submittedAt":"2023-11-14T22:15:05Z"},
+            {"id":"R_stale","author":{"login":"octocat","avatarUrl":null},"state":"APPROVED","body":"Ship it","submittedAt":"2023-11-14T22:10:00Z"}
+        ]},"reviewThreads":{"nodes":[]},"title":null}
+        """.utf8))
+        #expect(!toast.hasLanded(in: oldOnly, login: "octocat"), "known IDs, other authors, and older reviews do not match")
+
+        let landed = try PullRequestDetail.decode(Data("""
+        {"url":"u","head":"h","base":"main","headBranch":"b","author":null,"isAuthor":false,"body":"","additions":0,
+        "deletions":0,"changedFiles":0,"reviewDecision":null,"mergeState":"CLEAN","labels":[],"checks":[],
+        "comments":{"nodes":[]},"reviews":{"nodes":[
+            {"id":"R_new","author":{"login":"OctoCat","avatarUrl":null},"state":"APPROVED","body":"Ship it","submittedAt":"2023-11-14T22:15:02Z"}
+        ]},"reviewThreads":{"nodes":[]},"title":null}
+        """.utf8))
+        #expect(toast.hasLanded(in: landed, login: "octocat"), "new review by the same login after submit matches")
+    }
 }

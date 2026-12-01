@@ -27,8 +27,31 @@ struct PRReviewToast: Identifiable, Equatable {
     var job: String?
     /// When the current send attempt started, so every screen renders the bar at the same progress instead of restarting.
     var startedAt: ContinuousClock.Instant = .now
+    /// Wall-clock start of the current send attempt, used to verify whether the review landed during reconciliation.
+    var submittedAt: Date = .now
+    /// Entry IDs already on the PR before this submit started, so reconciliation never mistakes an older review for it.
+    let knownIDs: Set<String>
     /// The PR's screen, while it is open: told what became of the review, so it shows the drafts and words again.
     let settle: @MainActor (Phase, PullRequestDetail?) -> Void
+
+    init(
+        ref: PullRequestRef, write: PRWrite, drafts: [PRDraftComment], head: String, answer: String?,
+        phase: Phase = .sending, job: String? = nil, startedAt: ContinuousClock.Instant = .now,
+        submittedAt: Date = .now, knownIDs: Set<String> = [],
+        settle: @escaping @MainActor (Phase, PullRequestDetail?) -> Void
+    ) {
+        self.ref = ref
+        self.write = write
+        self.drafts = drafts
+        self.head = head
+        self.answer = answer
+        self.phase = phase
+        self.job = job
+        self.startedAt = startedAt
+        self.submittedAt = submittedAt
+        self.knownIDs = knownIDs
+        self.settle = settle
+    }
 
     static func == (lhs: PRReviewToast, rhs: PRReviewToast) -> Bool {
         lhs.id == rhs.id && lhs.phase == rhs.phase && lhs.startedAt == rhs.startedAt
@@ -124,9 +147,159 @@ struct PRReviewToast: Identifiable, Equatable {
         case .failed: .toneBad
         }
     }
+
+    private static let reconcileClockSkewSeconds: TimeInterval = 30
+
+    /// Whether `detail` shows this submission already landed on GitHub (used when reconciling after app suspension or
+    /// a lost response). Conservative: returns false if there is any ambiguity.
+    func hasLanded(in detail: PullRequestDetail, login: String?) -> Bool {
+        let cutoff = submittedAt.addingTimeInterval(-Self.reconcileClockSkewSeconds)
+        switch write {
+        case let .review(event, body, _, _), let .pendingSubmit(event, body):
+            return reviewLanded(in: detail, event: event, body: body, login: login, cutoff: cutoff)
+        case let .comment(body):
+            return commentLanded(in: detail, body: body, login: login, cutoff: cutoff)
+        case let .line(path, line, _, body, _):
+            return lineLanded(in: detail, path: path, line: line, body: body, login: login, cutoff: cutoff)
+        case let .reply(threadID, body):
+            return replyLanded(in: detail, threadID: threadID, body: body, login: login, cutoff: cutoff)
+        default:
+            return false
+        }
+    }
+
+    private func reviewLanded(
+        in detail: PullRequestDetail, event: PRReviewEvent, body: String, login: String?, cutoff: Date
+    ) -> Bool {
+        let expectedState = switch event {
+        case .approve: "APPROVED"
+        case .requestChanges: "CHANGES_REQUESTED"
+        case .comment: "COMMENTED"
+        }
+        let expectedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return detail.reviews.nodes.contains { review in
+            guard !knownIDs.contains(review.id),
+                  review.state.uppercased() == expectedState,
+                  Self.matchesAuthor(review.author, login: login),
+                  let submitted = review.submittedAt, submitted >= cutoff
+            else {
+                return false
+            }
+            return expectedBody.isEmpty || review.body.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBody
+        }
+    }
+
+    private func commentLanded(in detail: PullRequestDetail, body: String, login: String?, cutoff: Date) -> Bool {
+        let expectedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return detail.comments.nodes.contains { comment in
+            !knownIDs.contains(comment.id)
+                && Self.matchesAuthor(comment.author, login: login)
+                && comment.createdAt >= cutoff
+                && comment.body.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBody
+        }
+    }
+
+    private func lineLanded(
+        in detail: PullRequestDetail, path: String, line: Int, body: String, login: String?, cutoff: Date
+    ) -> Bool {
+        let expectedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        return detail.reviewThreads.nodes.contains { thread in
+            guard thread.path == path, thread.line == line else {
+                return false
+            }
+            return thread.comments.nodes.contains { comment in
+                !knownIDs.contains(comment.id)
+                    && Self.matchesAuthor(comment.author, login: login)
+                    && comment.createdAt >= cutoff
+                    && comment.body.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBody
+            }
+        }
+    }
+
+    private func replyLanded(
+        in detail: PullRequestDetail, threadID: String, body: String, login: String?, cutoff: Date
+    ) -> Bool {
+        let expectedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let thread = detail.reviewThreads.nodes.first(where: { $0.id == threadID }) else {
+            return false
+        }
+        return thread.comments.nodes.contains { comment in
+            !knownIDs.contains(comment.id)
+                && Self.matchesAuthor(comment.author, login: login)
+                && comment.createdAt >= cutoff
+                && comment.body.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBody
+        }
+    }
+
+    private static func matchesAuthor(_ author: PullRequestDetail.Author?, login: String?) -> Bool {
+        guard let login, !login.isEmpty else {
+            return true
+        }
+        return author?.login.caseInsensitiveCompare(login) == .orderedSame
+    }
+}
+
+/// Context captured when a review leaves its composer, including pre-existing entry IDs for post-suspend reconciliation.
+struct PRReviewContext {
+    let ref: PullRequestRef
+    let drafts: [PRDraftComment]
+    let head: String
+    let answer: String?
+    var knownIDs: Set<String> = []
+}
+
+/// Runtime task handles, timeouts, and scene-phase state for `PRReviewToast` submissions.
+@MainActor
+final class PRReviewControl {
+    var scenePhase = ScenePhase.active
+    var didEnterBackground = false
+    var sendTask: Task<Void, Never>?
+    var sendToken: UUID?
+    var watchdogTask: Task<Void, Never>?
+    var reconcileTask: Task<Void, Never>?
+    var reconcilingToastID: UUID?
+    /// Bounded wait after an outbox write passes `answerWait` before reconciling with the server.
+    var watchdogTimeout: Duration = .seconds(30)
+    /// Bounded wait for a direct (no-outbox) review submission before reconciling with the server.
+    var directSendTimeout: Duration = .seconds(45)
+    /// Grace window after kicking the outbox on foreground return before reconciling with the server.
+    var foregroundGrace: Duration = .seconds(10)
+    /// Injectable wall-clock time for deterministic unit tests.
+    var wallNow: @Sendable () -> Date = { .now }
+    /// Injectable iOS background-task wrapper (uses `UIApplication.beginBackgroundTask` on iOS, passthrough on macOS).
+    var withBackgroundTask: @MainActor (String, @escaping @MainActor () async -> Void) async -> Void = { name, work in
+        await PRPlatform.withBackgroundTask(named: name, work)
+    }
+
+    func cancelSend() {
+        sendToken = nil
+        sendTask?.cancel()
+        sendTask = nil
+    }
+
+    func cancelWatchdog() {
+        watchdogTask?.cancel()
+        watchdogTask = nil
+    }
+
+    func cancelReconcile() {
+        reconcilingToastID = nil
+        reconcileTask?.cancel()
+        reconcileTask = nil
+    }
+
+    func cancelAll() {
+        cancelSend()
+        cancelWatchdog()
+        cancelReconcile()
+    }
 }
 
 extension PRsModel {
+    private enum ReviewReconcileTrigger {
+        case foreground, watchdog
+    }
+
     /// Sends a review whose box has already closed, through the outbox where the host has one, so it survives the app
     /// going to the background. The toast says each step; a refusal stays on it with Retry.
     @discardableResult
@@ -134,38 +307,183 @@ extension PRsModel {
         _ write: PRWrite, to ref: PullRequestRef, drafts: [PRDraftComment], head: String, answer: String?,
         settle: @escaping @MainActor (PRReviewToast.Phase, PullRequestDetail?) -> Void
     ) -> Task<Void, Never> {
-        let toast = PRReviewToast(
-            ref: ref, write: write, drafts: drafts, head: head, answer: answer, startedAt: now(), settle: settle
+        submitReview(
+            write, context: PRReviewContext(ref: ref, drafts: drafts, head: head, answer: answer), settle: settle
         )
-        withAnimation(AppMotion.fold) { reviewToast = toast }
-        return Task { await send(toast) }
     }
 
-    /// Sends the toast's review again, its line comments with it.
+    @discardableResult
+    func submitReview(
+        _ write: PRWrite, context: PRReviewContext,
+        settle: @escaping @MainActor (PRReviewToast.Phase, PullRequestDetail?) -> Void
+    ) -> Task<Void, Never> {
+        reviewControl.cancelAll()
+        let toast = PRReviewToast(
+            ref: context.ref, write: write, drafts: context.drafts, head: context.head, answer: context.answer,
+            startedAt: now(), submittedAt: reviewControl.wallNow(), knownIDs: context.knownIDs, settle: settle
+        )
+        withAnimation(AppMotion.fold) { reviewToast = toast }
+        return startReviewSend(toast)
+    }
+
+    /// Sends the toast's review again, its line comments with it. If the host's outbox still holds the previous
+    /// idempotent job (`client_ref`), kicks that job instead of enqueuing a duplicate write.
     @discardableResult
     func retryReview() -> Task<Void, Never>? {
         guard var toast = reviewToast, case .failed = toast.phase else {
             return nil
         }
+        reviewControl.cancelAll()
+        let heldJob = toast.job.flatMap { job in
+            outbox?.holds(job: job, about: toast.ref) == true ? job : nil
+        }
         toast.phase = .sending
         toast.startedAt = now()
-        toast.job = nil
+        toast.submittedAt = reviewControl.wallNow()
+        toast.job = heldJob
         removeDrafts(toast.drafts, from: toast.ref)
         withAnimation(AppMotion.swap) { reviewToast = toast }
         toast.settle(.sending, nil)
-        return Task { await send(toast) }
+        if let heldJob {
+            return startReviewRetryOfHeldJob(toast, job: heldJob)
+        }
+        return startReviewSend(toast)
     }
 
     func dismissReviewToast() {
+        let pendingJob = reviewToast?.job
+        reviewControl.cancelAll()
         withAnimation(AppMotion.fold) { reviewToast = nil }
+        if let pendingJob, let outbox {
+            Task { _ = await outbox.cancel(pendingJob) }
+        }
     }
 
-    private func send(_ toast: PRReviewToast) async {
+    /// Tracks scene transitions so returning from background kicks any stalled outbox job or reconciles a wedged
+    /// review request.
+    func reviewScenePhaseChanged(_ phase: ScenePhase) {
+        let previous = reviewControl.scenePhase
+        guard phase != previous else {
+            return
+        }
+        reviewControl.scenePhase = phase
+        if phase == .background {
+            reviewControl.didEnterBackground = true
+        } else if phase == .active, reviewControl.didEnterBackground {
+            reviewControl.didEnterBackground = false
+            reconcileReviewToastOnForeground()
+        }
+    }
+
+    /// Called when connectivity returns: promotes a waiting toast back to `.sending` with a watchdog, or reconciles an
+    /// already `.sending` toast.
+    func reviewNetworkReturned() {
+        guard let toast = reviewToast, samples == nil, isOnline() else {
+            return
+        }
+        switch toast.phase {
+        case .waitingForNetwork:
+            update(toast.id) {
+                $0.phase = .sending
+                $0.startedAt = now()
+            }
+            reconcileReviewToastOnForeground()
+        case .sending:
+            reconcileReviewToastOnForeground()
+        case .done, .failed:
+            break
+        }
+    }
+
+    /// Reconciles an in-flight review toast on foreground return so app suspension never leaves `.sending` stuck.
+    @discardableResult
+    func reconcileReviewToastOnForeground() -> Task<Void, Never>? {
+        guard let toast = reviewToast, toast.phase == .sending, samples == nil else {
+            return nil
+        }
+        if reviewControl.reconcilingToastID == toast.id, let existing = reviewControl.reconcileTask {
+            return existing
+        }
+        reviewControl.cancelReconcile()
+        reviewControl.reconcilingToastID = toast.id
+        let task = Task { [weak self] in
+            defer {
+                if self?.reviewControl.reconcilingToastID == toast.id {
+                    self?.reviewControl.reconcilingToastID = nil
+                    self?.reviewControl.reconcileTask = nil
+                }
+            }
+            await self?.reconcileSendingReview(toast.id, trigger: .foreground)
+        }
+        reviewControl.reconcileTask = task
+        return task
+    }
+
+    private func startReviewSend(_ toast: PRReviewToast) -> Task<Void, Never> {
+        let token = UUID()
+        reviewControl.sendToken = token
+        let task = Task { [weak self] in
+            guard let self else {
+                return
+            }
+            defer {
+                if reviewControl.sendToken == token {
+                    reviewControl.sendToken = nil
+                    reviewControl.sendTask = nil
+                }
+            }
+            await reviewControl.withBackgroundTask("PRReviewSubmit") { [weak self] in
+                await self?.send(toast, token: token)
+            }
+        }
+        reviewControl.sendTask = task
+        return task
+    }
+
+    private func startReviewRetryOfHeldJob(_ toast: PRReviewToast, job: String) -> Task<Void, Never> {
+        let token = UUID()
+        reviewControl.sendToken = token
+        let task = Task { [weak self] in
+            guard let self else {
+                return
+            }
+            defer {
+                if reviewControl.sendToken == token {
+                    reviewControl.sendToken = nil
+                    reviewControl.sendTask = nil
+                }
+            }
+            await reviewControl.withBackgroundTask("PRReviewSubmit") { [weak self] in
+                guard let self else {
+                    return
+                }
+                await outbox?.kick()
+                guard !Task.isCancelled else {
+                    if reviewControl.sendToken == token {
+                        fail(toast.id, Self.interruptedMessage, clearJob: false)
+                    }
+                    return
+                }
+                guard reviewToast?.id == toast.id, reviewToast?.phase == .sending else {
+                    return
+                }
+                if outbox?.holds(job: job, about: toast.ref) == true {
+                    armReviewWatchdog(for: toast.id, timeout: reviewControl.watchdogTimeout)
+                } else {
+                    await reconcileOrphanedOrDirectReview(toast)
+                }
+            }
+        }
+        reviewControl.sendTask = task
+        return task
+    }
+
+    private func send(_ toast: PRReviewToast, token: UUID) async {
         if let samples {
             try? await Task.sleep(for: samples.reviewDelay)
             if let refusal = samples.refusesFirstReview, !sampleReviewRefused {
                 sampleReviewRefused = true
-                fail(toast.id, PRWorkerError.refused(refusal).localizedDescription)
+                fail(toast.id, PRWorkerError.refused(refusal).localizedDescription, clearJob: true)
                 return
             }
         }
@@ -173,19 +491,177 @@ extension PRsModel {
         if case .pendingSubmit = toast.write {
             await pendingSync.sync(toast.ref).value
         }
+        if Task.isCancelled {
+            handleCancelledSend(toast.id, token: token)
+            return
+        }
+        if outbox == nil, samples == nil {
+            armReviewWatchdog(for: toast.id, timeout: reviewControl.directSendTimeout)
+        }
         do {
             let outcome = try await write(toast.write, to: toast.ref) { job in
                 update(toast.id) { $0.job = job }
             }
             switch outcome {
-            case let .posted(detail): land(toast.id, detail: detail)
-            case .queued(.waitingForNetwork): update(toast.id) { $0.phase = .waitingForNetwork }
-            case .queued(.sending): break
+            case let .posted(detail):
+                land(toast.id, detail: detail)
+            case .queued(.waitingForNetwork):
+                reviewControl.cancelWatchdog()
+                update(toast.id) { $0.phase = .waitingForNetwork }
+            case .queued(.sending):
+                armReviewWatchdog(for: toast.id, timeout: reviewControl.watchdogTimeout)
             }
         } catch {
-            fail(toast.id, error.localizedDescription)
+            await handleSendError(error, toastID: toast.id, token: token)
         }
     }
+
+    private func handleCancelledSend(_ toastID: UUID, token: UUID) {
+        guard reviewControl.sendToken == token,
+              let current = reviewToast, current.id == toastID, current.phase == .sending
+        else {
+            return
+        }
+        let stillHeld = current.job.map { outbox?.holds(job: $0, about: current.ref) == true } ?? false
+        fail(toastID, Self.interruptedMessage, clearJob: !stillHeld)
+    }
+
+    private func handleSendError(_ error: any Error, toastID: UUID, token: UUID) async {
+        guard reviewControl.sendToken == token,
+              let current = reviewToast, current.id == toastID, current.phase == .sending
+        else {
+            return
+        }
+        if error is CancellationError || (error as? URLError)?.code == .cancelled {
+            handleCancelledSend(toastID, token: token)
+            return
+        }
+        if let urlError = error as? URLError,
+           urlError.code == .networkConnectionLost || urlError.code == .timedOut,
+           samples == nil, isOnline(),
+           let landed = await fetchLandedDetail(for: current)
+        {
+            land(toastID, detail: landed)
+            return
+        }
+        fail(toastID, error.localizedDescription, clearJob: true)
+    }
+
+    private func armReviewWatchdog(for id: UUID, timeout: Duration) {
+        reviewControl.cancelWatchdog()
+        guard timeout > .zero else {
+            return
+        }
+        let sleep = sleep
+        reviewControl.watchdogTask = Task { [weak self] in
+            do {
+                try await sleep(timeout)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else {
+                return
+            }
+            await self?.reconcileSendingReview(id, trigger: .watchdog)
+        }
+    }
+
+    private func reconcileSendingReview(_ id: UUID, trigger: ReviewReconcileTrigger) async {
+        guard let toast = reviewToast, toast.id == id, toast.phase == .sending, samples == nil else {
+            return
+        }
+        if !isOnline() {
+            if let job = toast.job, let outbox, outbox.holds(job: job, about: toast.ref) {
+                reviewControl.cancelWatchdog()
+                update(id) { $0.phase = .waitingForNetwork }
+            } else if trigger == .watchdog || reviewControl.sendTask == nil {
+                reviewControl.cancelSend()
+                fail(id, "No internet connection. Try again.", clearJob: true)
+            }
+            return
+        }
+        if let outbox, let job = toast.job, outbox.holds(job: job, about: toast.ref) {
+            await reconcileHeldOutboxJob(toast, job: job, outbox: outbox, trigger: trigger)
+        } else if let outbox, let job = toast.job, !outbox.holds(job: job, about: toast.ref) {
+            reviewControl.cancelSend()
+            await reconcileOrphanedOrDirectReview(toast)
+        } else {
+            await reconcileDirectReview(toast, trigger: trigger)
+        }
+    }
+
+    private func reconcileHeldOutboxJob(
+        _ toast: PRReviewToast, job: String, outbox: any PRKitOutbox, trigger: ReviewReconcileTrigger
+    ) async {
+        if trigger == .foreground {
+            await outbox.kick()
+            guard reviewToast?.id == toast.id, reviewToast?.phase == .sending else {
+                return
+            }
+            if !outbox.holds(job: job, about: toast.ref) {
+                reviewControl.cancelSend()
+                await reconcileOrphanedOrDirectReview(toast)
+            } else {
+                armReviewWatchdog(for: toast.id, timeout: reviewControl.foregroundGrace)
+            }
+            return
+        }
+        if let landed = await fetchLandedDetail(for: toast) {
+            reviewControl.cancelSend()
+            _ = await outbox.cancel(job)
+            land(toast.id, detail: landed)
+            return
+        }
+        guard reviewToast?.id == toast.id, reviewToast?.phase == .sending else {
+            return
+        }
+        reviewControl.cancelSend()
+        let stillHeld = outbox.holds(job: job, about: toast.ref)
+        fail(toast.id, Self.stalledMessage, clearJob: !stillHeld)
+    }
+
+    private func reconcileDirectReview(_ toast: PRReviewToast, trigger: ReviewReconcileTrigger) async {
+        if trigger == .foreground, reviewControl.sendTask != nil {
+            if let landed = await fetchLandedDetail(for: toast) {
+                reviewControl.cancelSend()
+                land(toast.id, detail: landed)
+                return
+            }
+            guard reviewToast?.id == toast.id, reviewToast?.phase == .sending else {
+                return
+            }
+            if reviewControl.sendTask != nil {
+                armReviewWatchdog(for: toast.id, timeout: reviewControl.foregroundGrace)
+                return
+            }
+        }
+        reviewControl.cancelSend()
+        await reconcileOrphanedOrDirectReview(toast)
+    }
+
+    private func reconcileOrphanedOrDirectReview(_ toast: PRReviewToast) async {
+        if let landed = await fetchLandedDetail(for: toast) {
+            land(toast.id, detail: landed)
+            return
+        }
+        guard reviewToast?.id == toast.id, reviewToast?.phase == .sending else {
+            return
+        }
+        fail(toast.id, Self.stalledMessage, clearJob: true)
+    }
+
+    private func fetchLandedDetail(for toast: PRReviewToast) async -> PullRequestDetail? {
+        guard let data = try? await client.liveDetail(toast.ref),
+              let detail = try? PullRequestDetail.decode(data),
+              toast.hasLanded(in: detail, login: configuration.login)
+        else {
+            return nil
+        }
+        return detail
+    }
+
+    private static let interruptedMessage = "Submission was interrupted. Try again."
+    private static let stalledMessage = "Couldn't confirm it was sent. Try again."
 
     /// The outbox's answer after its wait: the toast's review landed.
     func reviewLanded(job: String, data: Data) -> Bool {
@@ -202,7 +678,7 @@ extension PRsModel {
         guard let toast = reviewToast, toast.job == job else {
             return false
         }
-        fail(toast.id, reason)
+        fail(toast.id, reason, clearJob: true)
         return true
     }
 
@@ -210,10 +686,15 @@ extension PRsModel {
         guard let toast = reviewToast, toast.id == id else {
             return
         }
+        reviewControl.cancelWatchdog()
+        reviewControl.cancelReconcile()
         if let answer = toast.answer {
             noteAnswer(answer, on: toast.ref, head: toast.head)
         }
-        update(id) { $0.phase = .done }
+        update(id) {
+            $0.phase = .done
+            $0.job = nil
+        }
         toast.settle(.done, detail)
         Task {
             try? await self.sleep(samples?.reviewDwell ?? ToastStyle.dwell)
@@ -224,14 +705,21 @@ extension PRsModel {
     }
 
     /// A refusal gives the line comments back to the PR, so dismissing the toast loses nothing but the words.
-    private func fail(_ id: UUID, _ reason: String) {
+    private func fail(_ id: UUID, _ reason: String, clearJob: Bool) {
         guard let toast = reviewToast, toast.id == id else {
             return
         }
+        reviewControl.cancelWatchdog()
+        reviewControl.cancelReconcile()
         let store = draftStore
         let kept = store.load(toast.ref)
         store.save(kept + toast.drafts.filter { !kept.contains($0) }, for: toast.ref)
-        update(id) { $0.phase = .failed(reason) }
+        update(id) {
+            $0.phase = .failed(reason)
+            if clearJob {
+                $0.job = nil
+            }
+        }
         toast.settle(.failed(reason), nil)
     }
 
@@ -246,138 +734,5 @@ extension PRsModel {
         }
         change(&toast)
         withAnimation(AppMotion.swap) { reviewToast = toast }
-    }
-}
-
-extension View {
-    /// The review's toast on each screen of a PR stack, the list's included: just under the nav bar, never over it, so
-    /// Back stays in reach while a review goes (Jai's feedback, build 305).
-    func reviewToast(_ model: PRsModel) -> some View {
-        overlay(alignment: .top) { PRReviewToastView(model: model) }
-    }
-}
-
-/// The review's toast at the top of the screen, under the nav bar, over whatever is open: it slides down from under the
-/// bar, changes its words in place while a bar along its foot fills, and slides back up once GitHub has the review. A
-/// failure stays, with the reason, Retry and a way to put it away.
-struct PRReviewToastView: View {
-    let model: PRsModel
-
-    var body: some View {
-        ZStack {
-            if let toast = model.reviewToast {
-                PRReviewToastBox(toast: toast, model: model)
-                    .id(toast.id)
-                    .transition(.offset(y: -ToastStyle.travel).combined(with: .opacity))
-            }
-        }
-        .animation(AppMotion.fold, value: model.reviewToast?.id)
-        .sensoryFeedback(trigger: model.reviewToast?.phase) { _, phase in
-            switch phase {
-            case .done: .success
-            case .failed: .error
-            default: nil
-            }
-        }
-    }
-}
-
-/// One toast: its mark, words and buttons, and the bar that follows the review.
-private struct PRReviewToastBox: View {
-    private struct ProgressTaskID: Equatable {
-        let id: UUID
-        let phase: PRReviewToast.Phase
-        let startedAt: ContinuousClock.Instant
-    }
-
-    let toast: PRReviewToast
-    let model: PRsModel
-    /// True once the sending bar has reached `ToastStyle.progressWhileSending`, so the `TimelineView` pauses.
-    @State private var reachedSendingCap = false
-
-    private var progressTaskID: ProgressTaskID {
-        ProgressTaskID(id: toast.id, phase: toast.phase, startedAt: toast.startedAt)
-    }
-
-    var body: some View {
-        HStack(spacing: Space.sm) {
-            Group {
-                if let icon = toast.icon {
-                    Image(icon)
-                        .foregroundStyle(toast.tone)
-                } else {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-            .contentTransition(.symbolEffect(.replace))
-            Text(toast.words)
-                .font(.appFootnote.weight(.semibold))
-                .foregroundStyle(Color.ink)
-                .lineLimit(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentTransition(.opacity)
-                .accessibilityIdentifier("pr-review-toast-words")
-            if case .failed = toast.phase {
-                Button("Retry") { model.retryReview() }
-                    .buttonStyle(PRButtonStyle(.secondary))
-                    .accessibilityIdentifier("pr-review-toast-retry")
-                Button("Dismiss", systemImage: AppIcon.close.symbol) { model.dismissReviewToast() }
-                    .labelStyle(.iconOnly)
-                    .foregroundStyle(.secondary)
-                    .accessibilityIdentifier("pr-review-toast-dismiss")
-            }
-        }
-        .padding(.horizontal, PRStyle.inset)
-        .padding(.vertical, Space.sm)
-        .overlay(alignment: .bottomLeading) { bar }
-        .frame(maxWidth: ToastStyle.maxWidth)
-        .background(Color.groundCard)
-        .clipShape(.rect(cornerRadius: Radius.md, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: Radius.md, style: .continuous)
-                .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
-        }
-        .shadow(color: .black.opacity(ToastStyle.shadowOpacity), radius: ToastStyle.shadowRadius, y: ToastStyle.shadowY)
-        .padding(.horizontal, Space.lg)
-        .padding(.top, Space.xs)
-        .animation(AppMotion.swap, value: toast.phase)
-        .task(id: progressTaskID) { await waitForSendingCap() }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("pr-review-toast")
-        .accessibilityAddTraits(.updatesFrequently)
-    }
-
-    /// Along the foot: the tint while it goes, green once it lands; none while it waits or after it failed.
-    /// Driven from `toast.startedAt`, so navigating between screens keeps the bar where it is instead of restarting.
-    private var bar: some View {
-        TimelineView(.animation(paused: toast.phase != .sending || reachedSendingCap)) { _ in
-            let sampleTime = reachedSendingCap && toast.phase == .sending
-                ? toast.startedAt + ToastStyle.progressDuration
-                : model.now()
-            let fraction = toast.progress(at: sampleTime)
-            GeometryReader { box in
-                Rectangle()
-                    .fill(toast.phase == .done ? Color.toneGood : Color.accentColor)
-                    .frame(width: box.size.width * fraction)
-            }
-        }
-        .frame(height: ToastStyle.progressHeight)
-        .opacity(toast.showsProgress ? 1 : 0)
-        .accessibilityHidden(true)
-    }
-
-    private func waitForSendingCap() async {
-        let remaining = toast.remainingProgressDuration(at: model.now())
-        guard remaining > .zero else {
-            reachedSendingCap = toast.phase == .sending
-            return
-        }
-        reachedSendingCap = false
-        try? await Task.sleep(for: remaining)
-        guard !Task.isCancelled else {
-            return
-        }
-        reachedSendingCap = true
     }
 }

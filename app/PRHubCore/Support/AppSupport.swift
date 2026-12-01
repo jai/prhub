@@ -67,6 +67,11 @@ enum AppNetwork {
     )
     /// Pairing and the hosted account's calls: one try, the request's own limit, no waiting for a network.
     static let oneTry = URLSessionTransport(policy: SessionPolicy(requestTimeout: 60, waitsForConnectivity: false))
+    /// One outbox attempt: bounded request and resource timeouts so a socket wedged by app suspension fails quickly
+    /// instead of stalling its lane; the outbox retries safely with its idempotency key (`client_ref`).
+    static let outbox = URLSessionTransport(
+        policy: SessionPolicy(requestTimeout: 20, waitsForConnectivity: false, resourceTimeout: 30)
+    )
 }
 
 /// A read made while the system says there is no network fails at once, instead of waiting up to two minutes for one:

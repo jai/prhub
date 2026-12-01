@@ -18,19 +18,26 @@ final class PRHubOutbox: PRKitOutbox {
     private var watcher: PathWatcher?
     private var starting: Task<Void, Never>?
     private let now: @Sendable () -> Date
+    private let monotonicNow: @Sendable () -> ContinuousClock.Instant
+    private let kickCooldown: Duration
+    private var lastKickAt: ContinuousClock.Instant?
     // The outbox's hooks capture self, so it is made last in init; it is never nil after init returns.
     // swiftlint:disable:next implicitly_unwrapped_optional
     private var outbox: Outbox!
 
-    /// `send` makes one try (`AppNetwork.oneTry` in the app); the outbox does the waiting and the trying again. `file`
+    /// `send` makes one try (`AppNetwork.outbox` in the app); the outbox does the waiting and the trying again. `file`
     /// nil keeps it in memory.
     init(
         client: PRViewerClient, file: URL?, send: any HTTPTransport,
         backoff: OutboxBackoff = OutboxBackoff(), now: @escaping @Sendable () -> Date = { Date() },
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
-        changed: @escaping @Sendable () async -> Void = {}
+        changed: @escaping @Sendable () async -> Void = {},
+        monotonicNow: @escaping @Sendable () -> ContinuousClock.Instant = { .now },
+        kickCooldown: Duration = .milliseconds(500)
     ) {
         self.now = now
+        self.monotonicNow = monotonicNow
+        self.kickCooldown = kickCooldown
         let transport = send
         var hooks = Outbox.Hooks()
         hooks.changed = { [weak self] in
@@ -40,7 +47,9 @@ final class PRHubOutbox: PRKitOutbox {
         hooks.accepted = { [weak self] item, data in await self?.accepted(item, data) }
         hooks.rejected = { [weak self] item, reason in await self?.rejected(item, reason) }
         outbox = Outbox(file: file, backoff: backoff, hooks: hooks, now: now, sleep: sleep) { item in
-            await Self.attempt(item, client: client, transport: transport)
+            await PRPlatform.withBackgroundTask(named: "PRHubOutboxAttempt") {
+                await Self.attempt(item, client: client, transport: transport)
+            }
         }
     }
 
@@ -99,6 +108,23 @@ final class PRHubOutbox: PRKitOutbox {
     /// comment is sent again only once its job is known to be on no phone.
     func holds(job id: String, about _: PullRequestRef) -> Bool {
         revision < 0 || items.contains { $0.id == id && $0.rejection == nil }
+    }
+
+    /// Abandons any attempt stuck on a suspended connection and retries waiting jobs immediately. Coalesces duplicate
+    /// triggers within `kickCooldown` so back-to-back foreground hooks do not cancel the fresh attempt.
+    func kick() async {
+        let state = await outbox.state
+        guard state.items.contains(where: { $0.rejection == nil }) else {
+            return
+        }
+        let current = monotonicNow()
+        if let lastKickAt, current - lastKickAt < kickCooldown {
+            await refresh()
+            return
+        }
+        lastKickAt = current
+        await outbox.kick()
+        await refresh()
     }
 
     /// Disconnect, sign out, or another person signing in: nothing saved goes to the next Worker.

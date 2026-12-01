@@ -232,6 +232,17 @@ public struct PullRequestDetail: Decodable, Sendable {
         let oldestFirst = (spoken + reviewed + reviewThreads.nodes.map(Entry.thread)).sorted { $0.date < $1.date }
         return newestFirst ? oldestFirst.reversed() : oldestFirst
     }
+
+    /// IDs of every review, issue comment, and thread comment currently present on the PR, used to ignore pre-existing
+    /// entries when reconciling an interrupted review submission.
+    var reviewEntryIDs: Set<String> {
+        var ids = Set(reviews.nodes.map(\.id))
+        ids.formUnion(comments.nodes.map(\.id))
+        for thread in reviewThreads.nodes {
+            ids.formUnion(thread.comments.nodes.map(\.id))
+        }
+        return ids
+    }
 }
 
 /// What a detail says of the person's pending review on GitHub. Its key is always there from a Worker that reads

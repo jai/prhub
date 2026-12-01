@@ -65,6 +65,8 @@ final class PRsModel {
     var lateRefusal: String?
     /// The review on its way from a box that has closed (`PRReviewToast`).
     var reviewToast: PRReviewToast?
+    /// Runtime handles, timeouts, and foreground reconciliation state for `reviewToast` (`PRReviewToast.swift`).
+    @ObservationIgnored let reviewControl = PRReviewControl()
     /// Each PR's Ask AI chat still going, or answered and unread, after its sheet went away (`PRAskActivity`).
     var askActivities: [PullRequestRef: PRAskActivity] = [:]
     /// Reads each of those chats while its sheet is away (`followAskAway`).
@@ -170,6 +172,7 @@ final class PRsModel {
         network.onReturn = { [weak self] in
             self?.pendingSync.syncAll()
             self?.wakeAskAwayFollows()
+            self?.reviewNetworkReturned()
         }
     }
 
@@ -250,6 +253,7 @@ final class PRsModel {
         }
         if trigger == .foreground {
             wakeAskAwayFollows()
+            reconcileReviewToastOnForeground()
         }
         if trigger == .pull, let listing {
             return await listing.value
@@ -304,6 +308,8 @@ final class PRsModel {
         removedRequests = []
         notUpdated = []
         lateRefusal = nil
+        reviewControl.cancelAll()
+        reviewToast = nil
         for task in askAwayFollows.values {
             task.cancel()
         }
@@ -503,7 +509,9 @@ final class PRsModel {
     private static func askKey(_ ref: PullRequestRef) -> InboxKey {
         InboxKey("ask-\(ref.repo)/\(ref.number)")
     }
+}
 
+extension PRsModel {
     /// Keeps an answer the Worker sent, for `kept(_:as:)` to give back offline and on the next launch.
     func keep(_ data: Data, as key: InboxKey) {
         guard samples == nil else {

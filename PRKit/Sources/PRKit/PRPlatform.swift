@@ -71,7 +71,62 @@ public enum PRPlatform {
             NSApp.keyWindow?.makeFirstResponder(nil)
         #endif
     }
+
+    /// Holds a short iOS background execution window while a main-actor operation runs, so a quick app switch does not
+    /// suspend an in-flight write before its response arrives. On macOS, runs `operation` directly.
+    @MainActor public static func withBackgroundTask<T>(
+        named name: String, _ operation: @MainActor () async throws -> T
+    ) async rethrows -> T {
+        #if os(iOS)
+            let lease = BackgroundTaskLease.begin(named: name)
+            defer { lease.end() }
+            return try await operation()
+        #else
+            return try await operation()
+        #endif
+    }
+
+    /// Holds a short iOS background execution window while a background operation runs, so a quick app switch does not
+    /// suspend an in-flight network attempt. On macOS, runs `operation` directly.
+    public static func withBackgroundTask<T: Sendable>(
+        named name: String, operation: @Sendable () async throws -> T
+    ) async rethrows -> T {
+        #if os(iOS)
+            let lease = await BackgroundTaskLease.begin(named: name)
+            defer { Task { @MainActor in lease.end() } }
+            return try await operation()
+        #else
+            return try await operation()
+        #endif
+    }
 }
+
+#if os(iOS)
+    @MainActor
+    private final class BackgroundTaskLease {
+        private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+        private init() {}
+
+        static func begin(named name: String) -> BackgroundTaskLease {
+            let lease = BackgroundTaskLease()
+            let application = UIApplication.shared
+            lease.identifier = application.beginBackgroundTask(withName: name) {
+                lease.end()
+            }
+            return lease
+        }
+
+        func end() {
+            guard identifier != .invalid else {
+                return
+            }
+            let current = identifier
+            identifier = .invalid
+            UIApplication.shared.endBackgroundTask(current)
+        }
+    }
+#endif
 
 public extension Color {
     init(platform color: PlatformColor) {

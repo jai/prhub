@@ -158,9 +158,12 @@ extension PRSession: PRPendingFollower {
             addPendingComment(body: text, path: path, line: line, side: side)
             write = .pendingSubmit(.comment, body: "")
         }
+        let context = PRReviewContext(
+            ref: ref, drafts: [], head: detail.head, answer: target.answer, knownIDs: detail.reviewEntryIDs
+        )
         discardText(for: target)
         notice = nil
-        model.submitReview(write, to: ref, drafts: [], head: detail.head, answer: target.answer) { [weak self] phase, detail in
+        model.submitReview(write, context: context) { [weak self] phase, detail in
             guard let self else {
                 return
             }

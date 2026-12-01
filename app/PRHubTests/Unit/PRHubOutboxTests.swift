@@ -2,6 +2,8 @@ import DurableNetworking
 import Foundation
 @testable import PRHubCore
 import PRHubTestSupport
+import PRKitTestSupport
+import Synchronization
 import Testing
 
 /// PR writes and questions in a queue kept in memory until the Worker has them (`PRHubOutbox`, issue #52): a refusal is
@@ -111,5 +113,60 @@ struct PRHubOutboxTests {
         #expect(object["client_ref"] as? String == id)
         #expect(object["model"] as? String == "claude-sonnet-5-5")
         #expect(object["effort"] as? String == "high")
+    }
+
+    @Test func kickAbandonsWedgedAttemptAndRetriesWithSameClientRef() async throws {
+        let monotonic = TestClock()
+        let transport = HangingThenSucceedingTransport()
+        let access = PRViewerAccess(baseURL: { URL(string: "https://worker.test")! }, bearer: { "t" }, discard: {})
+        let changes = changes.continuation
+        let outbox = PRHubOutbox(
+            client: PRViewerClient(access: access, transport: transport), file: nil,
+            send: transport, now: { Date(timeIntervalSince1970: 1000) },
+            changed: { changes.yield(()) }, monotonicNow: { monotonic.now }, kickCooldown: .milliseconds(500)
+        )
+        let id = try await outbox.enqueue(job)
+        await outbox.start(watchingNetwork: false).value
+        try await settle("first attempt entered wedged transport") { transport.attemptCount == 1 }
+
+        // Kick abandons the wedged attempt and retries immediately with the same client_ref; a back-to-back duplicate
+        // kick within cooldown is coalesced instead of cancelling the fresh attempt.
+        await outbox.kick()
+        await outbox.kick()
+        try await settle("kicked attempt succeeded and drained outbox") {
+            !outbox.isQueued(.write, about: ref) && transport.attemptCount == 2
+        }
+        #expect(transport.clientRefs == [id, id])
+    }
+
+    private final class HangingThenSucceedingTransport: HTTPTransport, @unchecked Sendable {
+        private let state = Mutex<(attempts: Int, refs: [String])>((0, []))
+
+        var attemptCount: Int {
+            state.withLock { $0.attempts }
+        }
+
+        var clientRefs: [String] {
+            state.withLock { $0.refs }
+        }
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            let ref = request.httpBody
+                .flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["client_ref"] as? String ?? ""
+            let attempt = state.withLock { state -> Int in
+                state.attempts += 1
+                state.refs.append(ref)
+                return state.attempts
+            }
+            if attempt == 1 {
+                let stream = AsyncStream<Void>.makeStream()
+                for await _ in stream.stream {}
+                throw CancellationError()
+            }
+            let response = HTTPURLResponse(
+                url: request.url ?? URL(string: "https://worker.test")!, statusCode: 200, httpVersion: nil, headerFields: nil
+            )!
+            return (Data("{}".utf8), response)
+        }
     }
 }

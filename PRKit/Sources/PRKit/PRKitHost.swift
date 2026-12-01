@@ -154,6 +154,8 @@ public protocol PRKitOutbox: AnyObject {
     /// Whether the job `id`, a write to this PR, is still on the phone, or may be: a pending comment whose job is on
     /// no phone and not on GitHub is sent again.
     func holds(job id: String, about ref: PullRequestRef) -> Bool
+    /// Abandons any in-flight attempt stuck on a pre-suspend connection and retries queued jobs immediately.
+    func kick() async
 }
 
 public extension PRKitOutbox {
@@ -166,6 +168,9 @@ public extension PRKitOutbox {
     func holds(job _: String, about ref: PullRequestRef) -> Bool {
         isQueued(.write, about: ref)
     }
+
+    /// A host whose outbox does not expose a manual kick ignores the nudge.
+    func kick() async {}
 }
 
 /// What a UI test or a benchmark launch asks the PRs tab to do once it is showing.

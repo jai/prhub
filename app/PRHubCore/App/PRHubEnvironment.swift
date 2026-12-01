@@ -18,7 +18,7 @@ public final class PRHubEnvironment {
             endpoint: .live, secrets: .live(isProtectedDataAvailable: AppIdentity.protectedDataAvailability()),
             storage: storage, alertPermission: PRHubAlertPermission(center: .live, defaults: storage.prs.settings),
             build: .current, authenticate: WebSignIn.live, usage: usage, testFlightGroup: testFlightGroup,
-            outbox: { PRHubOutbox(client: $0, file: PRHubOutbox.file, send: AppNetwork.oneTry) },
+            outbox: { PRHubOutbox(client: $0, file: PRHubOutbox.file, send: AppNetwork.outbox) },
             metricReports: PRDiskFileStore(directory: metricKitDirectory)
         )
     }
@@ -411,6 +411,11 @@ public final class PRHubEnvironment {
         connection.reload()
         guard connection.isPaired, !connection.showsOnboarding else {
             return
+        }
+        // Kick any queued outbox writes immediately on foreground return: a socket held across app suspension can be
+        // wedged, and each item carries its idempotency key (`client_ref`), so retrying immediately is safe.
+        if let outbox {
+            Task { await outbox.kick() }
         }
         await connection.refreshConfig()
         guard !connection.needsSignInAgain else {

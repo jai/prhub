@@ -503,10 +503,13 @@ final class PRSession: Hashable {
         }
         let head = content.detail.head
         let write = target.write(body: text, head: head, drafts: goingOut, description: content.detail.body)
+        let context = PRReviewContext(
+            ref: ref, drafts: goingOut, head: head, answer: target.answer, knownIDs: content.detail.reviewEntryIDs
+        )
         discardText(for: target)
         setDrafts(drafts.filter { !goingOut.contains($0) })
         notice = nil
-        model.submitReview(write, to: ref, drafts: goingOut, head: head, answer: target.answer) { [weak self] phase, detail in
+        model.submitReview(write, context: context) { [weak self] phase, detail in
             guard let self else {
                 return
             }
