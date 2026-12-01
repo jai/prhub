@@ -100,17 +100,30 @@ final class PRHubAskStatusUITests: PRHubUITestCase {
         XCTAssertTrue(bar.waitForExistence(timeout: 5), "lower Ask status bar remains after closing the sheet")
 
         // Navigating back to a PR without an Ask chat shows an unhighlighted button and no status bar.
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        // Pop the diff back to the PR page; on compact widths also pop back to the PR list (on iPad's split view,
+        // the PR list sidebar is already visible beside the PR detail once the diff closes).
+        app.back()
         XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        if !app.isWide {
+            app.back()
+        }
         let prWithoutChat = app.staticTexts["Rate-limit the password reset endpoint"].firstMatch
         XCTAssertTrue(prWithoutChat.waitForExistence(timeout: 10), "second sample PR visible on list")
+        XCTAssertTrue(waitFor(timeout: 5) { prWithoutChat.isHittable }, "second sample PR hittable on list")
+        app.waitForStill(prWithoutChat)
         prWithoutChat.tap()
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 10), "second PR opened")
+        XCTAssertTrue(app.navigationBars["acme/api#88"].waitForExistence(timeout: 10), "second PR opened")
+        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 10), "second PR detail loaded")
         let plainAskButton = app.buttons["pr-ask"].firstMatch
         XCTAssertTrue(plainAskButton.waitForExistence(timeout: 5))
-        XCTAssertEqual(plainAskButton.label, "Ask AI", "PR without Ask chat keeps button unhighlighted")
-        XCTAssertFalse(app.buttons["pr-ask-status-bar"].exists, "PR without Ask chat shows no lower status bar")
+        XCTAssertTrue(
+            waitFor(timeout: 5) { plainAskButton.label == "Ask AI" },
+            "PR without Ask chat keeps button unhighlighted, got: \(plainAskButton.label)"
+        )
+        XCTAssertTrue(
+            waitFor(timeout: 5) { !app.buttons["pr-ask-status-bar"].exists },
+            "PR without Ask chat shows no lower status bar"
+        )
     }
 
     private func handoff(_ target: String) throws -> URL {
