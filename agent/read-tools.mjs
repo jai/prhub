@@ -176,7 +176,7 @@ export function readTools({
   }
   const cloneRepo = tool(
     "clone_repo",
-    "Clones a GitHub repo, read only, at its default branch or `ref` (a branch, tag or commit), with its branches and tags. Read it with Read, Grep and Glob at the directory it names, or with git and `repo`. Cloning again updates it.",
+    "Clones a GitHub repo, read only, at its default branch or `ref` (a branch, tag or commit), with its branches and tags. Use it to inspect another service, caller, env var or Terraform/infra config, shared workflow, or library repo before calling anything unknown. Read it with Read, Grep and Glob at the directory it names, or with git and `repo`. Cloning again updates it.",
     INPUTS.clone_repo,
     async ({ repo, ref }) => {
       const refused = cloneRefusal(repo, ref, reachable);
@@ -242,7 +242,7 @@ export function readTools({
   );
   const githubApi = tool(
     "github_api",
-    "GETs one path on GitHub's REST API, read only: PRs, reviews, comments, issues, releases, tags, commits, compare, check runs, workflow runs. Pages with ?per_page=100&page=2.",
+    "GETs one path on GitHub's REST API, read only: org repos (/orgs/<org>/repos), code search (/search/code?q=...), file contents (/repos/<owner>/<repo>/contents/...), PRs, reviews, comments, issues, releases, tags, commits, compare, check runs, workflow runs. Pages with ?per_page=100&page=2.",
     INPUTS.github_api,
     githubApiHandler({ token, prRepo }),
   );
@@ -260,7 +260,7 @@ export function readTools({
 function draftReviewTool(onDraft) {
   return tool(
     "draft_review",
-    `Drafts a review of this PR for the reviewer to post: a verdict, the review's words, and up to ${DRAFT_COMMENTS} line comments. It posts nothing: the reviewer reads it on their phone and posts it themselves. Call it only when they ask you to write, draft or give a review, approve, or request changes; a later call replaces the draft. Each comment is on a line the PR's diff shows: \`line\` is the new file's line number with side RIGHT, or the old file's with side LEFT for a removed line. GitHub refuses the whole review when one comment is on any other line.`,
+    `Drafts a review of this PR for the reviewer to post: a verdict, the review's words, and up to ${DRAFT_COMMENTS} line comments. It posts nothing: the reviewer reads it on their phone and posts it themselves. Call it directly in this turn whenever they ask you to write, draft or give a review, approve, or request changes (never offer in prose to draft it later); a later call replaces the draft. Each comment is on a line the PR's diff shows: \`line\` is the new file's line number with side RIGHT, or the old file's with side LEFT for a removed line. GitHub refuses the whole review when one comment is on any other line.`,
     INPUTS.draft_review,
     draftReviewHandler(onDraft),
   );
@@ -311,7 +311,7 @@ function linearReadTools(askWorker) {
 function linearActTool(onLinear) {
   return tool(
     "linear_act",
-    `Proposes a comment on one of this PR's Linear tickets, posted as the reviewer only after they confirm the 1-tap card on their phone. Use when the reviewer asks to comment or tag someone on the ticket ("tag Octbot on the ticket"), OR proactively whenever your investigation hits a real unknown outside the repo that only the ticket's delegated agent or assignee can answer — propose the comment card tagging @<delegate> (or @<assignee> when there is no delegate) with the exact question instead of telling the reviewer in prose to ask them. \`issue\` is a ticket key the PR names, such as ENG-12. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe): the Worker resolves them in Linear. Up to ${LINEAR_ACTS} a turn.`,
+    `Proposes a comment on one of this PR's Linear tickets, posted as the reviewer only after they confirm the 1-tap card on their phone. Call it directly in this turn (never ask permission in prose such as "if you want") when the reviewer asks to comment or tag someone on the ticket ("tag Octbot on the ticket"), OR proactively when a real non-code unknown remains after checking relevant accessible repos and only the ticket's delegated agent or assignee can answer — propose the comment card tagging @<delegate> (or @<assignee> when there is no delegate) with the exact question instead of telling the reviewer in prose to ask them. \`issue\` is a ticket key the PR names, such as ENG-12. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe): the Worker resolves them in Linear. Up to ${LINEAR_ACTS} a turn.`,
     INPUTS.linear_act,
     linearActHandler(onLinear),
   );

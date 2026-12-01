@@ -84,7 +84,10 @@ test("the git tool runs a read in the checkout, refuses a write itself, and keep
   const linearActDesc = server.instance._registeredTools.linear_act.description;
   assert.match(linearActDesc, /proactively/i);
   assert.match(linearActDesc, /delegated agent or assignee/i);
+  assert.match(linearActDesc, /after checking relevant accessible repos/i);
+  assert.match(linearActDesc, /never ask permission in prose/i);
   assert.doesNotMatch(linearActDesc, /Only when the reviewer asked for it/i);
+  assert.doesNotMatch(linearActDesc, /unknown outside the repo/i);
   for (const name of ["linear_issue", "linear_search"]) {
     assert.equal(server.instance._registeredTools[name], undefined, `${name} needs the Worker`);
   }

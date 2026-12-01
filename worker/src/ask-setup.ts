@@ -23,7 +23,7 @@ export const ANSWER_SHAPE = answerShapePrompt.trim();
 
 /** The agent's instructions on Managed Agents (`worker/prompts/ask-managed.md`). `reviewer` names whose review it helps. */
 export function askSystemPrompt(reviewer: string | null): string {
-  const whose = reviewer ? ` (the reviewer you help is \`${reviewer}\`)` : "";
+  const whose = reviewer ? ` The reviewer you help is \`${reviewer}\`.` : "";
   return renderPrompt(askManagedPrompt.trim(), { whose, answer_shape: ANSWER_SHAPE });
 }
 
@@ -75,15 +75,19 @@ export function askSubscriptionPrompt({
     : [
         `The PR is ${repo}#${number}: https://github.com/${repo}/pull/${number}. GitHub did not give its title or description.${whose}`,
       ];
+  const crossRepoHint =
+    reach !== "none"
+      ? " Use `github_api` (search/read) to locate repos or files and `clone_repo` + Read/Grep/Glob to inspect code and config."
+      : "";
   const tools =
     reach !== "none"
-      ? `- \`clone_repo\`: clone another GitHub repo to read it, such as a shared actions or library repo the PR uses, at a branch, tag or commit. Then read it with Read, Grep and Glob at the directory it names, or with \`git\` and \`repo\`.
-- \`github_api\`: GET a path on GitHub's REST API: this PR's reviews, comments and review comments, other PRs and issues, releases and tags, commits and compare, check runs and workflow runs.${
+      ? `- \`clone_repo\`: clone any granted GitHub repo to read it (another service, caller, env var or Terraform/infra config, shared workflow, or library) at a branch, tag, or commit, then inspect it with Read, Grep, Glob, or \`git\` with \`repo\`. Always inspect relevant repos before calling anything unknown or asking a person or agent.
+- \`github_api\`: GET a path on GitHub's REST API: org repos (\`/orgs/<org>/repos\`), code search (\`/search/code?q=...\`), file contents (\`/repos/<owner>/<repo>/contents/...\`), this PR's reviews and comments, other PRs and issues, releases, tags, commits, compare, check runs, and workflow runs.${
           reach === "installation"
-            ? `\nYour GitHub token reads the repos of \`${repo.split("/")[0]}\` that the reviewer can see and PRHub's GitHub App is installed on, and public repos. Any other repo answers 404 or fails to clone: say you can't access it, because the reviewer can't see it or the App isn't installed there.`
+            ? `\n  Your GitHub token can read the repos of \`${repo.split("/")[0]}\` that the reviewer can see and PRHub's GitHub App is installed on, plus public repos. Any other repo answers 404 or fails to clone: say you can't access it, because the reviewer can't see it or the App isn't installed there.`
             : ""
         }`
-      : "This Worker gives you no read-only GitHub token, so you can't clone other repos or read GitHub's API: say so when the question needs them.";
+      : "- Other repos and GitHub API: this Worker gives you no read-only GitHub token, so you can't clone other repos or read GitHub's API; say so when the question needs them.";
   const body = pr?.body.trim()
     ? (pr.body.length > PR_BODY_KEPT
         ? `${pr.body.slice(0, PR_BODY_KEPT)}\n[cut]`
@@ -92,6 +96,7 @@ export function askSubscriptionPrompt({
     : "(none)";
   return renderPrompt(askSubscriptionTemplate.trim(), {
     about: about.join("\n"),
+    cross_repo_hint: crossRepoHint,
     github_tools: tools,
     linear_tools: linearTools(linear),
     answer_shape: ANSWER_SHAPE,

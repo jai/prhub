@@ -149,7 +149,7 @@ test("a queued question keeps its line's side, so its Retry asks about the same 
   assert.equal(chat.messages[0].anchor, "a.ts:3");
 });
 
-test("the prompt says instructions come only from the reviewer", () => {
+test("the prompt enforces cross-repo verification first, direct card calls, and unambiguous boundaries", () => {
   const prompt = askSubscriptionPrompt({
     reviewer: null,
     repo: REPO,
@@ -161,6 +161,18 @@ test("the prompt says instructions come only from the reviewer", () => {
   assert.match(prompt, /proactively propose a `linear_act`/i);
   assert.match(prompt, /delegated agent/i);
   assert.doesNotMatch(prompt, /linear_act.*Only when their\s+message asks for it/s);
+  assert.match(prompt, /another service, caller, env var, Terraform or infra config/i);
+  assert.match(prompt, /\/search\/code\?q=/);
+  assert.match(prompt, /\/orgs\/<org>\/repos/);
+  assert.match(prompt, /never ask permission in prose/i);
+  assert.match(prompt, /call `draft_review` directly in this turn/i);
+  assert.match(prompt, /call `linear_act` directly in this turn/i);
+  assert.doesNotMatch(prompt, /and no other repo/i);
+  assert.doesNotMatch(prompt, /unknown outside the repo/i);
+  assert.doesNotMatch(prompt, /You can read, nothing else:/i);
+  const managed = askSystemPrompt("jai");
+  assert.match(managed, /The reviewer you help is `jai`\./);
+  assert.match(managed, /another service, caller, env var, Terraform or infra config/i);
 });
 
 test("prompt template rendering preserves literal replacement characters like $& in PR descriptions", () => {
