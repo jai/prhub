@@ -1,14 +1,28 @@
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
-import { defineConfig } from "vitest/config";
+import { defineConfig, type Plugin } from "vitest/config";
 
 // Every project runs its files in a random order, and undoes stubbed globals and mocks after each test.
 const shared = { sequence: { shuffle: true }, unstubGlobals: true, restoreMocks: true };
+
+/** Matches Wrangler's `Text` rule for `*.md` prompt imports so tests and deploys load the same files. */
+function markdownText(): Plugin {
+  return {
+    name: "markdown-text",
+    transform(code, id) {
+      if (id.endsWith(".md")) {
+        return { code: `export default ${JSON.stringify(code)};`, map: null };
+      }
+      return null;
+    },
+  };
+}
 
 export default defineConfig({
   test: {
     projects: [
       {
         // Plain Node: `cloudflare:*` modules can't load, and the network is blocked.
+        plugins: [markdownText()],
         test: {
           ...shared,
           name: "unit",
@@ -19,6 +33,7 @@ export default defineConfig({
       },
       {
         // Node with in-memory SQLite and fixture files; the network is blocked.
+        plugins: [markdownText()],
         test: {
           ...shared,
           name: "integration-node",
@@ -30,6 +45,7 @@ export default defineConfig({
       {
         // The real Worker runtime (workerd) with local bindings. No deployment credentials, services or containers.
         plugins: [
+          markdownText(),
           cloudflareTest({
             main: "./src/index.ts",
             miniflare: {

@@ -6,6 +6,7 @@
   "account_id": "__CLOUDFLARE_ACCOUNT_ID__",
   "main": "../worker/src/index.ts",
   "compatibility_date": "2026-09-01",
+  "rules": [{ "type": "Text", "globs": ["**/*.md"], "fallthrough": true }],
   "workers_dev": true,
   "observability": { "enabled": true },
   // Every minute: compare with GitHub, read what changed, push when due.

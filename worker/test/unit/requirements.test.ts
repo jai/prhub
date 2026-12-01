@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
-import { summaryOf } from "../../src/ai.ts";
+import { KEY_LINES_SYSTEM, REQUIREMENTS_SYSTEM, summaryOf } from "../../src/ai.ts";
 import { repoOf, type Sha } from "../../src/ids.ts";
 import { runAiJob } from "../../src/ai-run.ts";
 import type { Env } from "../../src/env.ts";
@@ -136,12 +136,14 @@ test("a PR whose branch names one ticket is checked against it, the ticket in th
     sent[0].prompt,
     /<ticket>\nCORE-12: Sync holidays\n\nEvery weekday, Fridays too.\n<\/ticket>/,
   );
+  assert.equal(sent[0].system, `${KEY_LINES_SYSTEM}\n\n${REQUIREMENTS_SYSTEM}`);
   assert.match(sent[0].system, /requirements/);
 });
 
 test("a branch key Linear lacks is no ticket; two it has are multiple, with no ticket in the prompt", async () => {
   const none = await keyLinesFor("fix-12", {});
   assert.equal(none.requirements, undefined);
+  assert.equal(none.sent[0].system, KEY_LINES_SYSTEM);
   assert.doesNotMatch(none.sent[0].prompt, /<ticket>/);
   assert.doesNotMatch(JSON.stringify(none.sent[0].schema), /requirements/);
 
