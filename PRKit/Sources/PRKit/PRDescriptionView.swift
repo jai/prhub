@@ -153,7 +153,7 @@ struct PRDescriptionView: View {
         }
     }
 
-    /// The circular ellipsis label picker, regular label chips, and Quick Labels checkboxes.
+    /// Regular label chips, the circular ellipsis label picker after them, and Quick Labels checkboxes.
     private var labels: some View {
         PRHeaderLabels(session: session, detail: detail)
     }

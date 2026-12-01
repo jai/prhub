@@ -24,12 +24,19 @@ enum PRSamplePage {
     )
 
     /// The PR's detail. `opened` is its `createdAt`; a Worker that does not say when leaves it out.
-    static func detail(opened: Date? = nil, tickets: [PRListTicket] = [], body: String = "") throws -> PullRequestDetail {
+    static func detail(
+        opened: Date? = nil,
+        tickets: [PRListTicket] = [],
+        labels: [PullRequestDetail.Label] = [],
+        body: String = ""
+    ) throws -> PullRequestDetail {
         var object: [String: Any] = [
             "url": "https://github.com/acme/web/pull/412", "head": "sample-412", "base": "main",
             "headBranch": "mona/sample-412", "author": ["login": "mona", "avatarUrl": NSNull()], "isAuthor": false,
             "body": body, "additions": 14, "deletions": 1, "changedFiles": 2, "reviewDecision": NSNull(),
-            "mergeState": "CLEAN", "labels": [[String: Any]](), "checks": [[String: Any]](),
+            "mergeState": "CLEAN",
+            "labels": labels.map { ["name": $0.name, "color": $0.color] },
+            "checks": [[String: Any]](),
             "comments": ["nodes": [[String: Any]]()], "reviews": ["nodes": [[String: Any]]()],
             "reviewThreads": ["nodes": [[String: Any]]()], "title": title,
         ]

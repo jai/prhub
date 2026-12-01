@@ -103,6 +103,92 @@ struct PRPageHeaderRenderingTests {
         #expect(heightWith >= heightWithout, "the header makes room for quick label checkboxes")
     }
 
+    private func renderHeaderLabels(
+        _ labels: [PullRequestDetail.Label],
+        defaults: UserDefaults,
+        named name: String
+    ) async throws -> Bitmap {
+        let detail = try PRSamplePage.detail(labels: labels)
+        let (session, _) = try await PRSamplePage.session(detail)
+        session.labelEditing.load = .ready(PRRepoLabels(labels: PRSampleSet.sampleLabels, canEdit: true))
+        let view = PRHeaderLabels(session: session, detail: detail)
+            .padding(Space.md)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Color.groundPage)
+            .defaultAppStorage(defaults)
+        let window = try DrawnWindow(view, size: CGSize(width: 393, height: 120), in: .light)
+        defer { window.close() }
+        return try await window.picture(named: name)
+    }
+
+    @Test func labelMenuButtonRendersAfterLabelChips() async throws {
+        let suiteName = "PRPageHeaderRenderingTests.LabelOrder.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let labels = [
+            PullRequestDetail.Label(name: "size/L", color: "e11d48"),
+            PullRequestDetail.Label(name: "ai-assisted", color: "0e8a16"),
+        ]
+        let chipsAndMenu = try await renderHeaderLabels(labels, defaults: defaults, named: "pr-labels-chips-and-menu")
+
+        let background = chipsAndMenu[0, 0]
+        var allColumns: [Int] = []
+        var firstChipColumns: [Int] = []
+        var lastChipColumns: [Int] = []
+        for row in 0 ..< chipsAndMenu.height {
+            for col in 0 ..< chipsAndMenu.width {
+                let pixel = chipsAndMenu[col, row]
+                if pixel.distance(to: background) >= 24 {
+                    allColumns.append(col)
+                }
+                if pixel.red > pixel.green + 15, pixel.red > pixel.blue + 15 {
+                    firstChipColumns.append(col)
+                }
+                if pixel.green > pixel.red + 15, pixel.green > pixel.blue + 15 {
+                    lastChipColumns.append(col)
+                }
+            }
+        }
+
+        let allMinX = try #require(allColumns.min(), "label strip draws content")
+        let allMaxX = try #require(allColumns.max())
+        let firstChipMinX = try #require(firstChipColumns.min(), "first label chip draws")
+        let firstChipMaxX = try #require(firstChipColumns.max())
+        let lastChipMinX = try #require(lastChipColumns.min(), "last label chip draws")
+        let lastChipMaxX = try #require(lastChipColumns.max())
+
+        #expect(
+            firstChipMinX - allMinX <= 6,
+            "first label chip starts at the strip's leading edge (\(firstChipMinX) vs \(allMinX)), not after the ellipsis button"
+        )
+        #expect(firstChipMaxX < lastChipMinX, "second chip follows the first (\(firstChipMaxX) < \(lastChipMinX))")
+        #expect(
+            allMaxX > lastChipMaxX + 20,
+            "ellipsis button draws after the last chip (strip ends at \(allMaxX), last chip ends at \(lastChipMaxX))"
+        )
+        #expect(
+            allMaxX < chipsAndMenu.width - 40,
+            "ellipsis button sits right after the chips (\(allMaxX) < \(chipsAndMenu.width - 40)), not pinned to the far right"
+        )
+    }
+
+    @Test func labelMenuButtonStaysVisibleWithZeroLabels() async throws {
+        let suiteName = "PRPageHeaderRenderingTests.EmptyLabels.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let emptyWithMenu = try await renderHeaderLabels([], defaults: defaults, named: "pr-labels-empty-menu")
+        let emptyBackground = emptyWithMenu[0, 0]
+        var emptyMenuPixels = 0
+        for row in 0 ..< emptyWithMenu.height {
+            for col in 0 ..< emptyWithMenu.width where emptyWithMenu[col, row].distance(to: emptyBackground) >= 24 {
+                emptyMenuPixels += 1
+            }
+        }
+        #expect(emptyMenuPixels > 20, "ellipsis button stays visible with zero labels: \(emptyMenuPixels) pixels")
+    }
+
     @Test(arguments: [ColorScheme.light, .dark])
     func ticketWarningChipsRenderOnFlaggedTicketsInTheHeader(_ scheme: ColorScheme) async throws {
         let suiteName = "PRPageHeaderRenderingTests.Warnings.\(UUID().uuidString)"

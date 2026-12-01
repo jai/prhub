@@ -25,6 +25,10 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         let edit = app.buttons["pr-labels-edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Ellipsis labels button, in the PR's header")
         XCTAssertTrue(chip("sample").exists, "the PR's own label, as a chip")
+        XCTAssertGreaterThanOrEqual(
+            edit.frame.minX, chip("sample").frame.maxX,
+            "the ellipsis button sits after the label chip"
+        )
         XCTAssertFalse(chip("bug").exists)
 
         // On: checked at once in the dropdown popover, and a chip on the page once it is closed.
@@ -40,6 +44,11 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         closeTheList()
         XCTAssertTrue(chip("bug").waitForExistence(timeout: 5), "its chip, on the PR's page")
         XCTAssertTrue(chip("sample").exists, "beside the one the PR came with")
+        let lastChipMaxX = max(chip("sample").frame.maxX, chip("bug").frame.maxX)
+        XCTAssertGreaterThanOrEqual(
+            edit.frame.minX, lastChipMaxX,
+            "the ellipsis button stays after the last label chip"
+        )
         XCTAssertEqual(edit.label, "Labels", "the ellipsis button keeps its accessibility label")
 
         // Off: its check goes at once, and its chip leaves the page.

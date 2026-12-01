@@ -2,9 +2,9 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// The PR header's labels area: a circular outlined ellipsis button that opens the label picker dropdown popover,
-/// regular status chips for non-quick labels, and compact one-tap checkboxes for labels matching Settings → Quick
-/// labels.
+/// The PR header's labels area: regular status chips for non-quick labels, a circular outlined ellipsis button after
+/// them that opens the label picker dropdown popover, and compact one-tap checkboxes for labels matching Settings →
+/// Quick labels.
 struct PRHeaderLabels: View {
     let session: PRSession
     let detail: PullRequestDetail
@@ -22,26 +22,22 @@ struct PRHeaderLabels: View {
             if showsAnything {
                 VStack(alignment: .leading, spacing: Space.sm) {
                     if hasRegularChips {
-                        HStack(spacing: Space.sm) {
+                        FlowLayout(spacing: Space.xs) {
+                            if isSlop {
+                                StatusChip(text: "AI trash", tint: Color.toneBad)
+                                    .accessibilityIdentifier("pr-ai-slop")
+                            }
+                            ForEach(regular) { label in
+                                StatusChip(
+                                    text: label.name,
+                                    tint: GitHubLabelColor(hex: label.color)
+                                        .readable(dark: colorScheme == .dark).color
+                                )
+                                .accessibilityIdentifier("pr-label-chip-\(label.name)")
+                                .transition(.fold)
+                            }
                             if session.offersLabelEditing {
                                 PRLabelMenuButton(session: session)
-                            }
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: Space.xs) {
-                                    if isSlop {
-                                        StatusChip(text: "AI trash", tint: Color.toneBad)
-                                            .accessibilityIdentifier("pr-ai-slop")
-                                    }
-                                    ForEach(regular) { label in
-                                        StatusChip(
-                                            text: label.name,
-                                            tint: GitHubLabelColor(hex: label.color)
-                                                .readable(dark: colorScheme == .dark).color
-                                        )
-                                        .accessibilityIdentifier("pr-label-chip-\(label.name)")
-                                        .transition(.fold)
-                                    }
-                                }
                             }
                         }
                         if !quickOptions.isEmpty {
@@ -79,11 +75,11 @@ struct PRHeaderLabels: View {
 
     private func quickLabelsRow(_ options: [PRRepoLabels.Label], includesMenu: Bool) -> some View {
         FlowLayout(spacing: Space.xs) {
-            if includesMenu {
-                PRLabelMenuButton(session: session)
-            }
             ForEach(options) { label in
                 PRQuickLabelToggle(session: session, label: label)
+            }
+            if includesMenu {
+                PRLabelMenuButton(session: session)
             }
         }
         .accessibilityElement(children: .contain)
