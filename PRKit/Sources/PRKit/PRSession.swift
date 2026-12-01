@@ -162,6 +162,10 @@ final class PRSession: Hashable {
     var isSendingAsk = false
     /// Why the chat could not be read.
     var askError: PRAskReadProblem?
+    /// Bumped when returning to foreground while idle so the Ask sheet refreshes once (`PRSession+Ask.swift`).
+    var askFollowGeneration = 0
+    /// Runtime handles for the active `followAsk()` loop (`PRSession+Ask.swift`).
+    @ObservationIgnored let askFollow = PRAskFollowControl()
     /// Drafted reviews used on this device so far: a change redraws their cards (`PRSession+Ask.swift`).
     var askReviewsUsed = 0
     /// Linear comments on their way to Linear, by card (`PRSession+Ask.swift`).

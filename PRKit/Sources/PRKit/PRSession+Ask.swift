@@ -9,6 +9,15 @@ extension PRSession {
     static let askHeldPause: Duration = .seconds(1)
     /// The longest wait between reads that keep failing: offline, a read every 2 seconds would keep the radio up.
     static let askPollLongest: Duration = .seconds(30)
+    /// Short pause before the first quiet reconnect retry after a transient socket drop in the foreground.
+    static let askReconnectPause: Duration = .seconds(1)
+    /// Minimum consecutive foreground unreachable failures before surfacing `"Can't reach the Worker"`.
+    static let askUnreachableMinFailures = 2
+    /// Maximum consecutive foreground unreachable failures tolerated silently during fast drops before surfacing.
+    static let askUnreachableMaxQuietFailures = 3
+    /// Minimum elapsed time since the first unreachable failure before surfacing once `askUnreachableMinFailures`
+    /// is met (so slow timeouts surface after 2 failures while fast resume drops get a 3s grace window).
+    static let askUnreachableGrace: Duration = .seconds(3)
 
     /// The wait before the next read: 2 seconds, doubled for each read in a row that failed, at most 30. A second when
     /// the Worker holds it until the chat changes.
@@ -17,6 +26,59 @@ extension PRSession {
             return askHeldPause
         }
         return min(askPollInterval * (1 << min(failures, 5)), askPollLongest)
+    }
+
+    /// Whether Ask live polling should run in `phase`. On iOS, `.inactive` precedes suspension and socket teardown,
+    /// so polling pauses immediately; on macOS, an unfocused visible window stays live until `.background`.
+    static func isAskPollingPhase(_ phase: ScenePhase) -> Bool {
+        #if os(iOS)
+            phase == .active
+        #else
+            phase != .background
+        #endif
+    }
+
+    var isAskPollingActive: Bool {
+        Self.isAskPollingPhase(askFollow.scenePhase)
+    }
+
+    /// Updates the Ask sheet's scene phase: pauses polling on background so suspended sockets do not count as Worker
+    /// outages, and reconnects immediately with zero backoff on return to `.active`.
+    func askScenePhaseChanged(_ phase: ScenePhase) {
+        let previous = askFollow.scenePhase
+        guard phase != previous else {
+            return
+        }
+        askFollow.scenePhase = phase
+        if !Self.isAskPollingPhase(phase) {
+            askFollow.cancelActiveStep()
+        } else if phase == .active {
+            let resumedFromPause = !Self.isAskPollingPhase(previous)
+            if askFollow.isFollowing {
+                if resumedFromPause || askError != nil || askFollow.sleepTask != nil {
+                    wakeAskFollow()
+                }
+            } else if resumedFromPause || askError != nil {
+                askFollowGeneration += 1
+            }
+        }
+    }
+
+    /// Called when device connectivity returns (`PRNetwork.isOnline` becomes `true`): interrupts backoff immediately.
+    func askNetworkReturned() {
+        if askFollow.isFollowing {
+            wakeAskFollow()
+        } else if askError != nil {
+            askFollowGeneration += 1
+        }
+    }
+
+    /// Interrupts any active backoff sleep, in-flight read, or background pause so `followAsk()` reconnects at once
+    /// with zero backoff delay.
+    func wakeAskFollow() {
+        askFollow.reconnectNow = true
+        askFollow.cancelActiveStep()
+        askFollow.resumeWaiter()
     }
 
     /// The chat, about a line when there is one. Words already written go at once, as asked from `origin`.
@@ -219,6 +281,9 @@ extension PRSession {
         do {
             if let read = try await model.readAsk(ref) {
                 askChat = read.chat
+                if askError != nil {
+                    askError = nil
+                }
                 model.askHydrated(
                     ref, chat: read.chat, isOnItsWay: isSendingAsk || askSend.isOnItsWay, isSheetOpen: isShowingAsk
                 )
@@ -230,47 +295,261 @@ extension PRSession {
 
     /// While the sheet shows: the conversation, until the agent has answered. While it works, the Worker holds each read
     /// until the chat changes; one that can't is read every 2 seconds, as is the chat while a question is on its way. A
-    /// read that keeps failing is tried less often (`askPollWait`). A question in the outbox is on its way, not an error.
+    /// transient socket drop retries quietly inside a short grace window, backgrounding pauses polling cleanly, and
+    /// returning to the foreground resets backoff and reconnects immediately.
     func followAsk() async {
-        var failures = 0
-        var version: String?
+        askFollow.run += 1
+        let run = askFollow.run
+        askFollow.isFollowing = true
+        defer { finishAskFollow(run: run) }
+
+        var state = PRAskFollowState()
         // The chat as last read shows at once; the Worker's answer replaces it.
         if askChat == nil {
             askChat = model.keptAskChat(ref)
         }
-        while !Task.isCancelled {
-            do {
-                if let read = try await model.readAsk(ref, after: version) {
-                    version = read.version
-                    withAnimation(AppMotion.swap) {
-                        askChat = read.chat
-                        askError = nil
-                    }
-                    reportAnswerFailure(in: read.chat)
-                } else if askError != nil {
-                    withAnimation(AppMotion.swap) { askError = nil }
+        while !Task.isCancelled, askFollow.run == run {
+            if !isAskPollingActive {
+                await waitUntilAskActive(run: run)
+                guard !Task.isCancelled, askFollow.run == run else {
+                    return
                 }
-                model.askSheetRead(ref, chat: askChat, isOnItsWay: isSendingAsk || askSend.isOnItsWay)
-            } catch {
-                version = nil
-                withAnimation(AppMotion.swap) { askError = PRAskReadProblem(error) }
+                state.resetForReconnect()
+                askFollow.reconnectNow = false
             }
-            if !isSendingAsk {
-                let next = askSend.following(isQueued: model.hasQueuedQuestion(about: ref), isOnline: model.isOnline())
-                if next != askSend {
-                    withAnimation(AppMotion.swap) { askSend = next }
-                }
+            if askFollow.reconnectNow {
+                state.resetForReconnect()
+                askFollow.reconnectNow = false
             }
-            // A failed read is read again: the chat shows once the Worker answers.
-            guard askChat?.isWorking == true || isSendingAsk || askSend.isOnItsWay || askError != nil else {
+            let outcome = await performAskFollowStep(state: &state, run: run)
+            guard outcome != .stopped, !Task.isCancelled, askFollow.run == run else {
                 return
             }
-            failures = askError == nil ? 0 : failures + 1
-            if isSendingAsk || askSend.isOnItsWay {
-                version = nil
+            if outcome == .retryNow {
+                continue
             }
-            try? await model.sleep(Self.askPollWait(afterFailures: failures, isHeld: version != nil))
+            syncAskSendFromOutbox()
+            // A failed or grace-window read is read again: the chat shows once the Worker answers.
+            guard askChat?.isWorking == true || isSendingAsk || askSend.isOnItsWay
+                || askError != nil || state.hasPendingRetry
+            else {
+                return
+            }
+            let isSending = isSendingAsk || askSend.isOnItsWay
+            if isSending {
+                state.version = nil
+            }
+            await sleepAsk(for: state.nextWait(askError: askError, isSending: isSending), run: run)
         }
+    }
+
+    private enum AskStepOutcome {
+        case completed, retryNow, stopped
+    }
+
+    private func performAskFollowStep(state: inout PRAskFollowState, run: Int) async -> AskStepOutcome {
+        do {
+            if let read = try await performAskRead(after: state.version, run: run) {
+                state.recordSuccess(version: read.version)
+                askFollow.reconnectNow = false
+                withAnimation(AppMotion.swap) {
+                    askChat = read.chat
+                    askError = nil
+                }
+                reportAnswerFailure(in: read.chat)
+            } else {
+                state.recordSuccess(version: state.version)
+                askFollow.reconnectNow = false
+                if askError != nil {
+                    withAnimation(AppMotion.swap) { askError = nil }
+                }
+            }
+            model.askSheetRead(ref, chat: askChat, isOnItsWay: isSendingAsk || askSend.isOnItsWay)
+            return .completed
+        } catch {
+            guard !Task.isCancelled, askFollow.run == run else {
+                return .stopped
+            }
+            if !isAskPollingActive {
+                state.resetForReconnect()
+                return .retryNow
+            }
+            if askFollow.reconnectNow {
+                askFollow.reconnectNow = false
+                state.resetForReconnect()
+                return .retryNow
+            }
+            let problem = PRAskReadProblem(error)
+            let shown = state.recordFailure(problem, now: model.now(), currentError: askError)
+            if askError != shown {
+                withAnimation(AppMotion.swap) { askError = shown }
+            }
+            return .completed
+        }
+    }
+
+    private func syncAskSendFromOutbox() {
+        guard !isSendingAsk else {
+            return
+        }
+        let next = askSend.following(isQueued: model.hasQueuedQuestion(about: ref), isOnline: model.isOnline())
+        if next != askSend {
+            withAnimation(AppMotion.swap) { askSend = next }
+        }
+    }
+
+    private func performAskRead(after version: String?, run: Int) async throws -> (chat: PRAskChat, version: String?)? {
+        let ref = ref
+        let model = model
+        let task = Task { @MainActor in
+            try await model.readAsk(ref, after: version)
+        }
+        askFollow.readTask = task
+        defer {
+            if askFollow.run == run, askFollow.readTask == task {
+                askFollow.readTask = nil
+            }
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+
+    private func sleepAsk(for duration: Duration, run: Int) async {
+        guard !Task.isCancelled, askFollow.run == run, !askFollow.reconnectNow, isAskPollingActive else {
+            return
+        }
+        let sleep = model.sleep
+        let task = Task<Void, Never> {
+            _ = try? await sleep(duration)
+        }
+        askFollow.sleepTask = task
+        await withTaskCancellationHandler {
+            await task.value
+        } onCancel: {
+            task.cancel()
+        }
+        if askFollow.run == run, askFollow.sleepTask == task {
+            askFollow.sleepTask = nil
+        }
+    }
+
+    private func waitUntilAskActive(run: Int) async {
+        while !Task.isCancelled, askFollow.run == run, !isAskPollingActive {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                    if Task.isCancelled || askFollow.run != run || isAskPollingActive {
+                        continuation.resume()
+                        return
+                    }
+                    askFollow.resumeWait = continuation
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in
+                    self?.askFollow.resumeWaiter()
+                }
+            }
+        }
+    }
+
+    private func finishAskFollow(run: Int) {
+        guard askFollow.run == run else {
+            return
+        }
+        askFollow.isFollowing = false
+        askFollow.cancelActiveStep()
+        askFollow.resumeWaiter()
+    }
+}
+
+/// Runtime task handles and scene-phase state for `PRSession.followAsk()`.
+@MainActor
+final class PRAskFollowControl {
+    var scenePhase = ScenePhase.active
+    var run = 0
+    var isFollowing = false
+    var readTask: Task<(chat: PRAskChat, version: String?)?, any Error>?
+    var sleepTask: Task<Void, Never>?
+    var resumeWait: CheckedContinuation<Void, Never>?
+    var reconnectNow = false
+
+    func cancelActiveStep() {
+        readTask?.cancel()
+        readTask = nil
+        sleepTask?.cancel()
+        sleepTask = nil
+    }
+
+    func resumeWaiter() {
+        guard let wait = resumeWait else {
+            return
+        }
+        resumeWait = nil
+        wait.resume()
+    }
+}
+
+/// Per-loop retry and transient-disconnect grace state for `PRSession.followAsk()`.
+@MainActor
+private struct PRAskFollowState {
+    var backoffFailures = 0
+    var unreachableFailures = 0
+    var firstUnreachableAt: ContinuousClock.Instant?
+    var version: String?
+
+    var hasPendingRetry: Bool {
+        unreachableFailures > 0
+    }
+
+    mutating func resetForReconnect() {
+        backoffFailures = 0
+        unreachableFailures = 0
+        firstUnreachableAt = nil
+        version = nil
+    }
+
+    mutating func recordSuccess(version: String?) {
+        self.version = version
+        backoffFailures = 0
+        unreachableFailures = 0
+        firstUnreachableAt = nil
+    }
+
+    /// Returns the error to display (`nil` while inside the transient-disconnect grace window).
+    mutating func recordFailure(
+        _ problem: PRAskReadProblem, now: ContinuousClock.Instant, currentError: PRAskReadProblem?
+    ) -> PRAskReadProblem? {
+        version = nil
+        guard problem == .unreachable else {
+            unreachableFailures = 0
+            firstUnreachableAt = nil
+            backoffFailures += 1
+            return problem
+        }
+        unreachableFailures += 1
+        if firstUnreachableAt == nil {
+            firstUnreachableAt = now
+        }
+        let elapsed = firstUnreachableAt.map { now - $0 } ?? .zero
+        let isSustained = unreachableFailures >= PRSession.askUnreachableMaxQuietFailures
+            || (unreachableFailures >= PRSession.askUnreachableMinFailures && elapsed >= PRSession.askUnreachableGrace)
+        if isSustained || currentError == .unreachable {
+            backoffFailures += 1
+            return .unreachable
+        }
+        return nil
+    }
+
+    func nextWait(askError: PRAskReadProblem?, isSending: Bool) -> Duration {
+        if askError != nil {
+            return PRSession.askPollWait(afterFailures: backoffFailures)
+        }
+        if unreachableFailures > 0 {
+            return unreachableFailures == 1 ? PRSession.askReconnectPause : PRSession.askPollInterval
+        }
+        return PRSession.askPollWait(afterFailures: 0, isHeld: !isSending && version != nil)
     }
 }
 

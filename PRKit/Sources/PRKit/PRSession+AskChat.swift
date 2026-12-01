@@ -18,6 +18,12 @@ extension PRSession {
         askSend == .idle && askChat?.isWorking == true
     }
 
+    /// Whether the Ask sheet should show the live working spinner: hidden while a sustained read error is displayed
+    /// so `"Reading the repo…"` never contradicts `"Can't reach the Worker"`.
+    var showsAskWorkingIndicator: Bool {
+        isAskWorking && askError == nil
+    }
+
     /// How far his question at `index` of `askMessages` got: one tick once the Worker has it, two once the agent has
     /// it, as working on it or answering it shows. None while it is on its way, or when it could not reach the agent.
     func askTicks(at index: Int) -> DeliveryTicks? {

@@ -69,7 +69,7 @@ struct PRAskSheet: View {
             header: { EmptyView() },
             footer: {
                 status
-                    .animation(AppMotion.fold, value: isWorking)
+                    .animation(AppMotion.fold, value: session.showsAskWorkingIndicator)
                     .animation(AppMotion.swap, value: session.askSend)
             },
             composer: { composer }
@@ -215,7 +215,11 @@ struct PRAskSheet: View {
 
     @ViewBuilder private var chatStatus: some View {
         if isWorking {
-            ChatWorkingLine(activity: session.askChat?.activity ?? "Thinking", identifier: "pr-ask-working")
+            if session.showsAskWorkingIndicator {
+                ChatWorkingLine(activity: session.askChat?.activity ?? "Thinking", identifier: "pr-ask-working")
+            } else {
+                Color.clear.frame(height: 0)
+            }
         } else if let problem = session.askChat?.problem {
             if session.askChat?.unsentQuestion != nil {
                 failure(problem)
@@ -495,16 +499,47 @@ struct PRAskLinearCommentCard: View {
     }
 }
 
+private struct PRAskFollowKey: Equatable {
+    let needsFollow: Bool
+    let generation: Int
+}
+
+private struct PRAskSheetLifecycle: ViewModifier {
+    let session: PRSession
+    let onAppear: () -> Void
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var followKey: PRAskFollowKey {
+        PRAskFollowKey(
+            needsFollow: session.askChat?.isWorking == true || session.isSendingAsk || session.askSend.isOnItsWay,
+            generation: session.askFollowGeneration
+        )
+    }
+
+    func body(content: Content) -> some View {
+        content
+            // Follows from each send too: a question sets the agent working after the first read has ended.
+            .task(id: followKey) {
+                await session.followAsk()
+            }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                session.askScenePhaseChanged(phase)
+            }
+            .onChange(of: session.model.network.isOnline) { wasOnline, isOnline in
+                if isOnline, !wasOnline {
+                    session.askNetworkReturned()
+                }
+            }
+            .presentedScrollMargins()
+            .askSheetSize()
+            .onAppear(perform: onAppear)
+            .onDisappear { session.askSheetClosed() }
+    }
+}
+
 private extension View {
     func askSheetLifecycle(session: PRSession, isWorking _: Bool, onAppear: @escaping () -> Void) -> some View {
-        // Follows from each send too: a question sets the agent working after the first read has ended.
-        task(id: session.askChat?.isWorking == true || session.isSendingAsk || session.askSend.isOnItsWay) {
-            await session.followAsk()
-        }
-        .presentedScrollMargins()
-        .askSheetSize()
-        .onAppear(perform: onAppear)
-        .onDisappear { session.askSheetClosed() }
+        modifier(PRAskSheetLifecycle(session: session, onAppear: onAppear))
     }
 
     @ViewBuilder func askSheetSize() -> some View {

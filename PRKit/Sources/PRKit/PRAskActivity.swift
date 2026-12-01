@@ -83,11 +83,21 @@ extension PRsModel {
                         return
                     }
                 } catch {
+                    guard !Task.isCancelled else {
+                        return
+                    }
                     failures += 1
                     version = nil
                 }
                 try? await sleep(PRSession.askPollWait(afterFailures: failures, isHeld: version != nil))
             }
+        }
+    }
+
+    /// Wakes every background Ask chat follower (on foreground resume or network return) so none sit in backoff.
+    func wakeAskAwayFollows() {
+        for ref in Array(askAwayFollows.keys) {
+            followAskAway(ref)
         }
     }
 

@@ -161,7 +161,10 @@ final class PRsModel {
         }
         mirror = PRMirror(files: files, client: client, shown: saved)
         isOnline = { [network] in network.isOnline }
-        network.onReturn = { [weak self] in self?.pendingSync.syncAll() }
+        network.onReturn = { [weak self] in
+            self?.pendingSync.syncAll()
+            self?.wakeAskAwayFollows()
+        }
     }
 
     /// On disk: the mirror in `directory`, the app's caches unless the host names its own (`PRKitStorage.onDisk`).
@@ -238,6 +241,9 @@ final class PRsModel {
         if samples != nil {
             onEvent(.synced(trigger, .unchanged))
             return .unchanged
+        }
+        if trigger == .foreground {
+            wakeAskAwayFollows()
         }
         if trigger == .pull, let listing {
             return await listing.value
