@@ -25,9 +25,11 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         let edit = app.buttons["pr-labels-edit"]
         XCTAssertTrue(edit.waitForExistence(timeout: 10), "Ellipsis labels button, in the PR's header")
         XCTAssertTrue(chip("sample").exists, "the PR's own label, as a chip")
-        XCTAssertGreaterThanOrEqual(
-            edit.frame.minX, chip("sample").frame.maxX,
-            "the ellipsis button sits after the label chip"
+        // PRCircleOutlineButtonStyle expands the 28 pt circle's tap area by Space.sm (8 pt) via contentShape,
+        // so its accessibility frame reaches 4 pt across the Space.xs FlowLayout gap while its center sits after the chip.
+        XCTAssertGreaterThan(
+            edit.frame.midX, chip("sample").frame.maxX,
+            "the ellipsis button (\(edit.frame)) sits after the label chip (\(chip("sample").frame))"
         )
         XCTAssertFalse(chip("bug").exists)
 
@@ -45,9 +47,9 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         XCTAssertTrue(chip("bug").waitForExistence(timeout: 5), "its chip, on the PR's page")
         XCTAssertTrue(chip("sample").exists, "beside the one the PR came with")
         let lastChipMaxX = max(chip("sample").frame.maxX, chip("bug").frame.maxX)
-        XCTAssertGreaterThanOrEqual(
-            edit.frame.minX, lastChipMaxX,
-            "the ellipsis button stays after the last label chip"
+        XCTAssertGreaterThan(
+            edit.frame.midX, lastChipMaxX,
+            "the ellipsis button (\(edit.frame)) stays after the last label chip (maxX \(lastChipMaxX))"
         )
         XCTAssertEqual(edit.label, "Labels", "the ellipsis button keeps its accessibility label")
 
