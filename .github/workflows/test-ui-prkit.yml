@@ -8,11 +8,19 @@
 name: test-ui-prkit
 
 on:
+  # A push to main that changes this component runs its UI tests on every device, as a release candidate does.
+  push:
+    branches: [main]
+    paths: ["PRKit/**", "Package.swift", "Package.resolved", "Makefile", ".github/workflows/test-ui-prkit.yml"]
   workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: check-test-ui-prkit-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
   test-ui-prkit:

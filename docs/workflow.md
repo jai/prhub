@@ -6,7 +6,7 @@ PRHub's CI follows Jai's personal CI standard ([personal-ci-standard.md](https:/
 
 - **GitHub-hosted Ubuntu** runs everything that needs no Mac: `lint-ios` and `lint-prkit` (on `ubuntu-24.04`: SwiftLint's Linux build needs libxml2.so.2), `lint-worker`, `lint-workflows`, `test-unit-worker`, `test-integration-worker`, `generate-release-candidate`, the `release` job of `release`, `deploy-worker` and `notify-update-available`. GitHub discards each VM after its job.
 - **GitHub-hosted Macs** (`runs-on: xcode-27`) run the Mac work: `build-ios`, the `swift test` workflows, `test-ui-ios`, `test-ui-prkit` and `test-ui-mac`. GitHub discards each VM after its job (see "Disk use").
-- Only pushes to `main`, RC tags, the clock and a dispatch of `test-ui-mac` or `test-ui-prkit` (on a branch, to prove a change before it lands) start workflows. No workflow runs on a pull request, so no fork's code reaches the home lab.
+- Only pushes to `main`, RC tags, the clock and a dispatch of `test-ui-mac` or `test-ui-prkit` (on a branch, to prove a change before it lands) start workflows. A push runs the UI tests of the component it changed: `app/**` runs `test-ui-ios` and `test-ui-mac`, `PRKit/**` runs `test-ui-prkit`, on every device, as a release candidate does. Each app or kit runs only its own UI tests (Jai, 2026-12-03). No workflow runs on a pull request, so no fork's code reaches the home lab.
 - **This repo is public, so every job runs on GitHub's runners, never on Jai's Macs** (Jai, 2026-11-25). That includes the Mac UI tests, which control the screen of the Mac they run on.
 
 ## Components
@@ -40,9 +40,9 @@ Each test workflow runs one test layer of one component. Each push workflow runs
 
 | Component | Lint | Unit | Integration | UI | Deploy |
 | --- | --- | --- | --- | --- | --- |
-| `ios` | `lint-ios` (with `build-ios`): push, RC | `test-unit-ios`: push, RC | `test-integration-ios`: push, RC | `test-ui-ios`, `test-ui-mac`: RC | Xcode Cloud: `ios-v` tag |
+| `ios` | `lint-ios` (with `build-ios`): push, RC | `test-unit-ios`: push, RC | `test-integration-ios`: push, RC | `test-ui-ios`, `test-ui-mac`: push, RC | Xcode Cloud: `ios-v` tag |
 | `worker` | `lint-worker`: push, RC | `test-unit-worker`: push, RC | `test-integration-worker`: push, RC | | `deploy-worker`: `worker-v` tag |
-| `prkit` | `lint-prkit`: push, prkit RC | `test-unit-prkit`: push, prkit RC | `test-integration-prkit`: push, prkit RC | `test-ui-prkit`: prkit RC | None: apps get the `v` tag with Swift Package Manager |
+| `prkit` | `lint-prkit`: push, prkit RC | `test-unit-prkit`: push, prkit RC | `test-integration-prkit`: push, prkit RC | `test-ui-prkit`: push, prkit RC | None: apps get the `v` tag with Swift Package Manager |
 
 - **Unit**: `swift test` on `PRHubUnitTests` and `PRKitUnitTests`; Vitest project `unit` in `worker/` and `agent/`. No app host, storage or network.
 - **Integration**: `swift test` on `PRHubIntegrationTests` (persistence, Keychain, contract fixtures) and `PRKitIntegrationTests` (persistence, contract fixtures, bundled fonts, and the AppKit checks of `PRKit/Tests/PRKitRenderingTests`); Vitest projects `integration-node` and `integration-runtime` (workerd) in `worker/`, and `integration` in `agent/` (a real git and a local server). Outside services are stubbed.
@@ -113,7 +113,6 @@ Each names what it changes, why, and Jai's approval.
 - **`lint-ios` has a second job, `build-ios`**, and `make build-ios` is a target Part 1 does not list. Part 1 asks for builds of every shipped target on each push, and has no build workflow. Approved by Jai, 2026-11-29.
 - **`test-ui-mac.yml`** is a separate workflow outside the standard table so Mac desktop UI runs alongside Simulator UI without requiring a Simulator. Approved by Jai, 2026-11-29.
 - **`resolve-packages.yml`** runs on `renovate/**` branches to keep root and app `Package.resolved` lockfiles synchronized before checks run (Renovate Swift model). Approved by Jai, 2026-11-29.
-- **`test-ui-ios`, `test-ui-mac` and `test-ui-prkit` run on RCs only** (plus manual dispatch for `test-ui-mac`/`test-ui-prkit`), not on `main` pushes, to stay within hosted Mac runtime budgets. Approved by Jai, 2026-11-29.
 - **`test-ui-ios` and `test-ui-prkit` also run their app-hosted rendering plans.** Its checks are UI-layer: they need the app on a Simulator. Folding it in keeps one make target per workflow, and the release still gates it. Approved by Jai, 2026-11-29.
 - **`notify-update-available` runs `release/app-latest.test.mjs` before each run.** `release/` belongs to no component, so no test workflow covers it. Approved by Jai, 2026-11-29.
 - **The `release` job confirms Xcode Cloud's run before the GitHub Release, and runs `release/confirm-xcode-cloud-run.test.mjs` before it tags an `ios` release.** Part 1 has the tag start Xcode Cloud and checks nothing. Approved by Jai, 2026-11-25 ("Yes, but keep it clean").
