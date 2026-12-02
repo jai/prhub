@@ -492,7 +492,13 @@ export function readsAsAnyone(path: string, init: RequestInit): boolean {
   if (method !== "POST" || path !== "/graphql" || typeof init.body !== "string") {
     return false;
   }
-  const { query } = JSON.parse(init.body) as { query?: unknown };
+  let parsed: { query?: unknown } | null = null;
+  try {
+    parsed = JSON.parse(init.body) as { query?: unknown } | null;
+  } catch {
+    return false;
+  }
+  const query = parsed?.query;
   return typeof query === "string" && !/\bmutation\b/.test(query) && !/\bviewer/.test(query);
 }
 
@@ -557,6 +563,29 @@ export function sendToGitHub(
 
 export function postToGitHub(path: string, body: object, env: Env): Promise<Response> {
   return sendToGitHub("POST", path, body, env);
+}
+
+/**
+ * One arbitrary GitHub REST or GraphQL request as the owner's configured token (or the read token for non-viewer
+ * read-only queries), redirects not followed. Used by Ask's `github_api` tool.
+ */
+export function requestGitHub(
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body: unknown,
+  env: Env,
+): Promise<Response> {
+  const hasBody = method !== "GET" && body !== undefined;
+  return github(path, env, "application/vnd.github+json", {
+    method,
+    redirect: "manual",
+    signal: AbortSignal.timeout(60_000),
+    headers: {
+      "X-GitHub-Api-Version": "2022-11-28",
+      ...(hasBody ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(hasBody ? { body: JSON.stringify(body) } : {}),
+  });
 }
 
 /**

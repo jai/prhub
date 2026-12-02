@@ -86,12 +86,20 @@ test("the git tool runs a read in the checkout, refuses a write itself, and keep
   assert.match(linearActDesc, /delegated agent or assignee/i);
   assert.match(linearActDesc, /after checking relevant accessible repos/i);
   assert.match(linearActDesc, /never ask permission in prose/i);
+  assert.match(linearActDesc, /post: true/i);
   assert.doesNotMatch(linearActDesc, /Only when the reviewer asked for it/i);
   assert.doesNotMatch(linearActDesc, /unknown outside the repo/i);
-  for (const name of ["linear_issue", "linear_search"]) {
+  const draftReviewDesc = server.instance._registeredTools.draft_review.description;
+  assert.match(draftReviewDesc, /Never call draft_review when the reviewer asks you to submit/i);
+  const githubActDesc = server.instance._registeredTools.github_act.description;
+  assert.match(githubActDesc, /REQUEST_CHANGES/);
+  assert.match(githubActDesc, /label_add/);
+  assert.match(githubActDesc, /pending_submit/);
+  for (const name of ["linear_issue", "linear_search", "linear_api"]) {
     assert.equal(server.instance._registeredTools[name], undefined, `${name} needs the Worker`);
   }
   const asked = [];
+  const githubCalls = [];
   const reading = readTools({
     prDir: cwd,
     prRepo: "acme/api",
@@ -99,9 +107,16 @@ test("the git tool runs a read in the checkout, refuses a write itself, and keep
     scope: root,
     token: null,
     locked: (_, f) => f(),
-    askWorker: async (one) => {
-      asked.push(one);
+    askWorker: async (one, channel) => {
+      asked.push({ one, channel });
       return { text: "ENG-12: Retry uploads twice", isError: false };
+    },
+    askGitHub: async (one, channel) => {
+      githubCalls.push({ one, channel });
+      return {
+        text: "Requested changes on GitHub: https://github.com/acme/api/pull/7#pullrequestreview-1",
+        isError: false,
+      };
     },
   }).instance._registeredTools;
   const issue = await (reading.linear_issue.handler ?? reading.linear_issue.callback)(
@@ -110,9 +125,36 @@ test("the git tool runs a read in the checkout, refuses a write itself, and keep
   );
   assert.equal(issue.content[0].text, "ENG-12: Retry uploads twice");
   await (reading.linear_search.handler ?? reading.linear_search.callback)({ text: "retry" }, {});
+  await (reading.linear_api.handler ?? reading.linear_api.callback)(
+    { query: "mutation { __typename }" },
+    {},
+  );
+  await (reading.github_act.handler ?? reading.github_act.callback)(
+    { action: { kind: "review", event: "REQUEST_CHANGES", body: "Fix null check." } },
+    {},
+  );
+  await (reading.github_api.handler ?? reading.github_api.callback)(
+    { method: "POST", path: "/repos/acme/api/pulls/7/reviews", body: { event: "REQUEST_CHANGES" } },
+    {},
+  );
   assert.deepEqual(asked, [
-    { tool: "issue", key: "ENG-12" },
-    { tool: "search", text: "retry" },
+    { channel: "linear", one: { tool: "issue", key: "ENG-12" } },
+    { channel: "linear", one: { tool: "search", text: "retry" } },
+    { channel: "linear", one: { tool: "graphql", query: "mutation { __typename }" } },
+  ]);
+  assert.deepEqual(githubCalls, [
+    {
+      channel: "github_act",
+      one: { action: { kind: "review", event: "REQUEST_CHANGES", body: "Fix null check." } },
+    },
+    {
+      channel: "github",
+      one: {
+        method: "POST",
+        path: "/repos/acme/api/pulls/7/reviews",
+        body: { event: "REQUEST_CHANGES" },
+      },
+    },
   ]);
   const call = (args) => (git.handler ?? git.callback)(args, {});
   const log = await call({ args: ["log", "--format=%s"] });

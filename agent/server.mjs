@@ -129,6 +129,7 @@ async function ask(
     budgetUsd,
     account,
     linearRead,
+    githubWrite,
   },
   doing,
   askWorker = null,
@@ -147,14 +148,18 @@ async function ask(
   return locked(dir, async () => {
     const cwd = await checkout(dir, repo, head, token);
     placeDiff(cwd, diff);
-    // Only a token the Worker vouches is read only reaches GitHub from the tools: anything else stays on the checkout.
+    // Only a token the Worker vouches is read only reaches GitHub directly from the container.
     const reads = readOnly === true ? token : null;
-    // Linear is read by the Worker, when it said it will (`linearRead`) and this answer goes in lines it can hear.
-    const linearReads = linearRead === true && askWorker !== null ? askWorker : null;
-    const allowed = [...ASK_TOOLS, ...readToolNames(reads !== null, linearReads !== null)];
+    // Linear and live GitHub writes run in the Worker over the NDJSON `need` / `POST /reply` channel.
+    const linearRpc = linearRead === true && askWorker !== null ? askWorker : null;
+    const githubRpc = githubWrite === true && askWorker !== null ? askWorker : null;
+    const allowed = [
+      ...ASK_TOOLS,
+      ...readToolNames(reads !== null, linearRpc !== null, githubRpc !== null),
+    ];
     const store = new SeededStore(session ? entries : []);
-    // The newest review the agent drafted (`draft_review`), what the reviewer asked it to do on GitHub (`github_act`),
-    // and comments for the PR's Linear tickets (`linear_act`): all go to the Worker, never to GitHub or Linear from here.
+    // Drafted review cards (`draft_review`), queued fallback actions (`github_act`), and proposed Linear cards
+    // (`linear_act` with `post: false`) go to the Worker with the turn's answer.
     const { kept, onDraft, onAct, onLinear } = turnKeeper();
     let result = null;
     let tools = [];
@@ -180,7 +185,8 @@ async function ask(
             onDraft,
             onAct,
             onLinear,
-            askWorker: linearReads,
+            askWorker: linearRpc,
+            askGitHub: githubRpc,
           }),
         },
         settingSources: [],
@@ -285,7 +291,7 @@ const server = createServer(async (request, response) => {
   }
   try {
     const askWorker = inLines
-      ? (linear) => needs.ask((line) => response.write(line), linear)
+      ? (payload, channel = "linear") => needs.ask((line) => response.write(line), payload, channel)
       : null;
     response.end(JSON.stringify(await route(body, doing, askWorker)));
   } catch (error) {

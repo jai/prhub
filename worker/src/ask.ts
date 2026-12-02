@@ -15,7 +15,7 @@ import {
   subscriptionChat,
 } from "./ask-subscription";
 import { askBudgetOf, limitsOf } from "./limits";
-import { actForAsk } from "./write";
+import { actForAsk, executeAskGitHubAct, executeAskGitHubApi } from "./write";
 import { proposalsOf } from "./linear-act";
 import { linearPostedNow } from "./ask-linear";
 import { allKeys, ticketKeysOf } from "./tickets";
@@ -246,14 +246,17 @@ export async function ask(
       grant,
       readOnly: reach !== "none",
       diff,
-      // Linear, read only, with the person's own key, which stays here: the container asks, this answers.
+      // Linear operations (issue, search, direct comment, GraphQL) with the person's own key, which stays here.
       linearRead: (asked) => readLinear(asked, env),
+      // Live mid-turn GitHub API and PR actions executed here with the person's own GitHub credentials.
+      githubApi: (asked) => executeAskGitHubApi(asked, env),
+      githubAct: (asked) => executeAskGitHubAct(repo, number, asked, input.head, env),
       budgetUsd: askBudgetOf(limitsOf(env)) / 100,
       turn,
       doing,
-      // As the person, with their own sign-in: the way the app's own buttons write.
-      act: (action) => actForAsk(repo, number, action, env),
-      // Cards only: each posts when the person confirms it (`postAskLinear`), with their own Linear key.
+      // Post-turn fallback for queued `github_act` actions, as the person.
+      act: (action) => actForAsk(repo, number, action, env, input.head),
+      // Cards for proposed Linear comments (`linear_act` with `post: false`), confirmed from the phone.
       linear: (raw) => proposalsOf(raw, async () => keysOf(await prFacts(repo, number, env)), env),
     });
   }

@@ -2,7 +2,12 @@
 // checkout of the PR at its head. The chat the phone reads and the session's transcript live in R2, so any container can
 // take the next question.
 import { AskFailure, askEvent, errorWords, failedLine, scrubbed, sideOf } from "./ask-trace.ts";
-import { type AgentAnswer, askContainer, type Needs } from "./agent-container.ts";
+import {
+  type AgentAnswer,
+  askContainer,
+  type NeedHandlers,
+  type Needs,
+} from "./agent-container.ts";
 import {
   type AskChat,
   type AskChatMessage,
@@ -19,6 +24,7 @@ import { type Env, scopedKey } from "./env.ts";
 import { getFromGitHub, liveDiff } from "./github.ts";
 import { isRevisionOf, type RepoFullName, type Sha } from "./ids.ts";
 import { BUILT_IN_DEFAULTS, type ModelChoice, sameChoice } from "./models.ts";
+import { actionWords, type AskActResult } from "./write.ts";
 
 /** Said with every question: a session begun before the diff file existed reads only its first system prompt. */
 const DIFF_NOTE =
@@ -159,12 +165,16 @@ export async function askOnSubscription(
     turn?: string;
     /** Told what the agent is doing as it does it, for the chat's activity line. */
     doing?: (activity: string) => void;
-    /** Does one action on GitHub as the reviewer: null when GitHub took it, else why not. */
-    act?: (action: unknown) => Promise<string | null>;
+    /** Does one action on GitHub as the reviewer: null/ok when GitHub took it, else why not. */
+    act?: (action: unknown) => Promise<string | AskActResult | null>;
     /** The container's proposed Linear comments as cards: issues the PR names, mentions found in Linear. */
     linear?: (raw: unknown[]) => Promise<LinearProposal[]>;
-    /** One read of Linear the agent's tools asked for (`readLinear`): with it, the container offers those tools. */
+    /** One Linear operation the agent's tools asked for (`readLinear`): with it, the container offers Linear tools. */
     linearRead?: Needs;
+    /** Live mid-turn `github_api` request executed in the Worker using the reviewer's GitHub credentials. */
+    githubApi?: Needs;
+    /** Live mid-turn `github_act` execution in the Worker using the reviewer's GitHub credentials. */
+    githubAct?: Needs;
   },
 ): Promise<void> {
   const now = services.now ?? Date.now;
@@ -242,14 +252,46 @@ export async function askOnSubscription(
       read &&
       (async (asked) => {
         const result = await read(asked);
-        // What was read stays out of the log: the tool and whether Linear answered, no more.
+        const tool = (asked as { tool?: unknown } | null)?.tool;
+        // What was read or written stays out of the log: the tool and whether Linear answered, no more.
         askEvent("linear_read", turn, {
           ...trace,
-          tool: (asked as { tool?: unknown } | null)?.tool === "search" ? "search" : "issue",
+          tool: tool === "search" || tool === "comment" || tool === "graphql" ? tool : "issue",
           ok: !result.isError,
         });
         return result;
       });
+    const liveActions: string[] = [];
+    const githubApi: Needs | undefined =
+      services.githubApi &&
+      (async (asked) => {
+        const result = await services.githubApi!(asked);
+        const method = String((asked as { method?: unknown } | null)?.method ?? "GET");
+        askEvent("github_api", turn, { ...trace, method, ok: !result.isError });
+        return result;
+      });
+    const githubAct: Needs | undefined =
+      services.githubAct &&
+      (async (asked) => {
+        const result = await services.githubAct!(asked);
+        const action =
+          typeof asked === "object" && asked !== null && "action" in asked
+            ? (asked as { action: unknown }).action
+            : asked;
+        const kind = String((action as { kind?: unknown } | null)?.kind ?? "unknown");
+        askEvent("github_act", turn, { ...trace, kind, ok: !result.isError });
+        liveActions.push(result.isError ? `- ❌ ${result.text}` : `- ✅ ${result.text}`);
+        return result;
+      });
+    const githubWrite = Boolean(githubApi || githubAct);
+    const needHandlers: NeedHandlers | undefined =
+      linearRead || githubWrite
+        ? {
+            ...(linearRead ? { linear: linearRead } : {}),
+            ...(githubApi ? { github: githubApi } : {}),
+            ...(githubAct ? { github_act: githubAct } : {}),
+          }
+        : undefined;
     const answer = await askContainer<AskAnswer>(
       "/ask",
       {
@@ -269,12 +311,13 @@ export async function askOnSubscription(
         entries: entries ?? [],
         budgetUsd: services.budgetUsd,
         ...(linearRead ? { linearRead: true } : {}),
+        ...(githubWrite ? { githubWrite: true } : {}),
       },
       env,
       undefined,
       askInstance(env),
       services.doing,
-      linearRead,
+      needHandlers,
     );
     if (answer.error) {
       throw new AskFailure(MODEL_TROUBLE.test(answer.error) ? "model" : "container", answer.error);
@@ -294,6 +337,8 @@ export async function askOnSubscription(
     const done = await actOn(answer.actions ?? [], act);
     if (done) {
       answer.text = `${answer.text?.trim() ?? ""}\n\n${done}`.trim();
+    } else if (!answer.text?.trim() && liveActions.length > 0) {
+      answer.text = `**On GitHub, as you:**\n${liveActions.join("\n")}`;
     }
     const linear =
       answer.linear?.length && services.linear ? await services.linear(answer.linear) : [];
@@ -352,47 +397,27 @@ export async function askOnSubscription(
   await env.DIFFS.put(key, JSON.stringify(record));
 }
 
-/** What an action did, in the reviewer's words. */
-function actionWords(action: unknown): string {
-  const { kind, event, method } = (action ?? {}) as {
-    kind?: unknown;
-    event?: unknown;
-    method?: unknown;
-  };
-  switch (kind) {
-    case "review":
-      return event === "APPROVE"
-        ? "Approved"
-        : event === "REQUEST_CHANGES"
-          ? "Requested changes"
-          : "Posted a review";
-    case "comment":
-      return "Commented";
-    case "line":
-      return "Commented on a line";
-    case "merge":
-      return `Merged (${String(method)})`;
-    case "update_branch":
-      return "Updated the branch";
-    default:
-      return `Did ${String(kind)}`;
-  }
-}
-
 /** Each action in turn, as the reviewer; a line per action for the chat, or null when there were none. */
 async function actOn(
   actions: unknown[],
-  act: (action: unknown) => Promise<string | null>,
+  act: (action: unknown) => Promise<string | AskActResult | null>,
 ): Promise<string | null> {
   const lines: string[] = [];
-  for (const action of actions.slice(0, 10)) {
-    const refused = await act(action).catch((error: unknown) =>
+  for (const action of actions) {
+    const outcome = await act(action).catch((error: unknown) =>
       error instanceof Error ? error.message : String(error),
     );
+    const { error, url } =
+      outcome === null
+        ? { error: null, url: null }
+        : typeof outcome === "string"
+          ? { error: outcome, url: null }
+          : { error: outcome.error, url: outcome.url };
+    const words = actionWords(action);
     lines.push(
-      refused === null
-        ? `- ✅ ${actionWords(action)}`
-        : `- ❌ ${actionWords(action)}: GitHub refused. ${refused}`,
+      error === null
+        ? `- ✅ ${url ? `[${words}](${url})` : words}`
+        : `- ❌ ${words}: GitHub refused. ${error}`,
     );
   }
   return lines.length > 0 ? `**On GitHub, as you:**\n${lines.join("\n")}` : null;

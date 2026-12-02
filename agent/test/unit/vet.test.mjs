@@ -10,6 +10,7 @@ import {
   gitEnv,
   INPUTS,
   SAFE_GIT,
+  vetApiMethod,
   vetApiPath,
   vetGit,
   vetRepo,
@@ -87,9 +88,10 @@ test("git writes, pushes, programs and outside paths are denied", () => {
   }
 });
 
-test("only GETs of api.github.com paths", () => {
+test("api.github.com paths and REST/GraphQL methods pass; other hosts and methods are refused", () => {
   assert.equal(vetApiPath("/repos/acme/api/pulls/1/reviews?per_page=100"), null);
   assert.equal(vetApiPath("/repos/acme/actions/releases/latest"), null);
+  assert.equal(vetApiPath("/graphql"), null);
   for (const path of [
     "https://evil.example/x",
     "//evil.example/x",
@@ -99,6 +101,12 @@ test("only GETs of api.github.com paths", () => {
     "/a b",
   ]) {
     assert.notEqual(vetApiPath(path), null, path);
+  }
+  for (const method of [undefined, "GET", "POST", "PUT", "PATCH", "DELETE"]) {
+    assert.equal(vetApiMethod(method), null, String(method));
+  }
+  for (const method of ["HEAD", "TRACE", "CONNECT", "get", ""]) {
+    assert.notEqual(vetApiMethod(method), null, method);
   }
 });
 
@@ -192,6 +200,15 @@ test("each tool's input shape takes what the tool says and refuses the rest", ()
   assert.equal(parse("clone_repo", { repo: "acme/a", ref: "v1" }), true);
   assert.equal(parse("clone_repo", {}), false);
   assert.equal(parse("github_api", { path: "/repos/a/b" }), true);
+  assert.equal(
+    parse("github_api", {
+      path: "/repos/a/b/pulls/1/reviews",
+      method: "POST",
+      body: { event: "REQUEST_CHANGES", body: "Fix." },
+    }),
+    true,
+  );
+  assert.equal(parse("github_api", { path: "/repos/a/b", method: "TRACE" }), false);
   assert.equal(parse("github_api", {}), false);
   const comment = { path: "a.ts", line: 3, side: "RIGHT", body: "x" };
   assert.equal(
@@ -235,9 +252,14 @@ test("each tool's input shape takes what the tool says and refuses the rest", ()
   assert.equal(parse("linear_search", { text: "" }), false);
   assert.equal(parse("linear_search", { text: "x".repeat(201) }), false);
   assert.equal(parse("linear_act", { issue: "ENG-12", body: "x" }), true);
-  assert.equal(parse("linear_act", { issue: "eng-12", body: "x" }), true);
+  assert.equal(parse("linear_act", { issue: "eng-12", body: "x", post: true }), true);
   for (const issue of ["ENG12", "12-ENG", "ENG-", "ABCDEFGHIJK-1", "ENG-1 x"]) {
     assert.equal(parse("linear_act", { issue, body: "x" }), false, issue);
   }
   assert.equal(parse("linear_act", { issue: "ENG-1", body: "" }), false);
+  assert.equal(
+    parse("linear_api", { query: "mutation { __typename }", variables: { id: "1" } }),
+    true,
+  );
+  assert.equal(parse("linear_api", { query: "" }), false);
 });

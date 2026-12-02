@@ -214,7 +214,16 @@ export function vetRef(ref) {
 
 export const API = "https://api.github.com";
 
-/** Why an API path is refused, or null for a path on GitHub's REST API. Only GET is ever sent. */
+export const API_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"];
+
+/** Why an API method is refused, or null when it is one of GitHub's REST/GraphQL methods. */
+export function vetApiMethod(method) {
+  return method === undefined || API_METHODS.includes(method)
+    ? null
+    : `Method must be one of ${API_METHODS.join(", ")}.`;
+}
+
+/** Why an API path is refused, or null for a path on GitHub's REST or GraphQL API. */
 export function vetApiPath(path) {
   if (
     typeof path !== "string" ||
@@ -226,7 +235,7 @@ export function vetApiPath(path) {
   ) {
     return "Give a path on GitHub's REST API, such as /repos/owner/name/pulls/1/reviews.";
   }
-  return new URL(path, API).origin === API ? null : "Only api.github.com can be read.";
+  return new URL(path, API).origin === API ? null : "Only api.github.com can be called.";
 }
 
 /**
@@ -312,7 +321,17 @@ export const INPUTS = {
   },
   clone_repo: { repo: z.string().describe("owner/name"), ref: z.string().optional() },
   github_api: {
-    path: z.string().describe("Such as /repos/owner/name/pulls/1/reviews?per_page=100"),
+    path: z
+      .string()
+      .describe("Path on api.github.com, such as /repos/owner/name/pulls/1/reviews or /graphql"),
+    method: z
+      .enum(API_METHODS)
+      .optional()
+      .describe("HTTP method: GET (default), POST, PUT, PATCH, or DELETE"),
+    body: z
+      .unknown()
+      .optional()
+      .describe("Optional JSON request body for POST, PUT, PATCH, or DELETE"),
   },
   draft_review: {
     event: z.enum(["APPROVE", "REQUEST_CHANGES", "COMMENT"]),
@@ -346,5 +365,18 @@ export const INPUTS = {
       .regex(/^[A-Za-z][A-Za-z0-9]{0,9}-\d+$/)
       .describe("The ticket's key, such as ENG-12"),
     body: z.string().min(1).max(10_000).describe("The comment, in Markdown, with @Name mentions"),
+    post: z
+      .boolean()
+      .optional()
+      .describe(
+        "Set true to post immediately when the reviewer asked you to comment; omit or false to show a 1-tap confirmation card",
+      ),
+  },
+  linear_api: {
+    query: z.string().min(1).max(20_000).describe("Linear GraphQL query or mutation document"),
+    variables: z
+      .record(z.string(), z.unknown())
+      .optional()
+      .describe("Optional GraphQL variables object"),
   },
 };

@@ -130,6 +130,51 @@ export async function linearUsers(env: Pick<Env, "LINEAR_API_KEY">): Promise<Lin
   return users;
 }
 
+function buildProposal(
+  issue: string,
+  body: string,
+  users: readonly LinearUser[] | null,
+  hasKey: boolean,
+  allowedIssues: readonly string[] | null,
+): LinearProposal {
+  const written = [...new Set([...body.matchAll(MENTION)].map((match) => match[2]))];
+  const found = new Map(written.map((name) => [name, users ? userFor(name, users) : null]));
+  const swap = (as: (user: LinearUser) => string) =>
+    body.replace(MENTION, (whole, before: string, name: string) => {
+      const user = found.get(name);
+      return user ? `${before}${as(user)}` : whole;
+    });
+  const mentions = written.map((name): LinearMention => {
+    const user = found.get(name);
+    return {
+      written: name,
+      user: user
+        ? { name: user.name, display_name: user.displayName, agent: user.app === true }
+        : null,
+    };
+  });
+  const lost = mentions.filter((one) => one.user === null).map((one) => `@${one.written}`);
+  const problem = !hasKey
+    ? "Connect Linear in Settings to post this."
+    : allowedIssues !== null && !allowedIssues.includes(issue)
+      ? `${issue} isn't one of this PR's tickets.`
+      : written.length > 0 && users === null
+        ? "Linear couldn't be reached to find who to mention. Ask again."
+        : users === null && allowedIssues !== null
+          ? "Linear couldn't be reached to find who to mention. Ask again."
+          : lost.length > 0
+            ? `No one in Linear matches ${lost.join(", ")}.`
+            : null;
+  // A profile URL followed by a space is how Linear's API makes a mention.
+  return {
+    issue,
+    text: swap((user) => `@${user.name}`),
+    post: swap((user) => user.url),
+    mentions,
+    problem,
+  };
+}
+
 /** The comments the container handed back, as cards: each issue one the PR names, each mention made Linear's own. */
 export async function proposalsOf(
   raw: unknown,
@@ -148,42 +193,40 @@ export async function proposalsOf(
   }
   const named: string[] = await tickets().catch(() => []);
   const users = env.LINEAR_API_KEY ? await linearUsers(env) : null;
-  return asked.map(({ issue, body }) => {
-    const written = [...new Set([...body.matchAll(MENTION)].map((match) => match[2]))];
-    const found = new Map(written.map((name) => [name, users ? userFor(name, users) : null]));
-    const swap = (as: (user: LinearUser) => string) =>
-      body.replace(MENTION, (whole, before: string, name: string) => {
-        const user = found.get(name);
-        return user ? `${before}${as(user)}` : whole;
-      });
-    const mentions = written.map((name): LinearMention => {
-      const user = found.get(name);
-      return {
-        written: name,
-        user: user
-          ? { name: user.name, display_name: user.displayName, agent: user.app === true }
-          : null,
-      };
-    });
-    const lost = mentions.filter((one) => one.user === null).map((one) => `@${one.written}`);
-    const problem = !env.LINEAR_API_KEY
-      ? "Connect Linear in Settings to post this."
-      : !named.includes(issue)
-        ? `${issue} isn't one of this PR's tickets.`
-        : users === null
-          ? "Linear couldn't be reached to find who to mention. Ask again."
-          : lost.length > 0
-            ? `No one in Linear matches ${lost.join(", ")}.`
-            : null;
-    // A profile URL followed by a space is how Linear's API makes a mention.
+  return asked.map(({ issue, body }) =>
+    buildProposal(issue, body, users, Boolean(env.LINEAR_API_KEY), named),
+  );
+}
+
+/**
+ * Posts a comment directly to any Linear ticket the reviewer's API key can access, resolving `@Name` mentions
+ * automatically. Used when the reviewer explicitly instructs Ask to post on Linear right now.
+ */
+export async function postLinearCommentDirect(
+  issue: string,
+  body: string,
+  env: Pick<Env, "LINEAR_API_KEY">,
+  wait?: (ms: number) => Promise<void>,
+): Promise<
+  { url: string; session: LinearSession | null } | { problem: string; readOnly: boolean }
+> {
+  const key = issue.trim().toUpperCase();
+  if (!ISSUE.test(key) || !body.trim()) {
     return {
-      issue,
-      text: swap((user) => `@${user.name}`),
-      post: swap((user) => user.url),
-      mentions,
-      problem,
+      problem: "Give a valid Linear ticket key and non-empty comment body.",
+      readOnly: false,
     };
-  });
+  }
+  if (!env.LINEAR_API_KEY) {
+    return { problem: "Connect Linear in Settings to post this.", readOnly: false };
+  }
+  const hasMentions = [...body.matchAll(MENTION)].length > 0;
+  const users = hasMentions ? await linearUsers(env) : [];
+  const proposal = buildProposal(key, body.slice(0, 10_000), users, true, null);
+  if (proposal.problem) {
+    return { problem: proposal.problem, readOnly: false };
+  }
+  return postToLinear(proposal, env, wait);
 }
 
 /** Linear refused because the key may not write: the words Settings and the card use. */

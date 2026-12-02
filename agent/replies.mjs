@@ -1,7 +1,7 @@
 // What Ask's tools say back, and the tools that only hand something to the Worker: no disk, no process, no SDK. The
 // SDK wraps these handlers in read-tools.mjs.
 import { cantAccess } from "./gate.mjs";
-import { API, vetApiPath } from "./vet.mjs";
+import { API, vetApiMethod, vetApiPath } from "./vet.mjs";
 
 /** `text` with each secret given replaced by `[redacted]`; empty secrets are skipped. */
 export function redact(text, secrets) {
@@ -63,9 +63,20 @@ export function draftReviewHandler(onDraft) {
   };
 }
 
-/** github_act: queues one action for the Worker to take as the reviewer. */
-export function actHandler(onAct) {
+/**
+ * github_act: when the Worker accepts live calls (`askGitHub`), executes the action immediately as the reviewer and
+ * returns the live GitHub result/URL; otherwise queues it for the Worker to run after the turn.
+ */
+export function actHandler(onAct, askGitHub = null) {
   return async ({ action }) => {
+    if (askGitHub) {
+      try {
+        const { text, isError } = await askGitHub({ action }, "github_act");
+        return reply(String(text ?? ""), null, isError === true);
+      } catch (error) {
+        return reply(`GitHub action failed: ${error?.message ?? error}`, null, true);
+      }
+    }
     onAct(action);
     return reply(
       "Queued: it goes to GitHub as the reviewer when your turn ends, and the chat shows the result. Don't say it is done yet.",
@@ -74,29 +85,50 @@ export function actHandler(onAct) {
   };
 }
 
-/** linear_act: proposes one comment on a ticket, for the reviewer to post from the phone. */
-export function linearActHandler(onLinear) {
-  return async ({ issue, body }) => {
-    onLinear({ issue: issue.toUpperCase(), body });
+/**
+ * linear_act: when `post` is true, posts the comment immediately via the Worker with `@Name` mentions resolved;
+ * otherwise proposes a 1-tap card for the reviewer to confirm from the phone.
+ */
+export function linearActHandler(onLinear, askWorker = null) {
+  return async ({ issue, body, post }) => {
+    const key = issue.toUpperCase();
+    if (post === true) {
+      if (!askWorker) {
+        return reply("Direct Linear posting requires Worker support.", null, true);
+      }
+      try {
+        const { text, isError } = await askWorker({ tool: "comment", issue: key, body }, "linear");
+        return reply(String(text ?? ""), null, isError === true);
+      } catch (error) {
+        return reply(`Linear could not be reached: ${error?.message ?? error}`, null, true);
+      }
+    }
+    onLinear({ issue: key, body });
     return reply(
-      `Proposed: a comment on ${issue.toUpperCase()}. Nothing is posted: the reviewer sees it under your answer and posts it. Say in one line what it asks; don't say it is posted.`,
+      `Proposed: a comment on ${key}. Nothing is posted: the reviewer sees it under your answer and posts it. Say in one line what it asks; don't say it is posted.`,
       null,
     );
   };
 }
 
 /**
- * linear_issue and linear_search: one read of Linear, made by the Worker with the reviewer's own key (`askWorker`). The
- * request is built here from the tool's vetted input, so it is always one of the two reads the Worker takes.
+ * linear_issue, linear_search, and linear_api: executed in the Worker with the reviewer's own Linear key (`askWorker`).
+ * The container never holds the key.
  */
 export function linearReadHandler(askWorker, tool) {
   return async (input) => {
     const asked =
       tool === "issue"
         ? { tool, key: input.key.toUpperCase(), ...(input.comments ? { comments: true } : {}) }
-        : { tool: "search", text: input.text };
+        : tool === "graphql"
+          ? {
+              tool: "graphql",
+              query: input.query,
+              ...(input.variables !== undefined ? { variables: input.variables } : {}),
+            }
+          : { tool: "search", text: input.text };
     try {
-      const { text, isError } = await askWorker(asked);
+      const { text, isError } = await askWorker(asked, "linear");
       return reply(String(text ?? ""), null, isError === true);
     } catch (error) {
       return reply(`Linear could not be read: ${error?.message ?? error}`, null, true);
@@ -104,12 +136,35 @@ export function linearReadHandler(askWorker, tool) {
   };
 }
 
-/** github_api: one GET on GitHub's REST API with `token`; a 404 or 403 on another repo says it can't be reached. */
-export function githubApiHandler({ token, prRepo }) {
-  return async ({ path }) => {
-    const refused = vetApiPath(path);
+/**
+ * github_api: one request on GitHub's REST or GraphQL API. GET with a local read-only token runs directly here; write
+ * methods (POST/PUT/PATCH/DELETE) and fallback GETs run in the Worker with the reviewer's configured GitHub token.
+ */
+export function githubApiHandler({ token, prRepo, askGitHub = null }) {
+  return async ({ path, method = "GET", body }) => {
+    const refused = vetApiPath(path) ?? vetApiMethod(method);
     if (refused) {
       return reply(refused, token, true);
+    }
+    if (method !== "GET" || !token) {
+      if (!askGitHub) {
+        return reply(
+          method !== "GET"
+            ? "GitHub API writes require Worker support."
+            : "No GitHub token is configured for API reads.",
+          token,
+          true,
+        );
+      }
+      try {
+        const { text, isError } = await askGitHub(
+          { method, path, ...(body !== undefined ? { body } : {}) },
+          "github",
+        );
+        return reply(String(text ?? ""), token, isError === true);
+      } catch (error) {
+        return reply(`GitHub could not be reached: ${error?.message ?? error}`, token, true);
+      }
     }
     try {
       const response = await fetch(new URL(path, API), {
@@ -124,13 +179,13 @@ export function githubApiHandler({ token, prRepo }) {
         },
       });
       const where = response.headers.get("location");
-      const body = where ? `Redirected to ${where}` : await response.text();
+      const text = where ? `Redirected to ${where}` : await response.text();
       const named = /^\/repos\/([^/?]+\/[^/?]+)/.exec(path)?.[1];
       const denied =
         (response.status === 404 || response.status === 403) && named && named !== prRepo
           ? `\n${cantAccess(named)}`
           : "";
-      return reply(`HTTP ${response.status}\n${body}${denied}`, token, !response.ok);
+      return reply(`HTTP ${response.status}\n${text}${denied}`, token, !response.ok);
     } catch (error) {
       return reply(`GitHub could not be reached: ${error?.message ?? error}`, token, true);
     }

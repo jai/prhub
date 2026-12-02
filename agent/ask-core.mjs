@@ -98,7 +98,18 @@ export function activityOf(message) {
   }
   if (use.name === "Grep" || use.name === "Glob") return "Searching the code";
   if (use.name === "WebSearch" || use.name === "WebFetch") return "Reading the web";
+  if (typeof use.name === "string" && use.name.endsWith("__github_act")) return "Acting on GitHub";
+  if (typeof use.name === "string" && use.name.endsWith("__github_api")) {
+    return use.input?.method && use.input.method !== "GET" ? "Acting on GitHub" : "Reading GitHub";
+  }
   if (/__linear_(issue|search)$/.test(use.name)) return "Reading Linear";
+  if (
+    typeof use.name === "string" &&
+    (use.name.endsWith("__linear_api") ||
+      (use.name.endsWith("__linear_act") && use.input?.post === true))
+  ) {
+    return "Acting on Linear";
+  }
   return "Reading the repo";
 }
 
@@ -133,19 +144,25 @@ export const NEED_WAIT_MS = 45_000;
 export function createNeeds(waitMs = NEED_WAIT_MS, newId = () => crypto.randomUUID()) {
   const waiting = new Map();
   return {
-    ask(write, linear) {
+    ask(write, payload, channel = "linear") {
       const id = newId();
       return new Promise((done) => {
         const timer = setTimeout(() => {
           waiting.delete(id);
-          done({ text: "Linear did not answer in time. Say so; don't guess.", isError: true });
+          done({
+            text:
+              channel === "linear"
+                ? "Linear did not answer in time. Say so; don't guess."
+                : "The Worker did not answer in time. Say so; don't guess.",
+            isError: true,
+          });
         }, waitMs);
         waiting.set(id, (result) => {
           clearTimeout(timer);
           waiting.delete(id);
           done(result);
         });
-        write(`${JSON.stringify({ need: { id, linear } })}\n`);
+        write(`${JSON.stringify({ need: { id, [channel]: payload } })}\n`);
       });
     },
     settle(id, result) {

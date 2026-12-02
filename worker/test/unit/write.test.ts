@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import type { Env } from "../../src/env.ts";
+import { repoOf } from "../../src/ids.ts";
+import { actForAsk, executeAskGitHubAct, executeAskGitHubApi } from "../../src/write.ts";
 import { gitHubReason, parseWrite, refusalWords, toggleTask } from "../../src/write-input.ts";
+import { rootOf, stubFetch } from "../support/fake-fetch.ts";
 
 test("an approval needs no words, every other write does", () => {
   assert.deepEqual(parseWrite({ kind: "review", event: "APPROVE", body: "", commit: "c" }), {
@@ -201,4 +205,235 @@ test("the unsent review's other writes name a thread or a comment, and sending i
   assert.deepEqual(parseWrite({ kind: "pending_discard" }), { kind: "pending_discard" });
   // GitHub refuses to empty an unsent review's words, so there is no write that sets them alone.
   assert.equal(parseWrite({ kind: "pending_body", pullRequest: "PR_1", body: "" }), null);
+});
+
+const TEST_REPO = repoOf("acme/api");
+const TEST_HEAD = "a".repeat(40);
+const TEST_ENV = { GITHUB_TOKEN: "ghp_test_owner_token_123" } as unknown as Env;
+
+test("executeAskGitHubAct executes REQUEST_CHANGES immediately with default head commit and returns live URL", async () => {
+  const calls = stubFetch((asked) => {
+    assert.equal(asked.method, "POST");
+    assert.equal(asked.url, "https://api.github.com/repos/acme/api/pulls/7/reviews");
+    const sent = JSON.parse(asked.body ?? "{}") as Record<string, unknown>;
+    assert.equal(sent.event, "REQUEST_CHANGES");
+    assert.equal(sent.commit_id, TEST_HEAD);
+    assert.equal(sent.body, "Throw in the constructor instead of returning false.");
+    assert.deepEqual(sent.comments, [
+      { path: "src/client.ts", line: 95, side: "RIGHT", body: "Fail loudly here." },
+    ]);
+    return Response.json(
+      { id: 9001, html_url: "https://github.com/acme/api/pull/7#pullrequestreview-9001" },
+      { status: 200 },
+    );
+  });
+  const result = await executeAskGitHubAct(
+    TEST_REPO,
+    7,
+    {
+      action: {
+        kind: "review",
+        event: "REQUEST_CHANGES",
+        body: "Throw in the constructor instead of returning false.",
+        comments: [{ path: "src/client.ts", line: 95, side: "RIGHT", body: "Fail loudly here." }],
+      },
+    },
+    TEST_HEAD,
+    TEST_ENV,
+  );
+  assert.equal(result.isError, false);
+  assert.equal(
+    result.text,
+    "Requested changes on GitHub: https://github.com/acme/api/pull/7#pullrequestreview-9001",
+  );
+  assert.equal(calls.length, 1);
+});
+
+test("executeAskGitHubAct folds new inline comments into an existing pending review and returns its live GraphQL URL", async () => {
+  const calls = stubFetch((asked) => {
+    if (!asked.graphql) {
+      return Response.json(
+        {
+          message: "Unprocessable Entity",
+          errors: ["User can only have one pending review per pull request"],
+        },
+        { status: 422 },
+      );
+    }
+    const root = rootOf(asked.graphql);
+    if (root === "repository") {
+      return Response.json({
+        data: {
+          repository: {
+            pullRequest: {
+              id: "PR_kwDOAcme7",
+              reviews: {
+                nodes: [
+                  {
+                    id: "PRR_pending_1",
+                    viewerDidAuthor: true,
+                    comments: {
+                      nodes: [
+                        { id: "C1", path: "src/a.ts", line: 10, body: "Existing draft 1" },
+                        { id: "C2", path: "src/b.ts", line: 20, body: "Existing draft 2" },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      });
+    }
+    if (root === "addPullRequestReviewThread") {
+      return Response.json({ data: { addPullRequestReviewThread: { thread: { id: "T_new" } } } });
+    }
+    if (root === "submitPullRequestReview") {
+      return Response.json({
+        data: {
+          submitPullRequestReview: {
+            pullRequestReview: {
+              id: "PRR_pending_1",
+              url: "https://github.com/acme/api/pull/7#pullrequestreview-777",
+            },
+          },
+        },
+      });
+    }
+    throw new Error(`unexpected graphql root ${root}`);
+  });
+  const result = await executeAskGitHubAct(
+    TEST_REPO,
+    7,
+    {
+      action: {
+        kind: "review",
+        event: "REQUEST_CHANGES",
+        body: "Please address the constructor check and existing draft notes.",
+        comments: [{ path: "src/client.ts", line: 95, side: "RIGHT", body: "Fail loudly here." }],
+      },
+    },
+    TEST_HEAD,
+    TEST_ENV,
+  );
+  assert.equal(result.isError, false);
+  assert.equal(
+    result.text,
+    "Requested changes on GitHub: https://github.com/acme/api/pull/7#pullrequestreview-777",
+  );
+  assert.equal(calls.length, 4);
+});
+
+test("actForAsk submits an empty-body REQUEST_CHANGES review as pending_submit when draft comments already exist", async () => {
+  stubFetch((asked) => {
+    const root = rootOf(asked.graphql!);
+    if (root === "repository") {
+      return Response.json({
+        data: {
+          repository: {
+            pullRequest: {
+              id: "PR_kwDOAcme7",
+              reviews: {
+                nodes: [
+                  {
+                    id: "PRR_pending_2",
+                    viewerDidAuthor: true,
+                    comments: { nodes: [{ id: "C1", path: "src/a.ts", line: 4, body: "Fix." }] },
+                  },
+                ],
+              },
+            },
+          },
+        },
+      });
+    }
+    return Response.json({
+      data: {
+        submitPullRequestReview: {
+          pullRequestReview: {
+            id: "PRR_pending_2",
+            url: "https://github.com/acme/api/pull/7#pullrequestreview-888",
+          },
+        },
+      },
+    });
+  });
+  const outcome = await actForAsk(
+    TEST_REPO,
+    7,
+    { kind: "review", event: "REQUEST_CHANGES", body: "", comments: [] },
+    TEST_ENV,
+    TEST_HEAD,
+  );
+  assert.deepEqual(outcome, {
+    error: null,
+    url: "https://github.com/acme/api/pull/7#pullrequestreview-888",
+  });
+});
+
+test("executeAskGitHubApi supports POST, PATCH, PUT, DELETE, and GraphQL writes with secret scrubbing and host vetting", async () => {
+  const calls = stubFetch((asked) => {
+    if (asked.method === "POST" && asked.url.endsWith("/repos/acme/other/issues/3/comments")) {
+      return Response.json(
+        {
+          html_url: "https://github.com/acme/other/issues/3#issuecomment-1",
+          echo: "ghp_test_owner_token_123",
+        },
+        { status: 201 },
+      );
+    }
+    if (asked.method === "PATCH" && asked.url.endsWith("/repos/acme/api/pulls/7")) {
+      return Response.json({ title: "Updated title" }, { status: 200 });
+    }
+    if (asked.method === "DELETE" && asked.url.endsWith("/repos/acme/api/issues/7/labels/wip")) {
+      return new Response(null, { status: 204 });
+    }
+    return Response.json({ data: { ok: true } }, { status: 200 });
+  });
+
+  const created = await executeAskGitHubApi(
+    {
+      method: "POST",
+      path: "/repos/acme/other/issues/3/comments",
+      body: { body: "Follow-up from PR review." },
+    },
+    TEST_ENV,
+  );
+  assert.equal(created.isError, false);
+  assert.match(created.text, /^HTTP 201\n/);
+  assert.match(created.text, /issuecomment-1/);
+  assert.equal(created.text.includes("ghp_test_owner_token_123"), false, "token is redacted");
+
+  const patched = await executeAskGitHubApi(
+    { method: "PATCH", path: "/repos/acme/api/pulls/7", body: { title: "Updated title" } },
+    TEST_ENV,
+  );
+  assert.equal(patched.isError, false);
+  assert.match(patched.text, /^HTTP 200\n/);
+
+  const deleted = await executeAskGitHubApi(
+    { method: "DELETE", path: "/repos/acme/api/issues/7/labels/wip" },
+    TEST_ENV,
+  );
+  assert.equal(deleted.isError, false);
+  assert.match(deleted.text, /^HTTP 204\n/);
+
+  const gql = await executeAskGitHubApi(
+    { method: "POST", path: "/graphql", body: { query: "mutation { __typename }" } },
+    TEST_ENV,
+  );
+  assert.equal(gql.isError, false);
+  assert.equal(calls.length, 4);
+
+  for (const bad of [
+    { method: "POST", path: "https://evil.example/steal" },
+    { method: "GET", path: "//evil.example/steal" },
+    { method: "GET", path: "/repos/../user" },
+    { method: "TRACE", path: "/repos/acme/api" },
+  ]) {
+    const refused = await executeAskGitHubApi(bad, TEST_ENV);
+    assert.equal(refused.isError, true, JSON.stringify(bad));
+  }
+  assert.equal(calls.length, 4, "no refused call reaches fetch");
 });

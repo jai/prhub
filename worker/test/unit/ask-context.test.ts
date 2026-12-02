@@ -133,9 +133,48 @@ test("linear_search finds tickets by words, the words going in as a variable", a
   );
 });
 
-test("Linear is read only: anything but the two reads is refused before Linear is asked", async () => {
-  const asked = linear(() => ({ data: {} }));
-  for (const write of [
+test("Linear refuses malformed requests and injection shapes, while allowing direct comment and GraphQL calls", async () => {
+  const asked = linear((one) => {
+    if (one.graphql?.operation === "PRHubUsers") {
+      return {
+        data: {
+          users: {
+            nodes: [
+              {
+                name: "Octo Bot",
+                displayName: "octobot",
+                url: "https://linear.app/acme/profiles/octobot",
+                active: true,
+                app: true,
+              },
+            ],
+            pageInfo: { hasNextPage: false, endCursor: null },
+          },
+        },
+      };
+    }
+    if (one.graphql?.operation === "PRHubComment") {
+      return {
+        data: {
+          commentCreate: {
+            success: true,
+            comment: {
+              id: "c1",
+              url: "https://linear.app/acme/issue/OPS-9#comment-1",
+              agentSession: {
+                id: "s1",
+                status: "pending",
+                url: "https://linear.app/acme/session/s1",
+                appUser: { name: "Octo Bot" },
+              },
+            },
+          },
+        },
+      };
+    }
+    return { data: { issueUpdate: { success: true } } };
+  });
+  for (const invalid of [
     { tool: "comment", key: "ENG-12", body: "Ship it" },
     { tool: "issue_update", key: "ENG-12", state: "Done" },
     {
@@ -149,11 +188,33 @@ test("Linear is read only: anything but the two reads is refused before Linear i
     'mutation { issueCreate(input: {title: "x"}) { success } }',
     null,
   ]) {
-    const refused = await readLinear(write, env);
-    assert.equal(refused.isError, true, JSON.stringify(write));
-    assert.match(refused.text, /read only/);
+    const refused = await readLinear(invalid, env);
+    assert.equal(refused.isError, true, JSON.stringify(invalid));
+    assert.match(refused.text, /Invalid Linear request/);
   }
-  assert.equal(asked.length, 0, "no refused request reaches Linear");
+  assert.equal(asked.length, 0, "no malformed request reaches Linear");
+
+  const posted = await readLinear(
+    { tool: "comment", issue: "ops-9", body: "@Octbot please update the retry cap" },
+    env,
+  );
+  assert.equal(posted.isError, false);
+  assert.match(
+    posted.text,
+    /Posted comment on OPS-9: https:\/\/linear\.app\/acme\/issue\/OPS-9#comment-1/,
+  );
+  assert.match(posted.text, /Octo Bot session: pending/);
+
+  const mutated = await readLinear(
+    {
+      tool: "graphql",
+      query: "mutation Update($id: String!) { issueUpdate(id: $id, input: {}) { success } }",
+      variables: { id: "OPS-9" },
+    },
+    env,
+  );
+  assert.equal(mutated.isError, false);
+  assert.match(mutated.text, /"issueUpdate":\{"success":true\}/);
 });
 
 test("every document sent to Linear is a query, and the key rides only its Authorization header", async () => {

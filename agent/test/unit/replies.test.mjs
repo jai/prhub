@@ -194,3 +194,108 @@ test("linear_issue and linear_search ask the Worker for one of its two reads, an
     "no other Linear tool exists",
   );
 });
+
+test("github_act executes immediately via Worker RPC when askGitHub is provided, returning live URLs", async () => {
+  const sent = [];
+  const queued = [];
+  const call = actHandler(
+    (one) => queued.push(one),
+    async (payload, channel) => {
+      sent.push({ payload, channel });
+      return {
+        text: "Requested changes on GitHub: https://github.com/acme/api/pull/7#pullrequestreview-10",
+        isError: false,
+      };
+    },
+  );
+  const action = {
+    kind: "review",
+    event: "REQUEST_CHANGES",
+    body: "Fix null guard.",
+    commit: "a".repeat(40),
+    comments: [{ path: "src/a.ts", line: 12, side: "RIGHT", body: "Guard null." }],
+  };
+  const answer = await call({ action });
+  assert.equal(answer.isError, false);
+  assert.match(answer.content[0].text, /pullrequestreview-10/);
+  assert.equal(queued.length, 0, "live RPC does not double-queue post-turn");
+  assert.deepEqual(sent, [{ payload: { action }, channel: "github_act" }]);
+});
+
+test("github_api routes POST/PATCH/DELETE and tokenless GET through Worker RPC", async () => {
+  const sent = [];
+  const call = githubApiHandler({
+    token: null,
+    prRepo: "acme/api",
+    askGitHub: async (payload, channel) => {
+      sent.push({ payload, channel });
+      return { text: 'HTTP 201\n{"id":1}', isError: false };
+    },
+  });
+  const written = await call({
+    method: "POST",
+    path: "/repos/acme/api/pulls/7/reviews",
+    body: { event: "REQUEST_CHANGES", body: "Fix." },
+  });
+  assert.equal(written.isError, false);
+  assert.match(written.content[0].text, /HTTP 201/);
+  const readFallback = await call({ path: "/repos/acme/api/pulls/7/reviews" });
+  assert.equal(readFallback.isError, false);
+  assert.deepEqual(sent, [
+    {
+      channel: "github",
+      payload: {
+        method: "POST",
+        path: "/repos/acme/api/pulls/7/reviews",
+        body: { event: "REQUEST_CHANGES", body: "Fix." },
+      },
+    },
+    {
+      channel: "github",
+      payload: { method: "GET", path: "/repos/acme/api/pulls/7/reviews" },
+    },
+  ]);
+});
+
+test("linear_act with post: true and linear_api execute immediately via Worker RPC", async () => {
+  const sent = [];
+  const queued = [];
+  const askWorker = async (payload, channel) => {
+    sent.push({ payload, channel });
+    return {
+      text: "Posted comment on ENG-12: https://linear.app/acme/issue/ENG-12#c1",
+      isError: false,
+    };
+  };
+  const posted = await linearActHandler(
+    (one) => queued.push(one),
+    askWorker,
+  )({
+    issue: "eng-12",
+    body: "@Octbot fix it",
+    post: true,
+  });
+  assert.equal(posted.isError, false);
+  assert.match(posted.content[0].text, /Posted comment on ENG-12/);
+  assert.equal(queued.length, 0, "direct post creates no confirmation card");
+
+  const mutated = await linearReadHandler(
+    askWorker,
+    "graphql",
+  )({
+    query: "mutation { issueUpdate(id: $id, input: {}) { success } }",
+    variables: { id: "ENG-12" },
+  });
+  assert.equal(mutated.isError, false);
+  assert.deepEqual(sent, [
+    { channel: "linear", payload: { tool: "comment", issue: "ENG-12", body: "@Octbot fix it" } },
+    {
+      channel: "linear",
+      payload: {
+        tool: "graphql",
+        query: "mutation { issueUpdate(id: $id, input: {}) { success } }",
+        variables: { id: "ENG-12" },
+      },
+    },
+  ]);
+});

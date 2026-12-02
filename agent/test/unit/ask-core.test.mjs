@@ -210,11 +210,41 @@ test("a question the Worker never answers ends as an error, and the turn goes on
   }
 });
 
-test("reading Linear is named in the chat's activity line", () => {
-  const use = (name) => ({
+test("reading and acting on GitHub and Linear are named in the chat's activity line", () => {
+  const use = (name, input = { key: "ENG-12" }) => ({
     type: "assistant",
-    message: { content: [{ type: "tool_use", name, input: { key: "ENG-12" } }] },
+    message: { content: [{ type: "tool_use", name, input }] },
   });
   assert.equal(activityOf(use("mcp__prhub__linear_issue")), "Reading Linear");
   assert.equal(activityOf(use("mcp__prhub__linear_search")), "Reading Linear");
+  assert.equal(
+    activityOf(use("mcp__prhub__linear_api", { query: "mutation { x }" })),
+    "Acting on Linear",
+  );
+  assert.equal(
+    activityOf(use("mcp__prhub__linear_act", { issue: "ENG-12", body: "hi", post: true })),
+    "Acting on Linear",
+  );
+  assert.equal(activityOf(use("mcp__prhub__github_act", { action: {} })), "Acting on GitHub");
+  assert.equal(
+    activityOf(use("mcp__prhub__github_api", { path: "/repos/acme/api/pulls/7", method: "PATCH" })),
+    "Acting on GitHub",
+  );
+  assert.equal(
+    activityOf(use("mcp__prhub__github_api", { path: "/repos/acme/api/pulls/7" })),
+    "Reading GitHub",
+  );
+});
+
+test("createNeeds routes github and github_act channels on separate need keys", async () => {
+  const lines = [];
+  const needs = createNeeds(1_000, () => "g1");
+  const pending = needs.ask(
+    (line) => lines.push(line),
+    { action: { kind: "review" } },
+    "github_act",
+  );
+  assert.deepEqual(lines, ['{"need":{"id":"g1","github_act":{"action":{"kind":"review"}}}}\n']);
+  assert.equal(needs.settle("g1", { text: "Requested changes", isError: false }), true);
+  assert.deepEqual(await pending, { text: "Requested changes", isError: false });
 });

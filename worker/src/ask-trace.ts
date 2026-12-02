@@ -14,7 +14,9 @@ export type AskStage =
   | "failed"
   | "resumed"
   | "context"
-  | "linear_read";
+  | "linear_read"
+  | "github_api"
+  | "github_act";
 
 /** One stage of a turn, as one structured log line. `turn` is the question's id; the first 8 characters name it. */
 export function askEvent(

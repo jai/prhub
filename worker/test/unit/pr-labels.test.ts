@@ -177,24 +177,44 @@ test("a PR GitHub can't find, or one the person may not label, refuses the remov
 
 // --- Ask -----------------------------------------------------------------------------------------------------------
 
-test("Ask's agent can't change labels, and still does what it could", async () => {
-  const calls = stubFetch(() => Response.json({}, { status: 201 }));
-  for (const kind of ["label_add", "label_remove"]) {
-    assert.equal(
-      await actForAsk(REPO, 7, { kind, name: "bug" }, env()),
-      "Labels are changed in the app, not by Ask.",
-    );
-  }
-  assert.equal(calls.length, 0);
-  assert.equal(await actForAsk(REPO, 7, { kind: "comment", body: "Looks right." }, env()), null);
+test("Ask's agent can add and remove labels and post comments, and returns live URLs", async () => {
+  const calls = stubFetch((asked) => {
+    if (asked.method === "GET" && asked.url.endsWith("/labels/bug")) {
+      return Response.json(label("bug", "Something isn't working"), { status: 200 });
+    }
+    if (asked.method === "POST" && asked.url.endsWith("/issues/7/comments")) {
+      return Response.json(
+        { html_url: "https://github.com/acme/app/pull/7#issuecomment-42" },
+        { status: 201 },
+      );
+    }
+    return Response.json({}, { status: 200 });
+  });
+  assert.deepEqual(await actForAsk(REPO, 7, { kind: "label_add", name: "bug" }, env()), {
+    error: null,
+    url: null,
+  });
+  assert.deepEqual(await actForAsk(REPO, 7, { kind: "label_remove", name: "bug" }, env()), {
+    error: null,
+    url: null,
+  });
+  assert.deepEqual(await actForAsk(REPO, 7, { kind: "comment", body: "Looks right." }, env()), {
+    error: null,
+    url: "https://github.com/acme/app/pull/7#issuecomment-42",
+  });
   assert.deepEqual(
-    calls.map((call) => call.url),
-    [`${API}/repos/acme/app/issues/7/comments`],
+    calls.map((call) => [call.method, call.url]),
+    [
+      ["GET", `${API}/repos/acme/app/labels/bug`],
+      ["POST", `${API}/repos/acme/app/issues/7/labels`],
+      ["DELETE", `${API}/repos/acme/app/issues/7/labels/bug`],
+      ["POST", `${API}/repos/acme/app/issues/7/comments`],
+    ],
   );
-  assert.equal(
-    await actForAsk(REPO, 7, { kind: "no_such" }, env()),
-    "That is not something the viewer can post.",
-  );
+  assert.deepEqual(await actForAsk(REPO, 7, { kind: "no_such" }, env()), {
+    error: "That is not something the viewer can post.",
+    url: null,
+  });
 });
 
 // --- The repo's labels ---------------------------------------------------------------------------------------------

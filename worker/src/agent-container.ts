@@ -69,7 +69,7 @@ export async function askContainer<Answer extends { error?: string }>(
   wait: (ms: number) => Promise<void> = pause,
   instance = "ai",
   doing?: (activity: string) => void,
-  needs?: Needs,
+  needs?: Needs | NeedHandlers,
 ): Promise<Answer> {
   const accounts = Math.max(1, subscriptionAccounts(env));
   const first = currentAccount % accounts;
@@ -103,17 +103,41 @@ export async function askContainer<Answer extends { error?: string }>(
 const ACTIVITY_LENGTH = 80;
 
 /**
- * What a turn's tools may ask of the Worker while the turn runs: a read that needs a key the container never holds
- * (`linear-read.ts`). The container asks in a line of its answer, `{"need": {"id", "linear": {…}}}`, and the Worker
- * answers with `POST /reply` to the same container.
+ * What a turn's tools may ask of the Worker while the turn runs: operations that need credentials the container never
+ * holds (Linear key, owner GitHub token). The container asks in a line of its answer (`{"need": {"id", "linear" |
+ * "github" | "github_act": {…}}}`), and the Worker answers with `POST /reply` to the same container.
  */
 export type Needs = (asked: unknown) => Promise<{ text: string; isError: boolean }>;
 
-/** A line's need, `{id, linear}`; null for any other line. */
-function needIn(line: string): { id: string; linear: unknown } | null {
+export interface NeedHandlers {
+  linear?: Needs;
+  github?: Needs;
+  github_act?: Needs;
+}
+
+export interface NeedLine {
+  id: string;
+  linear?: unknown;
+  github?: unknown;
+  github_act?: unknown;
+}
+
+/** A line's need, `{id, linear | github | github_act}`; null for any other line. */
+function needIn(line: string): NeedLine | null {
   try {
-    const { need } = JSON.parse(line) as { need?: { id?: unknown; linear?: unknown } };
-    return need && typeof need.id === "string" ? { id: need.id, linear: need.linear } : null;
+    const { need } = JSON.parse(line) as {
+      need?: { id?: unknown; linear?: unknown; github?: unknown; github_act?: unknown };
+    };
+    if (!need || typeof need.id !== "string") {
+      return null;
+    }
+    if ("github" in need && need.github !== undefined) {
+      return { id: need.id, github: need.github };
+    }
+    if ("github_act" in need && need.github_act !== undefined) {
+      return { id: need.id, github_act: need.github_act };
+    }
+    return { id: need.id, linear: need.linear };
   } catch {
     return null;
   }
@@ -127,7 +151,7 @@ export async function answerText(
   response: Response,
   doing?: (activity: string) => void,
   /** Told each need as its line comes; the turn's lines are read on meanwhile. */
-  need?: (asked: { id: string; linear: unknown }) => void,
+  need?: (asked: NeedLine) => void,
 ): Promise<string> {
   if (!response.headers.get("content-type")?.startsWith("application/x-ndjson") || !response.body) {
     return response.text();
@@ -168,6 +192,34 @@ function activityIn(line: string): string | null {
   }
 }
 
+function dispatchNeed(
+  asked: NeedLine,
+  needs: Needs | NeedHandlers,
+): Promise<{ text: string; isError: boolean }> {
+  if (typeof needs === "function") {
+    return needs(asked.linear).catch(() => ({ text: "Linear could not be read.", isError: true }));
+  }
+  if ("github" in asked && asked.github !== undefined) {
+    return needs.github
+      ? needs.github(asked.github).catch(() => ({
+          text: "GitHub API request failed in the Worker.",
+          isError: true,
+        }))
+      : Promise.resolve({ text: "GitHub API is not enabled on this Worker.", isError: true });
+  }
+  if ("github_act" in asked && asked.github_act !== undefined) {
+    return needs.github_act
+      ? needs.github_act(asked.github_act).catch(() => ({
+          text: "GitHub action failed in the Worker.",
+          isError: true,
+        }))
+      : Promise.resolve({ text: "GitHub actions are not enabled on this Worker.", isError: true });
+  }
+  return needs.linear
+    ? needs.linear(asked.linear).catch(() => ({ text: "Linear could not be read.", isError: true }))
+    : Promise.resolve({ text: "Linear is not enabled on this Worker.", isError: true });
+}
+
 /**
  * One run's JSON answer. Cloudflare's own words when no instance is ready, and a run whose Claude Code was stopped
  * under it (exit 143), go again after a pause, up to `CONTAINER_TRIES` tries.
@@ -179,7 +231,7 @@ async function onContainer<Answer extends { error?: string }>(
   wait: (ms: number) => Promise<void>,
   instance: string,
   doing?: (activity: string) => void,
-  needs?: Needs,
+  needs?: Needs | NeedHandlers,
 ): Promise<Answer> {
   let failure = "";
   for (let tryNumber = 1; tryNumber <= CONTAINER_TRIES; tryNumber++) {
@@ -196,15 +248,14 @@ async function onContainer<Answer extends { error?: string }>(
         response,
         doing,
         needs &&
-          (({ id, linear }) => {
-            // Answered beside the turn, which waits on it: a read that fails is told as one, never left hanging.
-            void needs(linear)
-              .catch(() => ({ text: "Linear could not be read.", isError: true }))
+          ((asked) => {
+            // Answered beside the turn, which waits on it: a call that fails is told as one, never left hanging.
+            void dispatchNeed(asked, needs)
               .then((result) =>
                 container.fetch("http://agent/reply", {
                   method: "POST",
                   headers: { "content-type": "application/json" },
-                  body: JSON.stringify({ id, ...result }),
+                  body: JSON.stringify({ id: asked.id, ...result }),
                 }),
               )
               .then((replied) => replied.body?.cancel())

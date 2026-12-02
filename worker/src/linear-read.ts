@@ -5,6 +5,7 @@
 // key; it asks over its answer's own lines (`agent-container.ts`).
 import { z } from "zod";
 import { type Env, isSet } from "./env.ts";
+import { postLinearCommentDirect } from "./linear-act.ts";
 import { askLinear } from "./tickets.ts";
 
 /** A ticket's key as Linear writes it. */
@@ -236,7 +237,9 @@ export interface LinearRead {
   isError: boolean;
 }
 
-const READ = z.discriminatedUnion("tool", [
+const GRAPHQL_KEPT = 60_000;
+
+const LINEAR_REQUEST = z.discriminatedUnion("tool", [
   z.strictObject({
     tool: z.literal("issue"),
     key: z.string().regex(KEY),
@@ -246,10 +249,20 @@ const READ = z.discriminatedUnion("tool", [
     tool: z.literal("search"),
     text: z.string().trim().min(1).max(SEARCH_TEXT_MAX),
   }),
+  z.strictObject({
+    tool: z.literal("comment"),
+    issue: z.string().regex(KEY),
+    body: z.string().trim().min(1).max(10_000),
+  }),
+  z.strictObject({
+    tool: z.literal("graphql"),
+    query: z.string().trim().min(1).max(20_000),
+    variables: z.record(z.string(), z.unknown()).optional(),
+  }),
 ]);
 
 const REFUSED =
-  'Linear is read only from this chat: {"tool":"issue","key":"ENG-12","comments":true} reads one ticket, {"tool":"search","text":"…"} finds tickets. Nothing else is offered.';
+  'Invalid Linear request: use {"tool":"issue","key":"ENG-12"}, {"tool":"search","text":"…"}, {"tool":"comment","issue":"ENG-12","body":"…"}, or {"tool":"graphql","query":"…","variables":{…}}.';
 
 /** The key out of anything said back: Linear never echoes it, and this makes sure. */
 function scrubKey(text: string, env: Pick<Env, "LINEAR_API_KEY">): string {
@@ -257,25 +270,25 @@ function scrubKey(text: string, env: Pick<Env, "LINEAR_API_KEY">): string {
 }
 
 /**
- * One read the agent asked for. Anything but the two shapes above is refused before Linear is asked; the two run a
- * fixed query, the agent's words going in as a variable.
+ * One Linear operation the agent asked for (`issue`, `search`, `comment`, or `graphql`), executed here in the Worker
+ * with the reviewer's own `LINEAR_API_KEY`. The container never holds the key.
  */
 export async function readLinear(
   input: unknown,
   env: Pick<Env, "LINEAR_API_KEY">,
 ): Promise<LinearRead> {
-  const asked = READ.safeParse(input);
+  const asked = LINEAR_REQUEST.safeParse(input);
   if (!asked.success) {
     return { text: REFUSED, isError: true };
   }
   if (!isSet(env.LINEAR_API_KEY)) {
     return { text: NO_LINEAR_KEY, isError: true };
   }
-  const read = asked.data;
-  if (read.tool === "issue") {
-    const key = read.key.toUpperCase();
+  const request = asked.data;
+  if (request.tool === "issue") {
+    const key = request.key.toUpperCase();
     const answer = await askLinear<{ issue?: LinearIssue | null }>(
-      read.comments ? ISSUE_WITH_COMMENTS_QUERY : ISSUE_QUERY,
+      request.comments ? ISSUE_WITH_COMMENTS_QUERY : ISSUE_QUERY,
       { id: key },
       env,
     );
@@ -287,33 +300,58 @@ export async function readLinear(
       ? { text: scrubKey(ticketText(issue, TOOL_DESCRIPTION_KEPT), env), isError: false }
       : { text: `Linear has no ticket ${key} that this person's key can read.`, isError: true };
   }
-  const answer = await askLinear<{
-    searchIssues?: {
-      nodes?: {
-        identifier: string;
-        title: string;
-        url?: string | null;
-        state?: Named | null;
-        assignee?: Named | null;
-      }[];
-    } | null;
-  }>(SEARCH_QUERY, { term: read.text }, env);
-  const found = answer?.data?.searchIssues?.nodes;
-  if (!found) {
-    return { text: "Linear did not answer the search. Say so.", isError: true };
+  if (request.tool === "search") {
+    const answer = await askLinear<{
+      searchIssues?: {
+        nodes?: {
+          identifier: string;
+          title: string;
+          url?: string | null;
+          state?: Named | null;
+          assignee?: Named | null;
+        }[];
+      } | null;
+    }>(SEARCH_QUERY, { term: request.text }, env);
+    const found = answer?.data?.searchIssues?.nodes;
+    if (!found) {
+      return { text: "Linear did not answer the search. Say so.", isError: true };
+    }
+    return {
+      text: scrubKey(
+        found.length > 0
+          ? found
+              .map(
+                (one) =>
+                  `${one.identifier}: ${one.title} (${one.state?.name ?? "?"}, owner ${one.assignee?.name ?? "nobody"})${one.url ? ` ${one.url}` : ""}`,
+              )
+              .join("\n")
+          : "No ticket matches.",
+        env,
+      ),
+      isError: false,
+    };
   }
+  if (request.tool === "comment") {
+    const key = request.issue.toUpperCase();
+    const result = await postLinearCommentDirect(key, request.body, env);
+    if ("problem" in result) {
+      return { text: scrubKey(result.problem, env), isError: true };
+    }
+    const session = result.session
+      ? ` (${result.session.agent ?? "Agent"} session: ${result.session.status}${result.session.url ? ` ${result.session.url}` : ""})`
+      : "";
+    return {
+      text: scrubKey(`Posted comment on ${key}: ${result.url}${session}`, env),
+      isError: false,
+    };
+  }
+  const answer = await askLinear<unknown>(request.query, request.variables ?? {}, env);
+  if (!answer) {
+    return { text: "Linear did not answer. Say so.", isError: true };
+  }
+  const hasErrors = Array.isArray(answer.errors) && answer.errors.length > 0;
   return {
-    text: scrubKey(
-      found.length > 0
-        ? found
-            .map(
-              (one) =>
-                `${one.identifier}: ${one.title} (${one.state?.name ?? "?"}, owner ${one.assignee?.name ?? "nobody"})${one.url ? ` ${one.url}` : ""}`,
-            )
-            .join("\n")
-        : "No ticket matches.",
-      env,
-    ),
-    isError: false,
+    text: cutAt(scrubKey(JSON.stringify(answer), env), GRAPHQL_KEPT),
+    isError: hasErrors && (answer.data === undefined || answer.data === null),
   };
 }

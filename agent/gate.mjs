@@ -1,7 +1,7 @@
 // The PreToolUse gate and the tools' names: decided without touching anything. Where a path is judged, the caller
 // hands in `realpath`, which follows symlinks (read-tools.mjs passes the disk's own); nothing here reads the disk.
 import { isAbsolute, relative, resolve } from "node:path";
-import { outsidePath, vetApiPath, vetGit, vetRef, vetRepo } from "./vet.mjs";
+import { outsidePath, vetApiMethod, vetApiPath, vetGit, vetRef, vetRepo } from "./vet.mjs";
 
 /** The MCP server's name: its tools are `mcp__prhub__<name>`. */
 export const SERVER = "prhub";
@@ -50,12 +50,17 @@ const DENY = (reason) => ({
 });
 
 /**
- * Tools that hand a draft or a request to the Worker: they reach nothing, and post nothing. `linear_issue` and
- * `linear_search` ask the Worker to read Linear, which it does with fixed queries: the container has no Linear key.
+ * Tools that delegate to the Worker: the container holds no write GitHub token and no Linear key, so each call passes
+ * through the Worker (or hands back a draft/proposal).
  */
-const HANDED_ON = ["draft_review", "github_act", "linear_act", "linear_issue", "linear_search"].map(
-  (one) => `mcp__${SERVER}__${one}`,
-);
+const HANDED_ON = [
+  "draft_review",
+  "github_act",
+  "linear_act",
+  "linear_issue",
+  "linear_search",
+  "linear_api",
+].map((one) => `mcp__${SERVER}__${one}`);
 
 /** Whether a path under `clones` is in a repo of `reachable`, matched without case as GitHub names repos. */
 function cloneInGrant(clones, target, reachable, realpath) {
@@ -109,7 +114,7 @@ export function readOnlyHooks(cwd, clones, reachable, realpath) {
               : name === `mcp__${SERVER}__clone_repo`
                 ? cloneRefusal(given.repo, given.ref, reachable)
                 : name === `mcp__${SERVER}__github_api`
-                  ? vetApiPath(given.path)
+                  ? (vetApiPath(given.path) ?? vetApiMethod(given.method))
                   : "Only reading is allowed.";
           return reason === null ? {} : DENY(reason);
         },
@@ -119,13 +124,14 @@ export function readOnlyHooks(cwd, clones, reachable, realpath) {
 }
 
 /** The tools' names, for `allowedTools`. */
-export function readToolNames(hasToken, readsLinear = false) {
+export function readToolNames(hasToken, readsLinear = false, githubWrite = false) {
   return [
     "git",
-    ...(hasToken ? ["clone_repo", "github_api"] : []),
+    ...(hasToken ? ["clone_repo"] : []),
+    ...(hasToken || githubWrite ? ["github_api"] : []),
     "draft_review",
     "github_act",
     "linear_act",
-    ...(readsLinear ? ["linear_issue", "linear_search"] : []),
+    ...(readsLinear ? ["linear_issue", "linear_search", "linear_api"] : []),
   ].map((name) => `mcp__${SERVER}__${name}`);
 }

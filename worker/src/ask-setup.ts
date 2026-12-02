@@ -78,16 +78,17 @@ export function askSubscriptionPrompt({
   const crossRepoHint =
     reach !== "none"
       ? " Use `github_api` (search/read) to locate repos or files and `clone_repo` + Read/Grep/Glob to inspect code and config."
-      : "";
+      : " Use `github_api` to inspect repos, files, PRs, and issues that the reviewer's GitHub token can reach.";
   const tools =
     reach !== "none"
       ? `- \`clone_repo\`: clone any granted GitHub repo to read it (another service, caller, env var or Terraform/infra config, shared workflow, or library) at a branch, tag, or commit, then inspect it with Read, Grep, Glob, or \`git\` with \`repo\`. Always inspect relevant repos before calling anything unknown or asking a person or agent.
-- \`github_api\`: GET a path on GitHub's REST API: org repos (\`/orgs/<org>/repos\`), code search (\`/search/code?q=...\`), file contents (\`/repos/<owner>/<repo>/contents/...\`), this PR's reviews and comments, other PRs and issues, releases, tags, commits, compare, check runs, and workflow runs.${
+- \`github_api\`: call GitHub's REST or GraphQL API (\`GET\`, \`POST\`, \`PUT\`, \`PATCH\`, \`DELETE\`, including \`/graphql\`): org repos (\`/orgs/<org>/repos\`), code search (\`/search/code?q=...\`), file contents (\`/repos/<owner>/<repo>/contents/...\`), this PR's reviews and comments, other PRs and issues, releases, tags, commits, compare, check runs, workflow runs, and any write the reviewer instructs.${
           reach === "installation"
-            ? `\n  Your GitHub token can read the repos of \`${repo.split("/")[0]}\` that the reviewer can see and PRHub's GitHub App is installed on, plus public repos. Any other repo answers 404 or fails to clone: say you can't access it, because the reviewer can't see it or the App isn't installed there.`
+            ? `\n  Your read-only clone token can clone the repos of \`${repo.split("/")[0]}\` that the reviewer can see and PRHub's GitHub App is installed on, plus public repos. Any other repo answers 404 or fails to clone: say you can't access it, because the reviewer can't see it or the App isn't installed there.`
             : ""
         }`
-      : "- Other repos and GitHub API: this Worker gives you no read-only GitHub token, so you can't clone other repos or read GitHub's API; say so when the question needs them.";
+      : `- \`github_api\`: call GitHub's REST or GraphQL API (\`GET\`, \`POST\`, \`PUT\`, \`PATCH\`, \`DELETE\`, including \`/graphql\`) using the reviewer's configured GitHub token: org repos (\`/orgs/<org>/repos\`), code search (\`/search/code?q=...\`), file contents (\`/repos/<owner>/<repo>/contents/...\`), PRs, reviews, comments, issues, releases, checks, and any write the reviewer instructs.
+- Other repos (\`clone_repo\`): this Worker gives you no read-only GitHub token for cloning other repos, so use \`github_api\` to read other repos' files and metadata.`;
   const body = pr?.body.trim()
     ? (pr.body.length > PR_BODY_KEPT
         ? `${pr.body.slice(0, PR_BODY_KEPT)}\n[cut]`
@@ -114,7 +115,7 @@ function linearTools(linear: AskTickets | null): string {
   return linear.connected
     ? `- \`linear_issue\`: read one Linear ticket by its key, such as ENG-12: title, description, state, owner, labels, parent,
   sub-issues and linked pull requests, and with \`comments\` its discussion. \`linear_search\`: find tickets by a key or
-  by words. Both only read. The PR's own tickets are already below: answer from them first.
+  by words. \`linear_api\`: run any Linear GraphQL query or mutation using the reviewer's Linear API key. The PR's own tickets are already below: answer from them first.
 `
     : `- Linear: ${NO_LINEAR_KEY} Say exactly that when a question needs a ticket; never say only that you can't
   read tickets.

@@ -32,6 +32,25 @@ test("the hook lets vetted reads and the web through, and denies writes, shells 
     "allow",
   );
   assert.equal(
+    await decide(hooks, "mcp__prhub__github_api", {
+      path: "/repos/acme/api/pulls/7/reviews",
+      method: "POST",
+      body: { event: "REQUEST_CHANGES", body: "Fix." },
+    }),
+    "allow",
+  );
+  assert.equal(
+    await decide(hooks, "mcp__prhub__github_api", {
+      path: "/repos/acme/api/pulls/7/reviews",
+      method: "TRACE",
+    }),
+    "deny",
+  );
+  assert.equal(
+    await decide(hooks, "mcp__prhub__linear_api", { query: "mutation { __typename }" }),
+    "allow",
+  );
+  assert.equal(
     await decide(hooks, "mcp__prhub__git", { args: ["push", "origin", "HEAD"] }),
     "deny",
   );
@@ -109,7 +128,7 @@ test("a grant matches repos without case, and no grant means no limit", () => {
   assert.equal(inGrant("acme/old", undefined), true);
 });
 
-test("the tool names offer clone_repo and github_api only with a token", () => {
+test("the tool names offer clone_repo with a read token, github_api with a token or Worker write channel, and linear tools with Worker Linear support", () => {
   assert.deepEqual(readToolNames(false), [
     "mcp__prhub__git",
     "mcp__prhub__draft_review",
@@ -123,5 +142,15 @@ test("the tool names offer clone_repo and github_api only with a token", () => {
     "mcp__prhub__draft_review",
     "mcp__prhub__github_act",
     "mcp__prhub__linear_act",
+  ]);
+  assert.deepEqual(readToolNames(false, true, true), [
+    "mcp__prhub__git",
+    "mcp__prhub__github_api",
+    "mcp__prhub__draft_review",
+    "mcp__prhub__github_act",
+    "mcp__prhub__linear_act",
+    "mcp__prhub__linear_issue",
+    "mcp__prhub__linear_search",
+    "mcp__prhub__linear_api",
   ]);
 });

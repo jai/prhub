@@ -1,5 +1,13 @@
-import { type Env, githubLogin } from "./env";
-import { getFromGitHub, graphql, GraphqlRefusal, postToGitHub, sendToGitHub } from "./github";
+import { z } from "zod";
+import { type Env, githubLogin, isSet } from "./env";
+import {
+  getFromGitHub,
+  graphql,
+  GraphqlRefusal,
+  postToGitHub,
+  requestGitHub,
+  sendToGitHub,
+} from "./github";
 import { repoParts, type RepoFullName } from "./ids";
 import { addLabel, removeLabel } from "./pr-labels.ts";
 import {
@@ -15,7 +23,7 @@ import {
 const RESOLVE = `mutation($thread: ID!) { resolveReviewThread(input: { threadId: $thread }) { thread { id } } }`;
 const UNRESOLVE = `mutation($thread: ID!) { unresolveReviewThread(input: { threadId: $thread }) { thread { id } } }`;
 const REPLY = `mutation($thread: ID!, $body: String!) {
-  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { id } }
+  addPullRequestReviewThreadReply(input: { pullRequestReviewThreadId: $thread, body: $body }) { comment { id url } }
 }`;
 
 const VIEWED = `mutation($pr: ID!, $path: String!) {
@@ -47,7 +55,7 @@ const ADD_THREAD = `mutation(
 }`;
 /** Without an event the review stays unsent, and with the PR's id alone it is empty; with an event it is sent at once. */
 const ADD_REVIEW = `mutation($pr: ID!, $event: PullRequestReviewEvent, $body: String) {
-  addPullRequestReview(input: { pullRequestId: $pr, event: $event, body: $body }) { pullRequestReview { id } }
+  addPullRequestReview(input: { pullRequestId: $pr, event: $event, body: $body }) { pullRequestReview { id url } }
 }`;
 /** A reply that names the unsent review belongs to it. Without one GitHub may post the reply at once. */
 const REPLY_PENDING = `mutation($review: ID!, $thread: ID!, $body: String!) {
@@ -65,7 +73,7 @@ const DELETE_COMMENT = `mutation($comment: ID!) {
 }`;
 const SUBMIT_REVIEW = `mutation($review: ID!, $event: PullRequestReviewEvent!, $body: String) {
   submitPullRequestReview(input: { pullRequestReviewId: $review, event: $event, body: $body }) {
-    pullRequestReview { id }
+    pullRequestReview { id url }
   }
 }`;
 const DELETE_REVIEW = `mutation($review: ID!) {
@@ -172,8 +180,16 @@ async function addThread(
 const wordsOf = (body: string) => (body === "" ? {} : { body });
 
 /** Sends the unsent review. With no words given, the mutation names none, and the review keeps its own. */
-function submit(review: string, event: string, body: string, env: Env): Promise<unknown> {
-  return mutate(SUBMIT_REVIEW, { review, event, ...wordsOf(body) }, env);
+async function submit(
+  review: string,
+  event: string,
+  body: string,
+  env: Env,
+): Promise<string | null> {
+  const result = (await mutate(SUBMIT_REVIEW, { review, event, ...wordsOf(body) }, env)) as {
+    pullRequestReview?: { url?: unknown } | null;
+  };
+  return typeof result?.pullRequestReview?.url === "string" ? result.pullRequestReview.url : null;
 }
 
 /** An unsent review with nothing in it yet, for a reply to wait in. */
@@ -192,10 +208,10 @@ async function sendPending(
   repo: RepoFullName,
   number: number,
   env: Env,
-): Promise<void> {
+): Promise<string | null> {
   if (write.kind === "pending_add") {
     await addThread(write.pullRequest, write, env);
-    return;
+    return null;
   }
   const { pullRequest, review } = await pendingOf(repo, number, env);
   if (write.kind === "pending_edit" || write.kind === "pending_delete") {
@@ -207,6 +223,7 @@ async function sendPending(
     await (write.kind === "pending_edit"
       ? mutate(EDIT_COMMENT, { comment: write.comment, body: write.body }, env)
       : mutate(DELETE_COMMENT, { comment: write.comment }, env));
+    return null;
   } else if (write.kind === "pending_reply") {
     const started = review ?? (await startReview(pullRequest, env));
     await mutate(
@@ -214,14 +231,21 @@ async function sendPending(
       { review: started.id, thread: write.thread, body: write.body },
       env,
     );
+    return null;
   } else if (write.kind === "pending_discard") {
     if (review) {
       await mutate(DELETE_REVIEW, { review: review.id }, env);
     }
+    return null;
   } else if (review) {
-    await submit(review.id, write.event, write.body, env);
+    return submit(review.id, write.event, write.body, env);
   } else {
-    await mutate(ADD_REVIEW, { pr: pullRequest, event: write.event, ...wordsOf(write.body) }, env);
+    const added = (await mutate(
+      ADD_REVIEW,
+      { pr: pullRequest, event: write.event, ...wordsOf(write.body) },
+      env,
+    )) as { pullRequestReview?: { url?: unknown } | null };
+    return typeof added?.pullRequestReview?.url === "string" ? added.pullRequestReview.url : null;
   }
 }
 
@@ -235,10 +259,10 @@ async function foldIntoPending(
   repo: RepoFullName,
   number: number,
   env: Env,
-): Promise<boolean> {
+): Promise<{ folded: true; url: string | null } | { folded: false }> {
   const { pullRequest, review } = await pendingOf(repo, number, env);
   if (!review) {
-    return false;
+    return { folded: false };
   }
   for (const comment of write.comments) {
     const isThere = review.comments.some(
@@ -248,8 +272,8 @@ async function foldIntoPending(
       await addThread(pullRequest, comment, env);
     }
   }
-  await submit(review.id, write.event, write.body, env);
-  return true;
+  const url = await submit(review.id, write.event, write.body, env);
+  return { folded: true, url };
 }
 
 const GRAPHQL_STATUS: Record<string, number> = { FORBIDDEN: 403, NOT_FOUND: 404 };
@@ -391,41 +415,268 @@ async function sendRest(
   }
 }
 
-/** The kinds Ask's agent may not send (`github_act`): a label is the person's own tap in the app. */
-const NOT_FOR_ASK = new Set(["label_add", "label_remove"]);
+/** Outcome of one Ask GitHub action: `error` is null on success, and `url` carries GitHub's live link when returned. */
+export interface AskActResult {
+  error: string | null;
+  url: string | null;
+}
+
+/** What an action did, in plain words for the chat. */
+export function actionWords(action: unknown): string {
+  const { kind, event, method, name, resolved } = (action ?? {}) as {
+    kind?: unknown;
+    event?: unknown;
+    method?: unknown;
+    name?: unknown;
+    resolved?: unknown;
+  };
+  switch (kind) {
+    case "review":
+    case "pending_submit":
+      return event === "APPROVE"
+        ? "Approved"
+        : event === "REQUEST_CHANGES"
+          ? "Requested changes"
+          : "Posted a review";
+    case "comment":
+      return "Commented";
+    case "line":
+      return "Commented on a line";
+    case "reply":
+      return "Replied to thread";
+    case "resolve":
+      return resolved === false ? "Unresolved thread" : "Resolved thread";
+    case "merge":
+      return `Merged (${String(method)})`;
+    case "update_branch":
+      return "Updated the branch";
+    case "label_add":
+      return typeof name === "string" && name.trim()
+        ? `Added label "${name.trim()}"`
+        : "Added label";
+    case "label_remove":
+      return typeof name === "string" && name.trim()
+        ? `Removed label "${name.trim()}"`
+        : "Removed label";
+    case "edit_body":
+      return "Updated PR description";
+    case "checkbox":
+      return "Updated checklist";
+    case "remove_request":
+      return "Removed review request";
+    case "viewed":
+      return "Updated viewed state";
+    case "pending_add":
+      return "Added draft review comment";
+    case "pending_reply":
+      return "Added draft thread reply";
+    case "pending_edit":
+      return "Edited draft comment";
+    case "pending_delete":
+      return "Deleted draft comment";
+    case "pending_discard":
+      return "Discarded pending review";
+    default:
+      return `Did ${String(kind)}`;
+  }
+}
+
+const COMMIT_KINDS = new Set(["review", "line", "merge", "update_branch"]);
 
 /**
- * One of Ask's actions (`github_act`), as the person: null when GitHub took it, else why not, in words for the chat.
+ * Normalizes an Ask action before parsing: defaults missing `commit` to the PR's head SHA, and routes an empty
+ * `REQUEST_CHANGES`/`COMMENT` review with no new comments to `pending_submit` so existing pending drafts can submit.
+ */
+function normalizeAskAction(action: unknown, head?: string): unknown {
+  if (typeof action !== "object" || action === null || Array.isArray(action)) {
+    return action;
+  }
+  const raw = action as Record<string, unknown>;
+  const kind = typeof raw.kind === "string" ? raw.kind : "";
+  if (
+    kind === "review" &&
+    (raw.event === "REQUEST_CHANGES" || raw.event === "COMMENT") &&
+    (raw.body === undefined || raw.body === "") &&
+    (!Array.isArray(raw.comments) || raw.comments.length === 0)
+  ) {
+    return { kind: "pending_submit", event: raw.event, body: "" };
+  }
+  if (head && COMMIT_KINDS.has(kind) && (typeof raw.commit !== "string" || !raw.commit)) {
+    return { ...raw, commit: head };
+  }
+  return action;
+}
+
+/**
+ * One of Ask's actions (`github_act`), as the person: no artificial restrictions beyond GitHub's own permissions.
  */
 export async function actForAsk(
   repo: RepoFullName,
   number: number,
   action: unknown,
   env: Env,
-): Promise<string | null> {
-  if (NOT_FOR_ASK.has(String((action as { kind?: unknown } | null)?.kind))) {
-    return "Labels are changed in the app, not by Ask.";
+  head?: string,
+): Promise<AskActResult> {
+  const { response, url } = await writeWithResult(
+    repo,
+    number,
+    normalizeAskAction(action, head),
+    env,
+  );
+  if (!response) {
+    return { error: null, url };
   }
-  const refused = await writeToGitHub(repo, number, action, env);
-  return refused
-    ? (((await refused.json().catch(() => null)) as { error?: string } | null)?.error ??
-        `HTTP ${refused.status}`)
-    : null;
+  const error =
+    ((await response.json().catch(() => null)) as { error?: string } | null)?.error ??
+    `HTTP ${response.status}`;
+  return { error, url: null };
 }
 
-/** Null when GitHub took it. Otherwise the answer for the phone, with GitHub's own words: it decides what is allowed. */
-export async function writeToGitHub(
+/** Live mid-turn execution of Ask's `github_act` tool via the Worker RPC channel. */
+export async function executeAskGitHubAct(
+  repo: RepoFullName,
+  number: number,
+  asked: unknown,
+  head: string,
+  env: Env,
+): Promise<{ text: string; isError: boolean }> {
+  const action =
+    typeof asked === "object" && asked !== null && "action" in asked
+      ? (asked as { action: unknown }).action
+      : asked;
+  const { error, url } = await actForAsk(repo, number, action, env, head);
+  const label = actionWords(action);
+  if (error !== null) {
+    return { text: `GitHub refused (${label}): ${error}`, isError: true };
+  }
+  return {
+    text: url ? `${label} on GitHub: ${url}` : `${label} on GitHub.`,
+    isError: false,
+  };
+}
+
+const GITHUB_API_ORIGIN = "https://api.github.com";
+const GITHUB_API_KEPT = 60_000;
+const GITHUB_API_INPUT = z.object({
+  method: z.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]).default("GET"),
+  path: z.string().min(1).max(1_000),
+  body: z.unknown().optional(),
+});
+
+function vetGitHubApiPath(path: string): string | null {
+  if (
+    !path.startsWith("/") ||
+    path.startsWith("//") ||
+    /[\s\\@#]/.test(path) ||
+    path.split("?")[0].split("/").includes("..")
+  ) {
+    return "Give a path on GitHub's API, such as /repos/owner/name/pulls/1/reviews or /graphql.";
+  }
+  try {
+    return new URL(path, GITHUB_API_ORIGIN).origin === GITHUB_API_ORIGIN
+      ? null
+      : "Only api.github.com can be called.";
+  } catch {
+    return "Give a valid path on GitHub's API.";
+  }
+}
+
+function scrubGitHubSecrets(
+  text: string,
+  env: Pick<Env, "GITHUB_TOKEN" | "GITHUB_READ_TOKEN">,
+): string {
+  let clean = text;
+  for (const secret of [env.GITHUB_TOKEN, env.GITHUB_READ_TOKEN]) {
+    if (isSet(secret)) {
+      clean = clean.split(secret).join("[redacted]");
+    }
+  }
+  return clean.length > GITHUB_API_KEPT
+    ? `${clean.slice(0, GITHUB_API_KEPT)}\n[cut at ${GITHUB_API_KEPT} characters]`
+    : clean;
+}
+
+/**
+ * Live mid-turn execution of Ask's `github_api` tool in the Worker, using the reviewer's configured GitHub token.
+ * Supports GET, POST, PUT, PATCH, and DELETE against any `api.github.com` path (including `/graphql`).
+ */
+export async function executeAskGitHubApi(
+  asked: unknown,
+  env: Env,
+): Promise<{ text: string; isError: boolean }> {
+  const parsed = GITHUB_API_INPUT.safeParse(asked);
+  if (!parsed.success) {
+    return {
+      text: "Invalid github_api request: provide path (starting with /) and optional method (GET, POST, PUT, PATCH, DELETE) and JSON body.",
+      isError: true,
+    };
+  }
+  const { method, path, body } = parsed.data;
+  const refused = vetGitHubApiPath(path);
+  if (refused) {
+    return { text: refused, isError: true };
+  }
+  if (!isSet(env.GITHUB_TOKEN)) {
+    return { text: "No GitHub token is configured for this account.", isError: true };
+  }
+  try {
+    const response = await requestGitHub(method, path, body, env);
+    const where = response.headers.get("location");
+    const raw = where ? `Redirected to ${where}` : await response.text();
+    return {
+      text: scrubGitHubSecrets(`HTTP ${response.status}\n${raw}`, env),
+      isError: !response.ok,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      text: scrubGitHubSecrets(`GitHub could not be reached: ${message}`, env),
+      isError: true,
+    };
+  }
+}
+
+function mutationUrlOf(result: Record<string, unknown>): string | null {
+  for (const value of Object.values(result)) {
+    if (typeof value !== "object" || value === null) {
+      continue;
+    }
+    const record = value as Record<string, unknown>;
+    for (const key of ["comment", "pullRequestReview"]) {
+      const nested = record[key];
+      if (
+        typeof nested === "object" &&
+        nested !== null &&
+        typeof (nested as { url?: unknown }).url === "string"
+      ) {
+        return (nested as { url: string }).url;
+      }
+    }
+  }
+  return null;
+}
+
+async function writeWithResult(
   repo: RepoFullName,
   number: number,
   input: unknown,
   env: Env,
-): Promise<Response | null> {
+): Promise<{ response: Response | null; url: string | null }> {
   const write = parseWrite(input);
   if (!write) {
-    return Response.json({ error: "That is not something the viewer can post." }, { status: 400 });
+    return {
+      response: Response.json(
+        { error: "That is not something the viewer can post." },
+        { status: 400 },
+      ),
+      url: null,
+    };
   }
   if (isPending(write)) {
-    return sendPending(write, repo, number, env).then(() => null, refusalOf);
+    return sendPending(write, repo, number, env).then(
+      (url) => ({ response: null, url }),
+      (error) => ({ response: refusalOf(error), url: null }),
+    );
   }
   const mutation = mutationOf(write);
   if (mutation) {
@@ -438,27 +689,49 @@ export async function writeToGitHub(
       // What GitHub can't find is a null here with no failure, and a read would treat that as an answer.
       const tookEffect = Object.values(result).every((value) => value !== null);
       return tookEffect
-        ? null
-        : Response.json({ error: "GitHub can't find that." }, { status: 404 });
+        ? { response: null, url: mutationUrlOf(result) }
+        : {
+            response: Response.json({ error: "GitHub can't find that." }, { status: 404 }),
+            url: null,
+          };
     } catch (error) {
       console.error("write: GitHub GraphQL failed", error);
-      return Response.json({ error: refusalWords(502) }, { status: 502 });
+      return { response: Response.json({ error: refusalWords(502) }, { status: 502 }), url: null };
     }
   }
   const response = await sendRest(write, repo, number, env);
   if (response.ok) {
-    return null;
+    const data = (await response.json().catch(() => null)) as { html_url?: unknown } | null;
+    const url = typeof data?.html_url === "string" ? data.html_url : null;
+    return { response: null, url };
   }
   const answer = await response.json().catch(() => null);
   const reason = gitHubReason(answer);
   if (write.kind === "review" && response.status === 422 && reason.includes(ONE_PENDING_REVIEW)) {
-    const folded = await foldIntoPending(write, repo, number, env).catch(refusalOf);
-    if (folded !== false) {
-      return folded === true ? null : folded;
+    try {
+      const folded = await foldIntoPending(write, repo, number, env);
+      if (folded.folded) {
+        return { response: null, url: folded.url };
+      }
+    } catch (error) {
+      return { response: refusalOf(error), url: null };
     }
   }
-  return Response.json(
-    { error: reason || refusalWords(response.status) },
-    { status: response.status },
-  );
+  return {
+    response: Response.json(
+      { error: reason || refusalWords(response.status) },
+      { status: response.status },
+    ),
+    url: null,
+  };
+}
+
+/** Null when GitHub took it. Otherwise the answer for the phone, with GitHub's own words: it decides what is allowed. */
+export async function writeToGitHub(
+  repo: RepoFullName,
+  number: number,
+  input: unknown,
+  env: Env,
+): Promise<Response | null> {
+  return (await writeWithResult(repo, number, input, env)).response;
 }

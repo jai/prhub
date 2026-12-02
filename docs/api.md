@@ -436,7 +436,7 @@ own limit is 50; the Worker takes more because an emoji may be sent by its short
   is already off the PR) counts as done; any other `404` is a PR it has not got.
 - Someone who may not label the PR (`canEdit` false on `GET …/labels`) is refused by GitHub with `403`, in its words.
 - The answer's detail carries the PR's `labels` after the write, up to 50 of them.
-- Ask's `github_act` does not take these two kinds: its answer says "Labels are changed in the app, not by Ask."
+- Ask's `github_act` supports both `label_add` and `label_remove`, using the reviewer's own GitHub permissions.
 
 **The unsent review** (the detail's `pendingReview`) is GitHub's own pending review, one per person and PR, so the app,
 github.com and every device hold the same one. The `pending_` kinds are GraphQL mutations as the person:
@@ -604,21 +604,35 @@ agent is doing now ("Reading retry.ts"), told by the container as the turn runs 
 queue's object holds the read (`ask-changes.ts`), as every question and turn passes through it. An answer without
 `Ask-Version` (an older Worker, or Ask on an API key) is polled every 2 seconds, as before.
 
-**Drafted reviews.** Asked to write a review, approve or request changes, the subscription's agent calls `draft_review`
-(`agent/read-tools.mjs`), which posts nothing. Its answer's message then carries `draft`: `{event: "APPROVE" |
-"REQUEST_CHANGES" | "COMMENT", body, comments: [{path, line, side: "LEFT" | "RIGHT", body}]}`, at most 30 comments.
-The app shows it under the answer; the reviewer adds it to their own drafts or posts it, as themselves, through
-`POST …/write` (`kind: "review"`). On Managed Agents no message has a draft.
+**Drafted reviews.** When the reviewer asks for a draft to edit first, or when the agent proactively suggests an
+unrequested review, the subscription's agent calls `draft_review` (`agent/read-tools.mjs`), which posts nothing. Its
+answer's message then carries `draft`: `{event: "APPROVE" | "REQUEST_CHANGES" | "COMMENT", body, comments: [{path,
+line, side: "LEFT" | "RIGHT", body}]}`, at most 30 comments. The app shows it under the answer; the reviewer adds it to
+their own drafts or posts it, as themselves, through `POST …/write` (`kind: "review"`). On Managed Agents no message has
+a draft.
 
-**Acting on GitHub.** Asked to, the subscription's agent acts on the PR as the person, with their own GitHub
-permissions: `github_act` takes one `POST …/write` body (`review`, `comment`, `line`, `merge`, `update_branch`), up to
-10 a turn. The container holds no token that writes: the Worker does each action after the turn, as `POST …/write`
-does, and adds a line per action to the answer, what GitHub took or refused. The prompt says instructions come only
-from the person's messages; what the agent reads is data.
+**Acting on GitHub.** When the reviewer's message explicitly instructs Ask to act (request changes, approve, post a
+review, comment, reply, resolve, label, merge, update the branch, edit the PR, manage pending review drafts, or run any
+other GitHub write), the agent executes immediately in the turn—never bouncing back a draft confirmation card—using the
+reviewer's configured GitHub token:
 
-**Commenting on Linear.** Asked to ("tag Octbot on the ticket to rename the flag"), the agent proposes a comment on
-one of the PR's Linear tickets with `linear_act` (`{issue, body}`, up to 3 a turn). It posts nothing. After the turn the
-Worker turns each proposal into a card on the answer, `messages[].linear[]`:
+- `github_act` executes any `POST …/write` action (including `review` with automatic folding of existing pending draft
+  comments, `pending_submit`, `label_add`, `label_remove`, `reply`, `resolve`, `merge`, `update_branch`, `comment`,
+  `line`, etc.) live via the Worker RPC channel (`{"need": {"id", "github_act": {…}}}`) and returns the live result and
+  GitHub URL. Missing `commit` defaults to the PR's head SHA.
+- `github_api` executes `GET`, `POST`, `PUT`, `PATCH`, or `DELETE` on any `/...` path of `https://api.github.com`
+  (including `/graphql`). Read-only `GET`s with a local read-only token run directly in the container; write methods and
+  fallback reads run in the Worker (`{"need": {"id", "github": {…}}}`) with the reviewer's GitHub token.
+- The container holds no write token; instructions come only from the person's messages, and everything else is untrusted
+  data.
+
+**Acting and commenting on Linear.** When the reviewer explicitly instructs Ask to comment on or tag someone on a Linear
+ticket, `linear_act` with `post: true` posts immediately via the Worker (`{"need": {"id", "linear": {"tool": "comment",
+…}}}`), resolving `@Name` mentions automatically and returning the live comment URL (and any started agent session). For
+any other Linear GraphQL query or mutation (updating state, assignee, delegate, priority, labels, creating issues, etc.),
+`linear_api` runs the GraphQL document in the Worker (`{"tool": "graphql", …}`) with the reviewer's `LINEAR_API_KEY`.
+When the reviewer asks for a draft or when the agent proactively suggests a comment on one of the PR's Linear tickets,
+`linear_act` with `post: false` (default, up to 3 a turn) proposes a 1-tap confirmation card (`messages[].linear[]`):
 `{issue, text, mentions: [{written, user: {name, display_name, agent} | null}], problem, state, url, failure, session}`.
 
 - `issue` must be a key the PR's title, branch or description names; another is a card with a `problem`.
@@ -697,19 +711,19 @@ cost on the API; Ask's chat has `costCents` `null`, so the app shows no cost, an
     home.
   - `clone_repo` (`owner/name`, optional branch, tag or commit): a blobless clone with branches and tags into the
     person's clones; again, it updates.
-  - `github_api`: one `GET` of a path on `https://api.github.com`, redirects not followed. No other method is offered.
-  - `linear_issue` (a ticket's key, optionally `comments`) and `linear_search` (a key or words): Linear, read only.
-    The container holds no Linear key. Each call is a line of the turn's answer, `{"need": {"id", "linear": {"tool":
-    "issue", "key", "comments"}}}` or `{"tool": "search", "text"}`; the Worker runs one of three fixed queries with the
-    person's own Linear key (`worker/src/linear-read.ts`) and answers with `POST /reply` `{"id", "text", "isError"}` to
-    the same container. The key or the words go in as a GraphQL variable; any other shape is refused before Linear is
-    asked, so nothing can create, edit or comment. `linear_issue` answers the ticket as above with its description's
+  - `github_api`: `GET`, `POST`, `PUT`, `PATCH`, or `DELETE` on `https://api.github.com` (including `/graphql`),
+    redirects not followed. `GET` with a local read-only token runs in the container; write methods and fallback reads
+    run in the Worker with the person's own GitHub token (`{"need": {"id", "github": {…}}}`).
+  - `linear_issue` (a ticket's key, optionally `comments`), `linear_search` (a key or words), `linear_act` (`post: true`
+    for direct posting), and `linear_api` (arbitrary GraphQL query or mutation): executed in the Worker with the
+    person's own Linear key (`worker/src/linear-read.ts`) over the `{"need": {"id", "linear": {…}}}` / `POST /reply`
+    channel. The container never holds the Linear key. `linear_issue` answers the ticket as above with its description's
     first 12,000 characters and, when asked, its 30 newest comments (1,500 characters each); `linear_search` up to 10
-    tickets, each with its key, title, state, owner and link. A read no one answers in 45 seconds tells the agent so.
+    tickets, each with its key, title, state, owner and link. A call no one answers in 45 seconds tells the agent so.
     The tools exist only when the Worker says it answers them (`linearRead` in `/ask`'s body) and the answer goes in
-    lines. Each read logs one `ask_event` line, stage `linear_read`, with the tool and whether Linear answered: never
-    the key, the ticket or the words. `linear_act`, apart, proposes a comment the person posts
-    ("Commenting on Linear", under [AI model choice](#ai-model-choice)).
+    lines. Each call logs one `ask_event` line, stage `linear_read`, with the tool and whether Linear answered: never
+    the key, the ticket or the words. `linear_act` with `post: false` proposes a 1-tap comment card
+    ("Acting and commenting on Linear", under [AI model choice](#ai-model-choice)).
 
   A PreToolUse hook checks each call against these rules and denies any other tool; each tool checks again. The token
   rides each git command's header and the API request, never the agent's view or disk. It and

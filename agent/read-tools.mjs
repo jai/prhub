@@ -15,7 +15,6 @@ import {
   SERVER,
 } from "./gate.mjs";
 import {
-  ACTS,
   actHandler,
   draftReviewHandler,
   githubApiHandler,
@@ -140,12 +139,13 @@ export function readTools({
   onAct = () => {},
   onLinear = () => {},
   askWorker = null,
+  askGitHub = null,
 }) {
   const draftReview = draftReviewTool(onDraft);
-  const act = actTool(onAct);
-  const linear = linearActTool(onLinear);
-  // Linear's reads exist only when the Worker said it answers them: it holds the key, this process never does.
-  const linearReads = askWorker ? linearReadTools(askWorker) : [];
+  const act = actTool(onAct, askGitHub);
+  const linear = linearActTool(onLinear, askWorker);
+  // Linear tools exist only when the Worker answers them: it holds the key, this process never does.
+  const linearTools = askWorker ? linearReadTools(askWorker) : [];
   const dirOf = (repo) => (repo === undefined ? prDir : `${clones}/${repo}`);
   const git = tool(
     "git",
@@ -167,10 +167,19 @@ export function readTools({
       return reply(text || "(no output)", token, !ok);
     },
   );
+  const githubApi =
+    token || askGitHub
+      ? tool(
+          "github_api",
+          "Calls GitHub's REST or GraphQL API (GET, POST, PUT, PATCH, DELETE on any /... path of api.github.com, including /graphql) with the reviewer's permissions. Use GET for org repos (/orgs/<org>/repos), code search (/search/code?q=...), file contents (/repos/<owner>/<repo>/contents/...), PRs, reviews, comments, issues, releases, tags, commits, compare, check runs, and workflow runs. Use POST, PUT, PATCH, or DELETE whenever the reviewer instructs you to perform any GitHub write not covered by github_act (such as editing title/assignees/reviewers, dismissing a review, closing/reopening a PR, re-running a workflow, or acting on another repo or issue).",
+          INPUTS.github_api,
+          githubApiHandler({ token, prRepo, askGitHub }),
+        )
+      : null;
   if (!token) {
     return createSdkMcpServer({
       name: SERVER,
-      tools: [git, draftReview, act, linear, ...linearReads],
+      tools: [git, ...(githubApi ? [githubApi] : []), draftReview, act, linear, ...linearTools],
       alwaysLoad: true,
     });
   }
@@ -240,79 +249,83 @@ export function readTools({
       });
     },
   );
-  const githubApi = tool(
-    "github_api",
-    "GETs one path on GitHub's REST API, read only: org repos (/orgs/<org>/repos), code search (/search/code?q=...), file contents (/repos/<owner>/<repo>/contents/...), PRs, reviews, comments, issues, releases, tags, commits, compare, check runs, workflow runs. Pages with ?per_page=100&page=2.",
-    INPUTS.github_api,
-    githubApiHandler({ token, prRepo }),
-  );
   return createSdkMcpServer({
     name: SERVER,
-    tools: [git, cloneRepo, githubApi, draftReview, act, linear, ...linearReads],
+    tools: [git, cloneRepo, githubApi, draftReview, act, linear, ...linearTools],
     alwaysLoad: true,
   });
 }
 
 /**
- * A review the reviewer asked for, as a draft: it never reaches GitHub from here. `onDraft` keeps the newest, the
- * container hands it to the Worker with the answer, and the reviewer posts it from the phone, as themselves.
+ * A review drafted as a card without posting: only for explicit draft requests or proactive unrequested suggestions.
  */
 function draftReviewTool(onDraft) {
   return tool(
     "draft_review",
-    `Drafts a review of this PR for the reviewer to post: a verdict, the review's words, and up to ${DRAFT_COMMENTS} line comments. It posts nothing: the reviewer reads it on their phone and posts it themselves. Call it directly in this turn whenever they ask you to write, draft or give a review, approve, or request changes (never offer in prose to draft it later); a later call replaces the draft. Each comment is on a line the PR's diff shows: \`line\` is the new file's line number with side RIGHT, or the old file's with side LEFT for a removed line. GitHub refuses the whole review when one comment is on any other line.`,
+    `Drafts a review card for this PR without posting: a verdict, summary, and up to ${DRAFT_COMMENTS} diff-line comments. Use ONLY when the reviewer explicitly asks to draft a review to edit/confirm first or when you proactively suggest an unrequested review. Never call draft_review when the reviewer asks you to submit a review, approve, or request changes—call github_act instead. Never offer in prose to draft it later, and never say a draft is posted. Each comment must be on a line the PR's diff shows (side RIGHT for new lines, LEFT for removed lines).`,
     INPUTS.draft_review,
     draftReviewHandler(onDraft),
   );
 }
 
 /**
- * Acting on the PR as the reviewer, as they asked: the container has no token that writes, so each action goes to the
- * Worker with the answer, and the Worker posts it with the reviewer's own GitHub sign-in (`POST …/write`'s way).
+ * Acting on the PR as the reviewer, with their own GitHub permissions: executes immediately via the Worker when
+ * `askGitHub` is available (returning the live GitHub result/URL), or queues for post-turn execution otherwise.
  */
-function actTool(onAct) {
+function actTool(onAct, askGitHub) {
   return tool(
     "github_act",
-    `Acts on this PR on GitHub as the reviewer, with their own permissions, once your turn ends: the chat then says what GitHub took or refused. Only when the reviewer asked for it in their message. One action per call, up to ${ACTS} a turn:
-- {"kind":"review","event":"APPROVE"|"REQUEST_CHANGES"|"COMMENT","body":"…","commit":"<head sha>","comments":[{"path":"…","line":12,"side":"RIGHT","body":"…"}]}
-- {"kind":"comment","body":"…"}: a comment on the PR
-- {"kind":"line","body":"…","commit":"<head sha>","path":"…","line":12,"side":"RIGHT"|"LEFT"}
-- {"kind":"merge","method":"merge"|"squash"|"rebase","commit":"<head sha>"}
-- {"kind":"update_branch","commit":"<head sha>"}
-A line comment must be on a line the diff shows.`,
+    `Executes a PR action on GitHub immediately as the reviewer, with their own permissions, and returns the live result (and GitHub URL when created). Call this whenever the reviewer's message asks to request changes, approve, post a review, comment, reply, resolve, label, merge, update branch, edit the PR, or manage pending review drafts (never bounce back a draft_review card instead). One action per call:
+- {"kind":"review","event":"APPROVE"|"REQUEST_CHANGES"|"COMMENT","body":"…","commit":"<head sha>","comments":[{"path":"…","line":12,"side":"RIGHT","body":"…"}]} (if the reviewer already has pending draft comments on GitHub, they are automatically included and submitted with the review)
+- {"kind":"pending_submit","event":"APPROVE"|"REQUEST_CHANGES"|"COMMENT","body":"…"}: submit existing pending draft comments
+- {"kind":"pending_add","pullRequest":"<node id>","path":"…","line":12,"side":"RIGHT"|"LEFT","body":"…"} or {"kind":"pending_reply"|"pending_edit"|"pending_delete"|"pending_discard", ...}
+- {"kind":"comment","body":"…"}: comment on the PR
+- {"kind":"line","body":"…","commit":"<head sha>","path":"…","line":12,"side":"RIGHT"|"LEFT"}: inline diff comment
+- {"kind":"reply","thread":"<thread node id>","body":"…"}: reply to a review thread
+- {"kind":"resolve","thread":"<thread node id>","resolved":true|false}: resolve or unresolve a review thread
+- {"kind":"label_add","name":"…"} / {"kind":"label_remove","name":"…"}: add or remove a label on the PR
+- {"kind":"merge","method":"merge"|"squash"|"rebase","commit":"<head sha>"}: merge the PR
+- {"kind":"update_branch","commit":"<head sha>"}: update the PR branch
+- {"kind":"edit_body","body":"…"} / {"kind":"checkbox","index":0,"checked":true} / {"kind":"remove_request"} / {"kind":"viewed","pullRequest":"<node id>","path":"…","viewed":true}
+A line comment must be on a line the diff shows. For any other GitHub write (other repos, editing title/assignees/reviewers, dismissing reviews, GraphQL, etc.), use github_api.`,
     INPUTS.github_act,
-    actHandler(onAct),
+    actHandler(onAct, askGitHub),
   );
 }
 
-/** Reading Linear: both tools ask the Worker, which runs a fixed query with the reviewer's own key. Neither writes. */
+/** Linear tools executed in the Worker with the reviewer's own Linear API key (which never enters this container). */
 function linearReadTools(askWorker) {
   return [
     tool(
       "linear_issue",
-      "Reads one Linear ticket by its key, such as ENG-12, read only: title, description, state, owner (assignee), the agent it is delegated to, labels, parent, sub-issues and linked pull requests. With `comments` true, its newest comments too. The PR's own tickets are already in your instructions: use this for their comments, or for another ticket.",
+      "Reads one Linear ticket by its key, such as ENG-12: title, description, state, owner (assignee), the agent it is delegated to, labels, parent, sub-issues and linked pull requests. With `comments` true, its newest comments too. The PR's own tickets are already in your instructions: use this for their comments, or for another ticket.",
       INPUTS.linear_issue,
       linearReadHandler(askWorker, "issue"),
     ),
     tool(
       "linear_search",
-      "Finds Linear tickets by a key or by words, read only: up to 10, each with its key, title, state and owner. Read one in full with linear_issue.",
+      "Finds Linear tickets by a key or by words: up to 10, each with its key, title, state and owner. Read one in full with linear_issue.",
       INPUTS.linear_search,
       linearReadHandler(askWorker, "search"),
+    ),
+    tool(
+      "linear_api",
+      "Runs any Linear GraphQL query or mutation using the reviewer's Linear API key. Use whenever the reviewer instructs you to update a ticket (state, assignee, delegate, priority, labels, description, title), create an issue, or run any Linear read/write beyond linear_issue, linear_search, and linear_act.",
+      INPUTS.linear_api,
+      linearReadHandler(askWorker, "graphql"),
     ),
   ];
 }
 
 /**
- * A comment on one of the PR's Linear tickets, as the reviewer: the container has no Linear key, so it goes to the
- * Worker with the answer. The reviewer sees it as a 1-tap card and posts it from the phone; the Worker posts it with
- * their own Linear key, its @mentions made Linear's own.
+ * Comments on Linear tickets as the reviewer: with `post: true` posts immediately via the Worker; otherwise proposes
+ * a 1-tap confirmation card for the phone.
  */
-function linearActTool(onLinear) {
+function linearActTool(onLinear, askWorker) {
   return tool(
     "linear_act",
-    `Proposes a comment on one of this PR's Linear tickets, posted as the reviewer only after they confirm the 1-tap card on their phone. Call it directly in this turn (never ask permission in prose such as "if you want") when the reviewer asks to comment or tag someone on the ticket ("tag Octbot on the ticket"), OR proactively when a real non-code unknown remains after checking relevant accessible repos and only the ticket's delegated agent or assignee can answer — propose the comment card tagging @<delegate> (or @<assignee> when there is no delegate) with the exact question instead of telling the reviewer in prose to ask them. \`issue\` is a ticket key the PR names, such as ENG-12. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe): the Worker resolves them in Linear. Up to ${LINEAR_ACTS} a turn.`,
+    `Comments on a Linear ticket as the reviewer, resolving @Name mentions automatically. Set \`post: true\` to post immediately in this turn and return the live Linear comment URL whenever the reviewer explicitly instructs you to comment or tag someone on a ticket ("comment on ENG-12", "tag Octbot on the ticket"). Leave \`post\` false/omitted ONLY when the reviewer asks for a draft to confirm first OR when you proactively propose a 1-tap card after checking relevant accessible repos and a real non-code unknown remains that only the ticket's delegated agent or assignee can answer — never ask permission in prose, and propose the card tagging @<delegate> (or @<assignee> when there is no delegate) with the exact question instead of telling the reviewer to ask them. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe). Up to ${LINEAR_ACTS} proposed cards a turn.`,
     INPUTS.linear_act,
-    linearActHandler(onLinear),
+    linearActHandler(onLinear, askWorker),
   );
 }
