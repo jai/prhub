@@ -47,6 +47,8 @@ export interface AgentAnswer {
   tokens: { input: number; output: number };
   /** What the run would have cost on the API; the subscription is billed by plan, not by run. */
   costUsd: number | null;
+  /** Tools initialized on tool-equipped `/check` runs. */
+  tools?: string[];
 }
 
 type ContainerAnswer = Partial<AgentAnswer> & { error?: string; subtype?: string };
@@ -63,7 +65,7 @@ const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * answered is where the next run starts.
  */
 export async function askContainer<Answer extends { error?: string }>(
-  path: "/run" | "/ask",
+  path: "/run" | "/ask" | "/check",
   body: Record<string, unknown>,
   env: Pick<Env, "AGENT" | "CLAUDE_CODE_OAUTH_TOKEN">,
   wait: (ms: number) => Promise<void> = pause,
@@ -225,7 +227,7 @@ function dispatchNeed(
  * under it (exit 143), go again after a pause, up to `CONTAINER_TRIES` tries.
  */
 async function onContainer<Answer extends { error?: string }>(
-  path: "/run" | "/ask",
+  path: "/run" | "/ask" | "/check",
   body: string,
   agent: NonNullable<Env["AGENT"]>,
   wait: (ms: number) => Promise<void>,
@@ -314,6 +316,83 @@ export async function runOnSubscription(
   }
   if (answer.subtype !== "success" || answer.output === null || answer.output === undefined) {
     throw new Error("The model's answer was cut off.");
+  }
+  return answer as AgentAnswer;
+}
+
+export interface AgentCheckRequest {
+  system: string;
+  prompt: string;
+  schema: Record<string, unknown>;
+  instance: string;
+  scope: string;
+  repo: string;
+  number: number;
+  head: string;
+  token: string;
+  readOnly: boolean;
+  reachable: string[] | null;
+  diff: string;
+  compareDiff?: string;
+  budgetUsd?: number;
+  githubRead?: Needs;
+}
+
+const CHECK_SUBTYPE_ERRORS: Record<string, string> = {
+  error_max_turns: "The check stopped after reaching its step limit.",
+  error_max_budget_usd: "The check reached its spending limit.",
+  error_max_structured_output_retries: "The model did not produce a valid structured verdict.",
+};
+
+/**
+ * One read-only, tool-equipped structured check from the container (`/check`), run in the user's own checkout
+ * instance (`ask:<user>`) so one person's checkouts are never shared across users.
+ */
+export async function checkOnSubscription(
+  request: AgentCheckRequest,
+  choice: ModelChoice,
+  env: Env,
+  wait = pause,
+): Promise<AgentAnswer> {
+  const body: Record<string, unknown> = {
+    system: request.system,
+    prompt: request.prompt,
+    model: choice.model,
+    effort: choice.effort satisfies Effort,
+    schema: request.schema,
+    scope: request.scope,
+    repo: request.repo,
+    number: request.number,
+    head: request.head,
+    token: request.token,
+    readOnly: request.readOnly,
+    reachable: request.reachable,
+    diff: request.diff,
+    ...(request.compareDiff ? { compareDiff: request.compareDiff } : {}),
+    ...(request.budgetUsd !== undefined ? { budgetUsd: request.budgetUsd } : {}),
+    ...(request.githubRead ? { githubRead: true } : {}),
+  };
+  const answer = await askContainer<ContainerAnswer>(
+    "/check",
+    body,
+    env,
+    wait,
+    request.instance,
+    undefined,
+    request.githubRead ? { github: request.githubRead } : undefined,
+  );
+  if (answer.error) {
+    console.error("agent_container_failed", {
+      path: "/check",
+      model: choice.model,
+      reason: scrubbed(answer.error, [request.token]),
+    });
+    throw new Error(`The AI container failed: ${scrubbed(answer.error, [request.token])}`);
+  }
+  if (answer.subtype !== "success" || answer.output === null || answer.output === undefined) {
+    throw new Error(
+      CHECK_SUBTYPE_ERRORS[answer.subtype ?? ""] ?? "The model's answer was cut off.",
+    );
   }
   return answer as AgentAnswer;
 }

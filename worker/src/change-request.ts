@@ -4,6 +4,7 @@
  */
 import { z } from "zod";
 import type { Sha } from "./ids.ts";
+import { isGenerated } from "./key-lines.ts";
 
 export const CHANGE_REQUEST_VERDICTS = ["addressed", "not_addressed", "unclear"] as const;
 export type ChangeRequestVerdict = (typeof CHANGE_REQUEST_VERDICTS)[number];
@@ -84,6 +85,13 @@ export const ChangeRequestInfoSchema = z.object({
 });
 
 const CHECK_KEY_PATTERN = /^[a-f0-9]{16}$/;
+/** Bump when verification logic/prompt changes materially so previously cached verdicts re-run cleanly on refresh. */
+const CHANGE_REQUEST_FINGERPRINT_VERSION = "v2";
+
+/** Case-insensitive GitHub login comparison. */
+export function sameLogin(a: string | null | undefined, b: string | null | undefined): boolean {
+  return Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+}
 
 /** Validates a 16-hex-char deterministic change-request dedup key. */
 export function isChangeRequestCheckKey(value: unknown): value is string {
@@ -101,6 +109,7 @@ export function changeRequestFingerprint(parts: {
   latestDiscussionAt: string | null;
 }): string {
   const payload = [
+    CHANGE_REQUEST_FINGERPRINT_VERSION,
     parts.head,
     parts.requestedAt ?? "",
     parts.reRequestedAt ?? "",
@@ -238,21 +247,21 @@ export function changeRequestInfoOf(
     return null;
   }
   const own = node.reviews.nodes.filter(
-    (review) => review.author?.login === login && review.state !== "PENDING",
+    (review) => sameLogin(review.author?.login, login) && review.state !== "PENDING",
   );
   const standing = own.findLast((review) => DECISIONS.includes(review.state));
   if (standing?.state !== "CHANGES_REQUESTED") {
     return null;
   }
   const requestedAt = standing.submittedAt ?? null;
-  const isCurrentlyRequested = node.reviewRequests.nodes.some(
-    (request) => request.requestedReviewer?.login === login,
+  const isCurrentlyRequested = node.reviewRequests.nodes.some((request) =>
+    sameLogin(request.requestedReviewer?.login, login),
   );
   const reRequestedEventAt =
     node.requestEvents.nodes
       .filter(
         (event) =>
-          event.requestedReviewer?.login === login &&
+          sameLogin(event.requestedReviewer?.login, login) &&
           Boolean(event.createdAt) &&
           isAfter(event.createdAt, requestedAt),
       )
@@ -347,14 +356,319 @@ export function normalizeChangeRequestAnswer(
   };
 }
 
+// --- Diff filtering, file prioritization, and REST thread reply merging ---------------------------------------------
+
+export interface DiffSection {
+  path: string;
+  raw: string;
+}
+
+function diffSectionPath(section: string): string | null {
+  const clean = section.replace(/\r\n/g, "\n");
+  const fromHeader =
+    /^\+\+\+ b\/(.+)$/m.exec(clean)?.[1] ??
+    /^rename to (.+)$/m.exec(clean)?.[1] ??
+    /^--- a\/(.+)$/m.exec(clean)?.[1] ??
+    /^a\/.+? b\/(.+)$/m.exec(clean)?.[1];
+  return fromHeader ? fromHeader.trim() : null;
+}
+
+/** Splits a unified git diff into per-file sections with their target path. */
+export function splitDiffSections(diff: string): DiffSection[] {
+  if (!diff.trim()) {
+    return [];
+  }
+  return diff
+    .split(/^diff --git /m)
+    .slice(1)
+    .flatMap((section) => {
+      const path = diffSectionPath(section);
+      return path ? [{ path, raw: `diff --git ${section}`.trimEnd() }] : [];
+    });
+}
+
+const GENERIC_STEMS = new Set(["index", "main", "mod", "init", "types", "utils", "helpers", "app"]);
+
+/** Normalizes a file path to its test-stripped lowercase basename stem for matching code <-> test companions. */
+function companionStem(path: string): string | null {
+  const base = (path.split("/").pop() ?? "").toLowerCase();
+  const withoutExt = base.replace(/\.[^.]+$/, "");
+  const stripped = withoutExt.replace(/(?:\.(?:test|spec)|_(?:test|spec)|tests?|spec)$/i, "");
+  if (stripped.length < 3 || GENERIC_STEMS.has(stripped)) {
+    return null;
+  }
+  return stripped;
+}
+
+function textMentionsPath(lowerTexts: readonly string[], path: string): boolean {
+  const lowerPath = path.toLowerCase();
+  const base = lowerPath.split("/").pop() ?? lowerPath;
+  const stem = companionStem(path);
+  return lowerTexts.some((text) => {
+    if (text.includes(lowerPath) || (base.length >= 4 && text.includes(base))) {
+      return true;
+    }
+    if (stem && stem.length >= 5) {
+      const escaped = stem.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      return new RegExp(`(?<![a-z0-9])${escaped}(?![a-z0-9])`).test(text);
+    }
+    return false;
+  });
+}
+
+/**
+ * Orders relevant non-generated PR files so review-thread files, files referenced by name in review text, and their
+ * companion implementation/test files always come first before remaining PR files.
+ */
+export function prioritizeChangeRequestPaths(params: {
+  threadPaths: readonly string[];
+  prPaths: readonly string[];
+  reviewTexts: readonly string[];
+}): string[] {
+  const seen = new Set<string>();
+  const ordered: string[] = [];
+  const add = (path: string) => {
+    if (!path || isGenerated(path) || seen.has(path)) {
+      return;
+    }
+    seen.add(path);
+    ordered.push(path);
+  };
+
+  for (const path of params.threadPaths) {
+    add(path);
+  }
+
+  const lowerTexts = params.reviewTexts.map((text) => text.toLowerCase()).filter(Boolean);
+  for (const path of params.prPaths) {
+    if (!isGenerated(path) && !seen.has(path) && textMentionsPath(lowerTexts, path)) {
+      add(path);
+    }
+  }
+
+  const anchorStems = new Set(
+    ordered.map(companionStem).filter((stem): stem is string => stem !== null),
+  );
+  if (anchorStems.size > 0) {
+    for (const path of params.prPaths) {
+      const stem = companionStem(path);
+      if (stem && anchorStems.has(stem)) {
+        add(path);
+      }
+    }
+  }
+
+  for (const path of params.prPaths) {
+    add(path);
+  }
+  return ordered;
+}
+
+export interface PreparedDiff {
+  text: string;
+  includedPaths: string[];
+  omittedPaths: string[];
+  strippedUnrelatedCount: number;
+}
+
+/**
+ * Strips generated files and (when `allowedPaths` is provided) unrelated rebase/merge-from-main files from a unified
+ * diff, reorders sections with `priorityPaths` first, and optionally caps total length while keeping priority files.
+ */
+export function prepareDiffForCheck(
+  diff: string,
+  options: {
+    allowedPaths?: ReadonlySet<string> | null;
+    priorityPaths: readonly string[];
+    maxChars?: number;
+  },
+): PreparedDiff {
+  const sections = splitDiffSections(diff);
+  if (sections.length === 0) {
+    const trimmed = diff.trim();
+    const capped =
+      options.maxChars !== undefined && trimmed.length > options.maxChars
+        ? `${trimmed.slice(0, options.maxChars)}\n[truncated]`
+        : trimmed;
+    return { text: capped, includedPaths: [], omittedPaths: [], strippedUnrelatedCount: 0 };
+  }
+  const allowed =
+    options.allowedPaths && options.allowedPaths.size > 0 ? options.allowedPaths : null;
+  let strippedUnrelatedCount = 0;
+  const kept: { section: DiffSection; originalIndex: number }[] = [];
+  sections.forEach((section, index) => {
+    if (isGenerated(section.path)) {
+      return;
+    }
+    if (allowed && !allowed.has(section.path)) {
+      strippedUnrelatedCount += 1;
+      return;
+    }
+    kept.push({ section, originalIndex: index });
+  });
+
+  const rank = new Map(options.priorityPaths.map((path, index) => [path, index]));
+  kept.sort((a, b) => {
+    const ra = rank.get(a.section.path);
+    const rb = rank.get(b.section.path);
+    if (ra !== undefined && rb !== undefined) {
+      return ra - rb;
+    }
+    if (ra !== undefined) {
+      return -1;
+    }
+    if (rb !== undefined) {
+      return 1;
+    }
+    return a.originalIndex - b.originalIndex;
+  });
+
+  const includedChunks: string[] = [];
+  const includedPaths: string[] = [];
+  const omittedPaths: string[] = [];
+  let used = 0;
+  for (const { section } of kept) {
+    if (options.maxChars === undefined) {
+      includedChunks.push(section.raw);
+      includedPaths.push(section.path);
+      continue;
+    }
+    const separator = includedChunks.length > 0 ? 2 : 0;
+    const remaining = options.maxChars - used - separator;
+    if (section.raw.length <= remaining) {
+      includedChunks.push(section.raw);
+      includedPaths.push(section.path);
+      used += section.raw.length + separator;
+    } else if (includedChunks.length === 0 && remaining > 200) {
+      includedChunks.push(`${section.raw.slice(0, remaining)}\n[truncated]`);
+      includedPaths.push(section.path);
+      used = options.maxChars;
+    } else {
+      omittedPaths.push(section.path);
+    }
+  }
+  return {
+    text: includedChunks.join("\n\n"),
+    includedPaths,
+    omittedPaths,
+    strippedUnrelatedCount,
+  };
+}
+
+export interface RestPullReviewComment {
+  id: number;
+  in_reply_to_id?: number | null;
+  path: string;
+  line?: number | null;
+  original_line?: number | null;
+  side?: string | null;
+  body: string;
+  created_at: string;
+  diff_hunk?: string | null;
+  user?: { login?: string | null } | null;
+  pull_request_review_id?: number | null;
+}
+
+function commentSignature(author: string, createdAt: string, body: string): string {
+  return `${author.toLowerCase()}\u001f${createdAt}\u001f${body.trim()}`;
+}
+
+/**
+ * Reconstructs review threads from REST `GET /repos/:owner/:repo/pulls/:n/comments` (`in_reply_to_id`) and merges any
+ * replies or reviewer threads that GraphQL pagination truncated.
+ */
+export function mergeRestReviewCommentsIntoThreads(
+  threads: readonly EvidenceThread[],
+  restComments: readonly RestPullReviewComment[],
+  reviewer: string,
+): EvidenceThread[] {
+  if (restComments.length === 0) {
+    return [...threads];
+  }
+  const byRoot = new Map<number, RestPullReviewComment[]>();
+  for (const comment of restComments) {
+    const rootId = comment.in_reply_to_id ?? comment.id;
+    const group = byRoot.get(rootId) ?? [];
+    group.push(comment);
+    byRoot.set(rootId, group);
+  }
+  const merged: EvidenceThread[] = threads.map((thread) => ({
+    ...thread,
+    comments: [...thread.comments],
+  }));
+
+  for (const group of byRoot.values()) {
+    group.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    const root = group[0]!;
+    const rootAuthor = root.user?.login ?? "ghost";
+    const rootSig = commentSignature(rootAuthor, root.created_at, root.body);
+    const existing = merged.find(
+      (thread) =>
+        thread.path === root.path &&
+        thread.comments.some(
+          (comment) =>
+            commentSignature(comment.author, comment.createdAt, comment.body) === rootSig,
+        ),
+    );
+    if (existing) {
+      const existingSigs = new Set(
+        existing.comments.map((comment) =>
+          commentSignature(comment.author, comment.createdAt, comment.body),
+        ),
+      );
+      for (const comment of group) {
+        const author = comment.user?.login ?? "ghost";
+        const sig = commentSignature(author, comment.created_at, comment.body);
+        if (!existingSigs.has(sig)) {
+          existingSigs.add(sig);
+          existing.comments.push({
+            author,
+            body: comment.body,
+            createdAt: comment.created_at,
+            diffHunk: comment.diff_hunk ?? null,
+            reviewId: comment.pull_request_review_id
+              ? String(comment.pull_request_review_id)
+              : null,
+            reviewState: null,
+          });
+        }
+      }
+      existing.comments.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      continue;
+    }
+    if (!group.some((comment) => sameLogin(comment.user?.login, reviewer))) {
+      continue;
+    }
+    merged.push({
+      path: root.path,
+      line: root.line ?? null,
+      originalLine: root.original_line ?? null,
+      diffSide: root.side ?? "RIGHT",
+      isResolved: false,
+      isOutdated: root.line === null || root.line === undefined,
+      comments: group.map((comment) => ({
+        author: comment.user?.login ?? "ghost",
+        body: comment.body,
+        createdAt: comment.created_at,
+        diffHunk: comment.diff_hunk ?? null,
+        reviewId: comment.pull_request_review_id ? String(comment.pull_request_review_id) : null,
+        reviewState: null,
+      })),
+    });
+  }
+  return merged;
+}
+
 // --- Prompt evidence builder with strict XML boundary escaping ------------------------------------------------------
 
 const FENCE_TAGS = [
   "pr-metadata",
   "change-request",
   "review-threads",
+  "other-review-threads",
   "comments-since-review",
   "commits-since-review",
+  "changed-files",
   "diff-since-review",
   "current-files",
 ] as const;
@@ -363,8 +677,9 @@ const MAX_BODY_CHARS = 4_000;
 const MAX_COMMENT_CHARS = 2_000;
 const MAX_HUNK_CHARS = 1_200;
 const MAX_DIFF_CHARS = 90_000;
-const MAX_FILES_TOTAL_CHARS = 40_000;
-const MAX_FILE_CHARS = 8_000;
+const MAX_AGENT_DIFF_CHARS = 40_000;
+const MAX_FILES_TOTAL_CHARS = 80_000;
+const MAX_FILE_CHARS = 16_000;
 
 /** Neutralizes any structural XML closing tag inside untrusted PR data so prompt injection cannot break fences. */
 export function sanitizePromptData(text: string): string {
@@ -419,6 +734,13 @@ export interface EvidenceCommit {
   author: string;
 }
 
+export interface EvidenceChangedFile {
+  path: string;
+  additions: number;
+  deletions: number;
+  changeType?: string | null;
+}
+
 export interface ChangeRequestEvidence {
   repo: string;
   number: number;
@@ -433,15 +755,63 @@ export interface ChangeRequestEvidence {
   reRequestedAt: string | null;
   changeRequestReviews: EvidenceReview[];
   threads: EvidenceThread[];
+  otherThreads?: EvidenceThread[];
   commentsSinceReview: EvidenceComment[];
   commitsSinceReview: EvidenceCommit[];
+  changedFiles?: EvidenceChangedFile[];
   diffSource: "compare" | "unchanged_head" | "full_pr_diff_fallback" | "unavailable";
   diffText: string;
+  omittedDiffPaths?: string[];
   currentFiles: ReadonlyMap<string, string>;
+  /** True when running inside the tool-equipped `/check` agent with a full repo checkout at `HEAD`. */
+  toolMode?: boolean;
+  /** True when `.prhub-compare.diff` is placed in the checkout beside `.prhub-pr.diff`. */
+  hasCompareDiff?: boolean;
+  hasMoreComments?: boolean;
+  hasMoreReviewThreads?: boolean;
+}
+
+function formatThreads(threads: readonly EvidenceThread[]): string {
+  return threads
+    .map((thread, index) => {
+      const lineLabel = thread.line ?? thread.originalLine ?? "file";
+      const flags = [
+        thread.isResolved ? "resolved" : "unresolved",
+        thread.isOutdated ? "outdated" : "current",
+      ].join(", ");
+      const hunk = thread.comments[0]?.diffHunk
+        ? `Diff hunk:\n${clip(thread.comments[0].diffHunk, MAX_HUNK_CHARS)}\n`
+        : "";
+      const replies = thread.comments
+        .map(
+          (comment) =>
+            `- @${clip(comment.author, 80)} (${comment.createdAt}${
+              comment.reviewState ? `, ${comment.reviewState}` : ""
+            }): ${clip(comment.body, MAX_COMMENT_CHARS)}`,
+        )
+        .join("\n");
+      return `Thread #${index + 1}: ${clip(thread.path, 260)}:${lineLabel} (${thread.diffSide}, ${flags})\n${hunk}${replies}`;
+    })
+    .join("\n\n");
 }
 
 /** Formats all untrusted PR evidence inside strictly fenced XML blocks for `change-request-check.md`. */
 export function buildChangeRequestPromptInput(evidence: ChangeRequestEvidence): string {
+  const toolNotes: string[] = [];
+  if (evidence.toolMode) {
+    toolNotes.push(
+      `Checkout: repository checked out at HEAD (${evidence.head}). Full PR diff is in .prhub-pr.diff${
+        evidence.hasCompareDiff
+          ? "; incremental diff since the change request is in .prhub-compare.diff"
+          : ""
+      }. Open and inspect relevant source and test files at HEAD directly with Read/Grep/Glob/git before deciding.`,
+    );
+    if (evidence.hasMoreReviewThreads || evidence.hasMoreComments) {
+      toolNotes.push(
+        `Additional GitHub discussion may exist beyond the initial snapshot; use github_api (GET /repos/${evidence.repo}/pulls/${evidence.number}/comments or /issues/${evidence.number}/comments) if needed.`,
+      );
+    }
+  }
   const metadata = [
     `PR: ${evidence.repo}#${evidence.number}`,
     `Title: ${clip(evidence.title, 300)}`,
@@ -451,6 +821,7 @@ export function buildChangeRequestPromptInput(evidence: ChangeRequestEvidence): 
     `HEAD: ${evidence.head}`,
     `Change request submitted: ${evidence.requestedChangesAt ?? "unknown"}`,
     `Re-requested: ${evidence.reRequestedAt ?? "yes (timestamp unavailable)"}`,
+    ...toolNotes,
     `Description:\n${evidence.body.trim() ? clip(evidence.body, MAX_BODY_CHARS) : "(none)"}`,
   ].join("\n");
 
@@ -469,29 +840,12 @@ export function buildChangeRequestPromptInput(evidence: ChangeRequestEvidence): 
       : "(no CHANGES_REQUESTED review body found)";
 
   const threadsBlock =
-    evidence.threads.length > 0
-      ? evidence.threads
-          .map((thread, index) => {
-            const lineLabel = thread.line ?? thread.originalLine ?? "file";
-            const flags = [
-              thread.isResolved ? "resolved" : "unresolved",
-              thread.isOutdated ? "outdated" : "current",
-            ].join(", ");
-            const hunk = thread.comments[0]?.diffHunk
-              ? `Diff hunk:\n${clip(thread.comments[0].diffHunk, MAX_HUNK_CHARS)}\n`
-              : "";
-            const replies = thread.comments
-              .map(
-                (comment) =>
-                  `- @${clip(comment.author, 80)} (${comment.createdAt}${
-                    comment.reviewState ? `, ${comment.reviewState}` : ""
-                  }): ${clip(comment.body, MAX_COMMENT_CHARS)}`,
-              )
-              .join("\n");
-            return `Thread #${index + 1}: ${clip(thread.path, 260)}:${lineLabel} (${thread.diffSide}, ${flags})\n${hunk}${replies}`;
-          })
-          .join("\n\n")
-      : "(no reviewer inline threads)";
+    evidence.threads.length > 0 ? formatThreads(evidence.threads) : "(no reviewer inline threads)";
+
+  const otherThreadsBlock =
+    evidence.otherThreads && evidence.otherThreads.length > 0
+      ? formatThreads(evidence.otherThreads)
+      : null;
 
   const commentsBlock =
     evidence.commentsSinceReview.length > 0
@@ -515,17 +869,41 @@ export function buildChangeRequestPromptInput(evidence: ChangeRequestEvidence): 
         ? "(no commits pushed; HEAD is unchanged since the change request)"
         : "(no commits listed since the change request)";
 
+  const changedFilesBlock =
+    evidence.changedFiles && evidence.changedFiles.length > 0
+      ? evidence.changedFiles
+          .map(
+            (file) =>
+              `- ${clip(file.path, 260)} (+${file.additions}/-${file.deletions}${
+                file.changeType ? `, ${file.changeType}` : ""
+              })`,
+          )
+          .join("\n")
+      : null;
+
   const diffHeader = {
     compare: "Incremental diff from change-request commit to HEAD:",
     unchanged_head: "HEAD is unchanged since the change request (no code changes pushed).",
     full_pr_diff_fallback:
-      "Compare diff unavailable (branch may have been rebased/force-pushed); showing full PR diff at HEAD:",
+      "Compare diff unavailable or diverged (branch may have been rebased/force-pushed); showing prioritized PR diff at HEAD:",
     unavailable: "Diff unavailable from GitHub.",
   }[evidence.diffSource];
 
+  const diffLimit = evidence.toolMode ? MAX_AGENT_DIFF_CHARS : MAX_DIFF_CHARS;
+  const omittedNote =
+    evidence.omittedDiffPaths && evidence.omittedDiffPaths.length > 0
+      ? `\n[Additional files omitted from inline excerpt: ${evidence.omittedDiffPaths
+          .slice(0, 30)
+          .map((path) => clip(path, 200))
+          .join(", ")}${
+          evidence.toolMode
+            ? ". Read them directly from the checkout at HEAD or .prhub-pr.diff."
+            : ""
+        }]`
+      : "";
   const diffBlock = evidence.diffText.trim()
-    ? `${diffHeader}\n${clip(evidence.diffText, MAX_DIFF_CHARS)}`
-    : diffHeader;
+    ? `${diffHeader}\n${clip(evidence.diffText, diffLimit)}${omittedNote}`
+    : `${diffHeader}${omittedNote}`;
 
   const fileSections: string[] = [];
   let usedChars = 0;
@@ -539,14 +917,22 @@ export function buildChangeRequestPromptInput(evidence: ChangeRequestEvidence): 
     usedChars += body.length;
   }
   const filesBlock =
-    fileSections.length > 0 ? fileSections.join("\n\n") : "(no current file snapshots included)";
+    fileSections.length > 0
+      ? fileSections.join("\n\n")
+      : evidence.toolMode
+        ? "(read any file directly from the repository checkout at HEAD with Read/Grep/Glob)"
+        : "(no current file snapshots included)";
 
   return [
     `<pr-metadata>\n${metadata}\n</pr-metadata>`,
     `<change-request>\n${reviewsBlock}\n</change-request>`,
     `<review-threads>\n${threadsBlock}\n</review-threads>`,
+    ...(otherThreadsBlock
+      ? [`<other-review-threads>\n${otherThreadsBlock}\n</other-review-threads>`]
+      : []),
     `<comments-since-review>\n${commentsBlock}\n</comments-since-review>`,
     `<commits-since-review>\n${commitsBlock}\n</commits-since-review>`,
+    ...(changedFilesBlock ? [`<changed-files>\n${changedFilesBlock}\n</changed-files>`] : []),
     `<diff-since-review>\n${diffBlock}\n</diff-since-review>`,
     `<current-files>\n${filesBlock}\n</current-files>`,
   ].join("\n\n");

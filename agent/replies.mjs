@@ -11,6 +11,22 @@ export function redact(text, secrets) {
   );
 }
 
+/** Recursively redacts secrets from every string inside a structured JSON value. */
+export function redactDeep(value, secrets) {
+  if (typeof value === "string") {
+    return redact(value, secrets);
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => redactDeep(item, secrets));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [key, redactDeep(item, secrets)]),
+    );
+  }
+  return value;
+}
+
 /**
  * The subscription's tokens: `CLAUDE_CODE_OAUTH_TOKEN` holds one, or several separated by commas or new lines, one per
  * Claude account. The Worker says which account a run uses (`account`), and moves to the next when one hits its limit.
@@ -139,12 +155,20 @@ export function linearReadHandler(askWorker, tool) {
 /**
  * github_api: one request on GitHub's REST or GraphQL API. GET with a local read-only token runs directly here; write
  * methods (POST/PUT/PATCH/DELETE) and fallback GETs run in the Worker with the reviewer's configured GitHub token.
+ * When `readOnlyOnly` is true (background `/check`), any non-GET method is refused immediately.
  */
-export function githubApiHandler({ token, prRepo, askGitHub = null }) {
+export function githubApiHandler({ token, prRepo, askGitHub = null, readOnlyOnly = false }) {
   return async ({ path, method = "GET", body }) => {
     const refused = vetApiPath(path) ?? vetApiMethod(method);
     if (refused) {
       return reply(refused, token, true);
+    }
+    if (readOnlyOnly && method !== "GET") {
+      return reply(
+        "Only GET requests are allowed on github_api during read-only checks.",
+        token,
+        true,
+      );
     }
     if (method !== "GET" || !token) {
       if (!askGitHub) {

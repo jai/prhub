@@ -6,6 +6,9 @@ import { outsidePath, vetApiMethod, vetApiPath, vetGit, vetRef, vetRepo } from "
 /** The MCP server's name: its tools are `mcp__prhub__<name>`. */
 export const SERVER = "prhub";
 
+/** Claude Code's own file-reading tools allowed inside the PR checkout and granted clones. */
+export const CHECK_TOOLS = ["Read", "Grep", "Glob"];
+
 /** Claude Code's own web tools, which Ask may use: they fetch pages and search, and run nothing here. */
 export const WEB_TOOLS = ["WebSearch", "WebFetch"];
 
@@ -71,6 +74,22 @@ function cloneInGrant(clones, target, reachable, realpath) {
   return Boolean(owner && name) && inGrant(`${owner}/${name}`, reachable);
 }
 
+/** Whether a Read/Grep/Glob call stays inside `roots` (or granted `clones`) without escaping paths. */
+function isReadToolAllowed(name, given, cwd, clones, roots, reachable, realpath) {
+  const { file_path: file, path, pattern, glob } = given;
+  const target = file ?? path ?? cwd;
+  // A Glob pattern, and Grep's file filter, are paths too: absolute or climbing ones reach outside.
+  const escapes = [name === "Glob" ? pattern : null, glob]
+    .filter((value) => typeof value === "string")
+    .some(outsidePath);
+  const inRoot =
+    roots.some((root) => isInside(root, target, realpath)) ||
+    (reachable !== null &&
+      isInside(clones, target, realpath) &&
+      cloneInGrant(clones, target, reachable, realpath));
+  return inRoot && !escapes;
+}
+
 /**
  * The PreToolUse gate. Read, Grep and Glob stay in `cwd` (the PR's checkout) or `clones`; git, clone_repo and
  * github_api pass their vetting. With `reachable` (hosted: the repos this question's token names), only those clones
@@ -87,19 +106,8 @@ export function readOnlyHooks(cwd, clones, reachable, realpath) {
         async (input) => {
           const name = input.tool_name;
           const given = input.tool_input ?? {};
-          if (["Read", "Grep", "Glob"].includes(name)) {
-            const { file_path: file, path, pattern, glob } = given;
-            const target = file ?? path ?? cwd;
-            // A Glob pattern, and Grep's file filter, are paths too: absolute or climbing ones reach outside.
-            const escapes = [name === "Glob" ? pattern : null, glob]
-              .filter((value) => typeof value === "string")
-              .some(outsidePath);
-            const inRoot =
-              roots.some((root) => isInside(root, target, realpath)) ||
-              (reachable !== null &&
-                isInside(clones, target, realpath) &&
-                cloneInGrant(clones, target, reachable, realpath));
-            return inRoot && !escapes
+          if (CHECK_TOOLS.includes(name)) {
+            return isReadToolAllowed(name, given, cwd, clones, roots, reachable, realpath)
               ? {}
               : DENY("Only the checkout and the repos you cloned can be read.");
           }
@@ -123,7 +131,47 @@ export function readOnlyHooks(cwd, clones, reachable, realpath) {
   ];
 }
 
-/** The tools' names, for `allowedTools`. */
+/**
+ * Strictly read-only PreToolUse gate for automatic background checks (`/check`): Read/Grep/Glob inside `cwd` or
+ * granted `clones`, `StructuredOutput` for the final JSON verdict, read-only `git`/`clone_repo`, and GET-only
+ * `github_api`. Denies all write tools, mutations, and web exfiltration (`WebSearch`/`WebFetch`).
+ */
+export function checkReadOnlyHooks(cwd, clones, reachable, realpath) {
+  const roots = reachable ? [cwd, ...reachable.map((repo) => `${clones}/${repo}`)] : [cwd, clones];
+  return [
+    {
+      onFailure: "block",
+      hooks: [
+        async (input) => {
+          const name = input.tool_name;
+          const given = input.tool_input ?? {};
+          if (name === "StructuredOutput") {
+            return {};
+          }
+          if (CHECK_TOOLS.includes(name)) {
+            return isReadToolAllowed(name, given, cwd, clones, roots, reachable, realpath)
+              ? {}
+              : DENY("Only the checkout and the repos you cloned can be read.");
+          }
+          const reason =
+            name === `mcp__${SERVER}__git`
+              ? gitRefusal(given.args, given.repo, reachable)
+              : name === `mcp__${SERVER}__clone_repo`
+                ? cloneRefusal(given.repo, given.ref, reachable)
+                : name === `mcp__${SERVER}__github_api`
+                  ? (vetApiPath(given.path) ??
+                    (given.method === undefined || given.method === "GET"
+                      ? null
+                      : "Only GET requests are allowed on github_api during read-only checks."))
+                  : "Only reading is allowed.";
+          return reason === null ? {} : DENY(reason);
+        },
+      ],
+    },
+  ];
+}
+
+/** The tools' names, for `allowedTools` on `/ask`. */
 export function readToolNames(hasToken, readsLinear = false, githubWrite = false) {
   return [
     "git",
@@ -133,5 +181,14 @@ export function readToolNames(hasToken, readsLinear = false, githubWrite = false
     "github_act",
     "linear_act",
     ...(readsLinear ? ["linear_issue", "linear_search", "linear_api"] : []),
+  ].map((name) => `mcp__${SERVER}__${name}`);
+}
+
+/** The strictly read-only MCP tool names for `allowedTools` on `/check`. */
+export function checkToolNames(hasToken, hasGitHubRead = false) {
+  return [
+    "git",
+    ...(hasToken ? ["clone_repo"] : []),
+    ...(hasToken || hasGitHubRead ? ["github_api"] : []),
   ].map((name) => `mcp__${SERVER}__${name}`);
 }

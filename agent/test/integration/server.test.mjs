@@ -105,5 +105,24 @@ test(
     const plain = await asked({});
     assert.equal(plain.headers.get("content-type"), "application/json");
     assert.equal(typeof (await plain.json()).error, "string");
+
+    const checkNoPr = await fetch(`http://127.0.0.1:${port}/check`, {
+      method: "POST",
+      body: JSON.stringify({ progress: true }),
+    });
+    assert.equal(checkNoPr.headers.get("content-type"), "application/x-ndjson");
+    assert.match((await checkNoPr.json()).error, /cannot check out|names no PR/i);
+
+    const checkNoSchema = await fetch(`http://127.0.0.1:${port}/check`, {
+      method: "POST",
+      body: JSON.stringify({
+        scope: "self",
+        repo: "acme/app",
+        number: 7,
+        head: "a".repeat(40),
+      }),
+    });
+    assert.equal(checkNoSchema.status, 500);
+    assert.match((await checkNoSchema.json()).error, /JSON schema/i);
   },
 );

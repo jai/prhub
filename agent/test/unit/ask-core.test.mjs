@@ -4,6 +4,8 @@ import { test, vi } from "vitest";
 import {
   activityOf,
   askAnswer,
+  checkAnswer,
+  COMPARE_DIFF_FILE,
   createLocks,
   createNeeds,
   grantedRepos,
@@ -172,6 +174,10 @@ test("what the agent is doing comes from the tool it uses, and names a file alon
     "Reading retry.ts",
   );
   assert.equal(activityOf(using("Read", { file_path: "/w/.prhub-pr.diff" })), "Reading the diff");
+  assert.equal(
+    activityOf(using("Read", { file_path: `/w/${COMPARE_DIFF_FILE}` })),
+    "Reading the diff",
+  );
   assert.equal(activityOf(using("Grep", { pattern: "secret" })), "Searching the code");
   assert.equal(activityOf(using("WebFetch", { url: "https://x.test/?q=1" })), "Reading the web");
   assert.equal(activityOf(using("mcp__repo__git", { args: ["log"] })), "Reading the repo");
@@ -247,4 +253,36 @@ test("createNeeds routes github and github_act channels on separate need keys", 
   assert.deepEqual(lines, ['{"need":{"id":"g1","github_act":{"action":{"kind":"review"}}}}\n']);
   assert.equal(needs.settle("g1", { text: "Requested changes", isError: false }), true);
   assert.deepEqual(await pending, { text: "Requested changes", isError: false });
+});
+
+test("checkAnswer scrubs subscription and repo tokens deeply from structured output and carries tools", () => {
+  vi.stubEnv("CLAUDE_CODE_OAUTH_TOKEN", "sk-sub-secret");
+  const answer = checkAnswer({
+    result: {
+      subtype: "success",
+      structured_output: {
+        verdict: "addressed",
+        summary: "Fixed with token ghs-repo-secret and sk-sub-secret.",
+        items: [{ point: "Guard", status: "fixed", note: "Checked ghs-repo-secret in src/a.ts." }],
+      },
+      modelUsage: { "claude-opus-5-5": {} },
+      usage: { input_tokens: 100, cache_read_input_tokens: 50, output_tokens: 30 },
+      total_cost_usd: 0.04,
+    },
+    tools: ["Read", "Grep", "mcp__prhub__git"],
+    model: "claude-opus-5-5",
+    token: "ghs-repo-secret",
+  });
+  assert.deepEqual(answer, {
+    subtype: "success",
+    output: {
+      verdict: "addressed",
+      summary: "Fixed with token [redacted] and [redacted].",
+      items: [{ point: "Guard", status: "fixed", note: "Checked [redacted] in src/a.ts." }],
+    },
+    model: "claude-opus-5-5",
+    tokens: { input: 150, output: 30 },
+    costUsd: 0.04,
+    tools: ["Read", "Grep", "mcp__prhub__git"],
+  });
 });

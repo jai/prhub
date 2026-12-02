@@ -299,3 +299,30 @@ test("linear_act with post: true and linear_api execute immediately via Worker R
     },
   ]);
 });
+
+test("github_api with readOnlyOnly refuses writes and allows GET via direct token or Worker RPC", async () => {
+  const sent = [];
+  const call = githubApiHandler({
+    token: null,
+    prRepo: "acme/api",
+    readOnlyOnly: true,
+    askGitHub: async (payload, channel) => {
+      sent.push({ payload, channel });
+      return { text: "HTTP 200\n[]", isError: false };
+    },
+  });
+  const denied = await call({
+    method: "POST",
+    path: "/repos/acme/api/pulls/7/reviews",
+    body: { event: "APPROVE" },
+  });
+  assert.equal(denied.isError, true);
+  assert.match(denied.content[0].text, /Only GET requests are allowed/);
+  assert.equal(sent.length, 0);
+
+  const ok = await call({ path: "/repos/acme/api/pulls/7/comments" });
+  assert.equal(ok.isError, false);
+  assert.deepEqual(sent, [
+    { channel: "github", payload: { method: "GET", path: "/repos/acme/api/pulls/7/comments" } },
+  ]);
+});

@@ -280,3 +280,31 @@ test("a repo config that names a program runs nothing: every git call overrides 
     "no program from the repo's config ran",
   );
 });
+
+test("readTools in check mode exposes strictly read-only git and GET-only github_api with zero write or Linear tools", async () => {
+  const { root, cwd } = scopeWithLink();
+  const githubCalls = [];
+  const server = readTools({
+    prDir: cwd,
+    prRepo: "acme/api",
+    clones: `${root}/.clones`,
+    scope: root,
+    token: null,
+    locked: (_, f) => f(),
+    askGitHub: async (payload, channel) => {
+      githubCalls.push({ payload, channel });
+      return { text: "HTTP 200\n[]", isError: false };
+    },
+    mode: "check",
+  });
+  const registered = Object.keys(server.instance._registeredTools).sort();
+  assert.deepEqual(registered, ["git", "github_api"]);
+  const githubApi = server.instance._registeredTools.github_api;
+  const invoke = (args) => (githubApi.handler ?? githubApi.callback)(args, {});
+  const refused = await invoke({ method: "POST", path: "/repos/acme/api/pulls/7/reviews" });
+  assert.equal(refused.isError, true);
+  assert.equal(githubCalls.length, 0);
+  const ok = await invoke({ path: "/repos/acme/api/pulls/7/comments" });
+  assert.equal(ok.isError, false);
+  assert.equal(githubCalls.length, 1);
+});

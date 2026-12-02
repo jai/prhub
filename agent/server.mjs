@@ -8,6 +8,8 @@ import { InMemorySessionStore, query } from "@anthropic-ai/claude-agent-sdk";
 import {
   activityOf,
   askAnswer,
+  checkAnswer,
+  COMPARE_DIFF_FILE,
   createLocks,
   createNeeds,
   DIFF_FILE,
@@ -20,6 +22,9 @@ import {
   vetQuestion,
 } from "./ask-core.mjs";
 import {
+  CHECK_TOOLS,
+  checkReadOnlyHooks,
+  checkToolNames,
   lockConfig,
   readOnlyHooks,
   readToolNames,
@@ -67,7 +72,8 @@ async function run({ system, prompt, model, effort, schema, account }) {
  * issues. Nothing a repo says can run a command beside this container's token, and no tool reads the tokens. What the
  * agent read can leave by a WebFetch URL: open by Jai's choice (`readOnlyHooks`).
  */
-const ASK_TOOLS = ["Read", "Grep", "Glob", ...WEB_TOOLS];
+const ASK_TOOLS = [...CHECK_TOOLS, ...WEB_TOOLS];
+const CHECK_MAX_TURNS = 30;
 const WORK = "/home/agent/work";
 
 /** Git's own words on a failure, never the command line: that carries the token's header. */
@@ -102,11 +108,15 @@ async function checkout(dir, repo, head, token) {
   return dir;
 }
 
-function placeDiff(dir, diff) {
-  // A PR can commit this name as a symlink: whatever is there goes first, and the write makes a new file only.
+function placeDiff(dir, diff, compareDiff = null) {
+  // A PR can commit either name as a symlink: whatever is there goes first, and each write makes a new file only.
   rmSync(`${dir}/${DIFF_FILE}`, { force: true, recursive: true });
+  rmSync(`${dir}/${COMPARE_DIFF_FILE}`, { force: true, recursive: true });
   writeFileSync(`${dir}/${DIFF_FILE}`, diff ?? "", { flag: "wx" });
-  writeFileSync(`${dir}/.git/info/exclude`, `${DIFF_FILE}\n`);
+  if (typeof compareDiff === "string" && compareDiff.length > 0) {
+    writeFileSync(`${dir}/${COMPARE_DIFF_FILE}`, compareDiff, { flag: "wx" });
+  }
+  writeFileSync(`${dir}/.git/info/exclude`, `${DIFF_FILE}\n${COMPARE_DIFF_FILE}\n`);
 }
 
 /** One Ask turn on `repo` at `head`: the answer's text, the session, and its whole transcript for the next turn. */
@@ -216,7 +226,109 @@ async function ask(
   });
 }
 
-const ROUTES = { "/run": run, "/ask": ask };
+/**
+ * One strictly read-only, tool-equipped structured check on `repo` at `head` (such as `change-request-check`): checks
+ * out the PR at `head`, places `.prhub-pr.diff` (and optional `.prhub-compare.diff`), gives Claude Read/Grep/Glob +
+ * read-only git/clone_repo/GET-only github_api, and returns schema-validated structured JSON output.
+ */
+async function check(
+  {
+    system,
+    prompt,
+    model,
+    effort,
+    schema,
+    scope,
+    repo,
+    number,
+    head,
+    token,
+    readOnly,
+    reachable,
+    diff,
+    compareDiff,
+    budgetUsd,
+    account,
+    githubRead,
+  },
+  doing,
+  askWorker = null,
+) {
+  const unsafe = vetQuestion({ scope, repo, number, head });
+  if (unsafe) {
+    throw new Error(unsafe);
+  }
+  if (!schema || typeof schema !== "object" || Array.isArray(schema)) {
+    throw new Error("The check request is missing a JSON schema.");
+  }
+  const granted = grantedRepos(reachable);
+  const dir = `${WORK}/${scope}/${repo}/${number}`;
+  const home = `${WORK}/${scope}`;
+  const clones = `${home}/.clones`;
+  mkdirSync(clones, { recursive: true });
+  return locked(dir, async () => {
+    const cwd = await checkout(dir, repo, head, token);
+    placeDiff(cwd, diff, compareDiff);
+    const reads = readOnly === true ? token : null;
+    const githubRpc = githubRead === true && askWorker !== null ? askWorker : null;
+    const allowed = [
+      ...CHECK_TOOLS,
+      "StructuredOutput",
+      ...checkToolNames(reads !== null, githubRpc !== null),
+    ];
+    let result = null;
+    let tools = [];
+    for await (const message of query({
+      prompt,
+      options: {
+        systemPrompt: system,
+        model,
+        effort,
+        cwd,
+        tools: CHECK_TOOLS,
+        allowedTools: allowed,
+        permissionMode: "dontAsk",
+        mcpServers: {
+          [SERVER]: readTools({
+            prDir: cwd,
+            prRepo: repo,
+            clones,
+            scope: home,
+            token: reads,
+            locked,
+            reachable: granted,
+            askGitHub: githubRpc,
+            mode: "check",
+          }),
+        },
+        settingSources: [],
+        env: accountEnv(account),
+        maxTurns: CHECK_MAX_TURNS,
+        maxBudgetUsd: budgetUsd ?? undefined,
+        sessionStore: new InMemorySessionStore(),
+        hooks: { PreToolUse: checkReadOnlyHooks(cwd, clones, granted) },
+        outputFormat: { type: "json_schema", schema },
+      },
+    })) {
+      const activity = activityOf(message);
+      if (activity !== null) {
+        doing(activity);
+      }
+      if (message.type === "system" && message.subtype === "init") {
+        tools = message.tools ?? [];
+      }
+      if (message.type === "result") {
+        result = message;
+      }
+    }
+    if (!result) {
+      throw new Error("The agent ended without a result.");
+    }
+    return checkAnswer({ result, tools, model, token });
+  });
+}
+
+const ROUTES = { "/run": run, "/ask": ask, "/check": check };
 
 /** What running turns have asked the Worker and not heard back about (`POST /reply`). */
 const needs = createNeeds();

@@ -8,6 +8,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createSdkMcpServer, tool } from "@anthropic-ai/claude-agent-sdk";
 import {
   cantAccess,
+  checkReadOnlyHooks as checkGate,
   cloneRefusal,
   gitRefusal,
   isInside as isInsideBy,
@@ -33,7 +34,7 @@ import {
   INPUTS,
 } from "./vet.mjs";
 
-export { readToolNames, SERVER, WEB_TOOLS } from "./gate.mjs";
+export { CHECK_TOOLS, checkToolNames, readToolNames, SERVER, WEB_TOOLS } from "./gate.mjs";
 export { ACTS, LINEAR_ACTS } from "./replies.mjs";
 
 /**
@@ -72,6 +73,11 @@ function realOf(path) {
 /** The PreToolUse gate (`gate.mjs`), with symlinks followed on disk. */
 export function readOnlyHooks(cwd, clones, reachable = null, realpath = realOf) {
   return gate(cwd, clones, reachable, realpath);
+}
+
+/** Strictly read-only PreToolUse gate for `/check`, with symlinks followed on disk. */
+export function checkReadOnlyHooks(cwd, clones, reachable = null, realpath = realOf) {
+  return checkGate(cwd, clones, reachable, realpath);
 }
 
 /** A repo's config, read only once git has set it up: a defence beside `SAFE_GIT` (vet.mjs), as no read tool writes it. */
@@ -140,12 +146,18 @@ export function readTools({
   onLinear = () => {},
   askWorker = null,
   askGitHub = null,
+  mode = "ask",
 }) {
-  const draftReview = draftReviewTool(onDraft);
-  const act = actTool(onAct, askGitHub);
-  const linear = linearActTool(onLinear, askWorker);
-  // Linear tools exist only when the Worker answers them: it holds the key, this process never does.
-  const linearTools = askWorker ? linearReadTools(askWorker) : [];
+  const isCheck = mode === "check";
+  const interactiveTools = isCheck
+    ? []
+    : [
+        draftReviewTool(onDraft),
+        actTool(onAct, askGitHub),
+        linearActTool(onLinear, askWorker),
+        // Linear tools exist only when the Worker answers them: it holds the key, this process never does.
+        ...(askWorker ? linearReadTools(askWorker) : []),
+      ];
   const dirOf = (repo) => (repo === undefined ? prDir : `${clones}/${repo}`);
   const git = tool(
     "git",
@@ -171,15 +183,17 @@ export function readTools({
     token || askGitHub
       ? tool(
           "github_api",
-          "Calls GitHub's REST or GraphQL API (GET, POST, PUT, PATCH, DELETE on any /... path of api.github.com, including /graphql) with the reviewer's permissions. Use GET for org repos (/orgs/<org>/repos), code search (/search/code?q=...), file contents (/repos/<owner>/<repo>/contents/...), PRs, reviews, comments, issues, releases, tags, commits, compare, check runs, and workflow runs. Use POST, PUT, PATCH, or DELETE whenever the reviewer instructs you to perform any GitHub write not covered by github_act (such as editing title/assignees/reviewers, dismissing a review, closing/reopening a PR, re-running a workflow, or acting on another repo or issue).",
+          isCheck
+            ? "Calls GitHub's REST API (GET only on any /... path of api.github.com) to inspect PR reviews, review comments (/repos/<owner>/<repo>/pulls/<n>/comments), issue comments, files, commits, compare diffs, or file contents."
+            : "Calls GitHub's REST or GraphQL API (GET, POST, PUT, PATCH, DELETE on any /... path of api.github.com, including /graphql) with the reviewer's permissions. Use GET for org repos (/orgs/<org>/repos), code search (/search/code?q=...), file contents (/repos/<owner>/<repo>/contents/...), PRs, reviews, comments, issues, releases, tags, commits, compare, check runs, and workflow runs. Use POST, PUT, PATCH, or DELETE whenever the reviewer instructs you to perform any GitHub write not covered by github_act (such as editing title/assignees/reviewers, dismissing a review, closing/reopening a PR, re-running a workflow, or acting on another repo or issue).",
           INPUTS.github_api,
-          githubApiHandler({ token, prRepo, askGitHub }),
+          githubApiHandler({ token, prRepo, askGitHub, readOnlyOnly: isCheck }),
         )
       : null;
   if (!token) {
     return createSdkMcpServer({
       name: SERVER,
-      tools: [git, ...(githubApi ? [githubApi] : []), draftReview, act, linear, ...linearTools],
+      tools: [git, ...(githubApi ? [githubApi] : []), ...interactiveTools],
       alwaysLoad: true,
     });
   }
@@ -251,7 +265,7 @@ export function readTools({
   );
   return createSdkMcpServer({
     name: SERVER,
-    tools: [git, cloneRepo, githubApi, draftReview, act, linear, ...linearTools],
+    tools: [git, cloneRepo, githubApi, ...interactiveTools],
     alwaysLoad: true,
   });
 }

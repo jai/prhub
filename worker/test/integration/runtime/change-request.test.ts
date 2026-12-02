@@ -303,3 +303,63 @@ test("queueChangeRequestChecks deduplicates per checkKey, hydrates R2 cache, and
     "failed",
   );
 });
+
+test("PrIndex clears stale v1 change-request verdicts on version upgrade so PRs re-check cleanly", async () => {
+  const index = env.PR_INDEX.getByName("change-request-v2-upgrade");
+  const repo = repoOf("acme/app");
+  const id = prId(repo, 21);
+  const status = {
+    list: "review",
+    author: "alex",
+    checks: "passing",
+    review: "changes_requested",
+    merge: "blocked",
+    jaiReview: "changes_requested",
+    jaiReviewedAt: "2026-11-06T05:00:00Z",
+    requestedAt: "2026-11-06T08:00:00Z",
+    reviewDueAt: "2026-11-07T08:00:00Z",
+    draft: false,
+    changeRequest: {
+      requestedAt: "2026-11-06T05:00:00Z",
+      reRequested: true,
+      reRequestedAt: "2026-11-06T08:00:00Z",
+      checkKey: CHECK_KEY,
+    },
+  };
+  // Seed a v1 cached `unclear` state and downgrade meta version to simulate pre-v2 storage.
+  await runInDurableObject(index, (_instance, state) => {
+    state.storage.sql.exec(
+      `INSERT INTO pull_requests (id, repo, number, title, head, revision, list, updated_at, version, detail_version, status, changed_at, diff_state, diff_tried_at, change_request_key, change_request_state, change_request_tried_at, change_request_attempts)
+       VALUES (?, 'acme/app', 21, 'Fix window check', ?, ?, 'review', '2026-11-06T08:00:00Z', 'v1', 'dv1', ?, ?, 'ready', 0, ?, ?, ?, 1)`,
+      id,
+      HEAD,
+      `${HEAD}-main`,
+      JSON.stringify(status),
+      Date.now(),
+      CHECK_KEY,
+      JSON.stringify({
+        status: "ready",
+        verdict: "unclear",
+        summary: "The truncated diff omitted the helper file.",
+        checkedAt: "2026-11-06T08:01:00Z",
+      }),
+      Date.now(),
+    );
+    state.storage.sql.exec(
+      "INSERT OR REPLACE INTO meta (key, value) VALUES ('change_request_check_version', 1)",
+    );
+  });
+
+  // Verify the v1 row initially shows the old unclear check.
+  let listed = await index.rows();
+  expect(listed.prs[0]?.status?.changeRequest?.check?.verdict).toBe("unclear");
+
+  // Re-construct PrIndex against the same SQLite storage (simulating deploy/eviction) -> v2 clears stale state.
+  await runInDurableObject(index, async (_instance, state) => {
+    const { PrIndex } = await import("../../../src/pr-index.ts");
+    new PrIndex(state, env as unknown as Env);
+  });
+
+  listed = await index.rows();
+  expect(listed.prs[0]?.status?.changeRequest?.check).toBeUndefined();
+});

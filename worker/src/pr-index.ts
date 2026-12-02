@@ -158,13 +158,15 @@ const KEY_LINES_PER_PASS = 5;
 const OTHER_KEY_LINES_PER_PASS = 1;
 /** A job that failed, say at a usage limit, goes again after this long, so the list heals without being asked. */
 const KEY_LINES_RETRY_MS = 30 * 60_000;
+/** Raise with `aiKey`'s change-request check name (`models.ts`): clears cached verdicts so PRs re-check cleanly. */
+const CHANGE_REQUEST_CHECK_VERSION = 2;
 /** Bounded background change-request checks queued per pass so spikes never starve key lines or quota. */
 const CHANGE_REQUEST_CHECKS_PER_PASS = 3;
 /** A `checking` run older than this is treated as lost: retried once, then marked failed so the UI never hangs. */
 const CHANGE_REQUEST_CHECK_STALE_MS = 10 * 60_000;
 const CHANGE_REQUEST_CHECK_MAX_ATTEMPTS = 2;
 /** Raise it when what a row or detail holds changes shape: every held PR is then read again, once. */
-const ROW_SHAPE = 20;
+const ROW_SHAPE = 21;
 /** How often `PrIndex` reconciles Ask chat markers from R2 `ask/` metadata (`ask-index.ts`). */
 const ASK_CHATS_SYNC_MS = 10 * 60_000;
 /** The retention sweep (`retention.ts`) runs at most this often. */
@@ -250,6 +252,23 @@ export class PrIndex extends DurableObject<Env> {
         "UPDATE pull_requests SET key_lines_queued = NULL, key_lines_ready = NULL, key_lines_tried_at = NULL",
       );
       this.setMeta("key_lines_version", KEY_LINES_VERSION);
+    }
+    // Change-request checks moved to v2 (tool-equipped repo verification + rebase-safe evidence): clear old cached
+    // verdicts so every re-requested PR re-runs cleanly on the next refresh.
+    if (this.meta("change_request_check_version") < CHANGE_REQUEST_CHECK_VERSION) {
+      const cleared = this.sql
+        .exec(
+          `UPDATE pull_requests
+          SET change_request_key = NULL, change_request_state = NULL,
+            change_request_tried_at = NULL, change_request_attempts = NULL
+          WHERE change_request_key IS NOT NULL OR change_request_state IS NOT NULL
+          RETURNING id`,
+        )
+        .toArray();
+      this.setMeta("change_request_check_version", CHANGE_REQUEST_CHECK_VERSION);
+      if (cleared.length > 0) {
+        this.setMeta("changed_at", Date.now());
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 // The server's decisions, apart from its HTTP, git and SDK: what a request may name, what an answer says, and how runs
 // on one directory take turns. No disk, no process, no SDK.
-import { ACTS, LINEAR_ACTS, redact, subscriptionTokens } from "./replies.mjs";
+import { ACTS, LINEAR_ACTS, redact, redactDeep, subscriptionTokens } from "./replies.mjs";
 import { vetRepo } from "./vet.mjs";
 
 /** A request's body: a JSON object, or why it is refused. */
@@ -61,6 +61,16 @@ export function runAnswer(result, model) {
   };
 }
 
+/** One `/check` result: structured output with tokens scrubbed, plus the tools the run began with. */
+export function checkAnswer({ result, tools, model, token }) {
+  const base = runAnswer(result, model);
+  return {
+    ...base,
+    output: base.output === null ? null : redactDeep(base.output, [...subscriptionTokens(), token]),
+    tools: tools ?? [],
+  };
+}
+
 /** `text` with the subscription token and `token` out of it: a defence beside `readOnlyHooks`. */
 export function scrub(text, token) {
   return redact(text, [...subscriptionTokens(), token]);
@@ -94,7 +104,9 @@ export function activityOf(message) {
   if (!use) return null;
   if (use.name === "Read" && typeof use.input?.file_path === "string") {
     const name = use.input.file_path.split("/").pop();
-    return name === DIFF_FILE ? "Reading the diff" : `Reading ${name}`;
+    return name === DIFF_FILE || name === COMPARE_DIFF_FILE
+      ? "Reading the diff"
+      : `Reading ${name}`;
   }
   if (use.name === "Grep" || use.name === "Glob") return "Searching the code";
   if (use.name === "WebSearch" || use.name === "WebFetch") return "Reading the web";
@@ -115,6 +127,8 @@ export function activityOf(message) {
 
 /** The PR's diff beside the code, as a file the read tools reach: git's own objects are compressed past reading. */
 export const DIFF_FILE = ".prhub-pr.diff";
+/** Optional incremental diff since a standing change request, placed beside the code during `/check`. */
+export const COMPARE_DIFF_FILE = ".prhub-compare.diff";
 
 /** What one turn hands the Worker: the newest draft, and actions and Linear comments up to their caps. */
 export function turnKeeper() {

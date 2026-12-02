@@ -427,7 +427,8 @@ export function aiKey(job: AiJob): string {
     kind === "change_request_check" ? BUILT_IN_DEFAULTS.key_lines : BUILT_IN_DEFAULTS[kind];
   const model = choice && !sameChoice(choice, baseline) ? `-${choice.model}-${choice.effort}` : "";
   if (kind === "change_request_check") {
-    return `ai/${repo}/${number}/${head}/change-request-check-v1-${job.checkKey}${model}.json`;
+    // v2: tool-equipped repo checkout verification + prioritized rebase-safe diffs and full thread replies.
+    return `ai/${repo}/${number}/${head}/change-request-check-v2-${job.checkKey}${model}.json`;
   }
   // v5: key lines with the PR's summary, its ticket's requirements and whether its description reads as AI slop, judged on
   // the author's words without the checklist or the AI trace; answers kept before it are made again when next asked for.

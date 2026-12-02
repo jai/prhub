@@ -6,16 +6,30 @@ import keyLinesPrompt from "../prompts/key-lines.md";
 import requirementsPrompt from "../prompts/requirements.md";
 import rewriteGuidePrompt from "../prompts/rewrite-guide.md";
 import rewritePrompt from "../prompts/rewrite.md";
-import { onApiKey, onSubscription, runOnSubscription } from "./agent-container.ts";
+import {
+  checkOnSubscription,
+  onApiKey,
+  onSubscription,
+  runOnSubscription,
+} from "./agent-container.ts";
+import { askGitHubReach, askGrant, InstallationTokenRefused } from "./app-token.ts";
+import { askInstance } from "./ask-subscription.ts";
 import {
   buildChangeRequestPromptInput,
   ChangeRequestCheckAnswerSchema,
   type ChangeRequestCheckResult,
+  type EvidenceChangedFile,
   type EvidenceComment,
   type EvidenceCommit,
   type EvidenceReview,
   type EvidenceThread,
+  mergeRestReviewCommentsIntoThreads,
   normalizeChangeRequestAnswer,
+  prepareDiffForCheck,
+  prioritizeChangeRequestPaths,
+  type RestPullReviewComment,
+  sameLogin,
+  splitDiffSections,
 } from "./change-request.ts";
 import { type Env, githubLogin, isSet } from "./env.ts";
 import { fetchCompareDiff, fetchFile, getFromGitHub, graphql, liveDiff } from "./github.ts";
@@ -30,8 +44,10 @@ import {
   replaceDescription,
   writtenDescription,
 } from "./key-lines.ts";
+import { askBudgetOf, limitsOf } from "./limits.ts";
 import { type AiFeature, costCents, type Effort, MODEL_SPECS, type ModelChoice } from "./models.ts";
 import { allKeys, askLinear, ticketKeysOf } from "./tickets.ts";
+import { executeReadOnlyGitHubApi } from "./write.ts";
 
 const MAX_OUTPUT_TOKENS = 16_000;
 const FILES_AT_ONCE = 8;
@@ -520,13 +536,15 @@ const CHANGE_REQUEST_EVIDENCE_QUERY = `query($owner: String!, $name: String!, $n
     pullRequest(number: $number) {
       title body headRefOid headRefName baseRefName
       author { login }
-      reviews(last: 50) {
+      reviews(last: 100) {
         nodes { id state body submittedAt author { login } commit { oid } }
       }
       reviewThreads(last: 100) {
+        pageInfo { hasPreviousPage }
         nodes {
           path line originalLine diffSide isResolved isOutdated
-          comments(first: 30) {
+          comments(first: 50) {
+            pageInfo { hasNextPage }
             nodes {
               body createdAt diffHunk state
               author { login }
@@ -535,16 +553,21 @@ const CHANGE_REQUEST_EVIDENCE_QUERY = `query($owner: String!, $name: String!, $n
           }
         }
       }
-      comments(first: 100) {
+      comments(last: 100) {
+        pageInfo { hasPreviousPage }
         nodes { body createdAt author { login } }
       }
-      commits(last: 30) {
+      commits(last: 100) {
         nodes {
           commit {
             oid committedDate messageHeadline
             author { name user { login } }
           }
         }
+      }
+      files(first: 100) {
+        totalCount
+        nodes { path additions deletions changeType }
       }
     }
   }
@@ -570,6 +593,7 @@ interface ChangeRequestEvidenceQueryData {
         }[];
       };
       reviewThreads: {
+        pageInfo?: { hasPreviousPage?: boolean };
         nodes: {
           path: string;
           line: number | null;
@@ -578,6 +602,7 @@ interface ChangeRequestEvidenceQueryData {
           isResolved: boolean;
           isOutdated: boolean;
           comments: {
+            pageInfo?: { hasNextPage?: boolean };
             nodes: {
               body: string;
               createdAt: string;
@@ -590,6 +615,7 @@ interface ChangeRequestEvidenceQueryData {
         }[];
       };
       comments: {
+        pageInfo?: { hasPreviousPage?: boolean };
         nodes: { body: string; createdAt: string; author: { login: string } | null }[];
       };
       commits: {
@@ -602,11 +628,24 @@ interface ChangeRequestEvidenceQueryData {
           };
         }[];
       };
+      files?: {
+        totalCount?: number;
+        nodes: {
+          path: string;
+          additions: number;
+          deletions: number;
+          changeType?: string | null;
+        }[];
+      };
     } | null;
   } | null;
 }
 
-const MAX_CHECK_FILES = 12;
+const MAX_CHECK_FILES = 16;
+const MAX_REST_COMMENT_PAGES = 5;
+const AGENT_DIFF_KEPT = 400_000;
+const AGENT_PROMPT_DIFF_CHARS = 40_000;
+const FALLBACK_PROMPT_DIFF_CHARS = 90_000;
 
 function isTimestampAfter(candidate: string | null | undefined, baseline: string | null): boolean {
   if (!candidate) {
@@ -620,9 +659,39 @@ function isTimestampAfter(candidate: string | null | undefined, baseline: string
   return Number.isFinite(c) && Number.isFinite(b) ? c > b : candidate > baseline;
 }
 
+/** Fetches paginated REST pull-request review comments when GraphQL review thread pagination was truncated. */
+async function fetchAllRestReviewComments(
+  repo: RepoFullName,
+  number: number,
+  env: Env,
+): Promise<RestPullReviewComment[]> {
+  const collected: RestPullReviewComment[] = [];
+  for (let page = 1; page <= MAX_REST_COMMENT_PAGES; page += 1) {
+    const response = await getFromGitHub(
+      `/repos/${repo}/pulls/${number}/comments?per_page=100&page=${page}`,
+      env,
+    );
+    if (!response.ok) {
+      await response.body?.cancel();
+      break;
+    }
+    const items = (await response.json()) as RestPullReviewComment[];
+    if (!Array.isArray(items) || items.length === 0) {
+      break;
+    }
+    collected.push(...items);
+    if (items.length < 100) {
+      break;
+    }
+  }
+  return collected;
+}
+
 /**
  * Evaluates whether commits and comment replies since the viewer's `CHANGES_REQUESTED` review address every requested
- * change. Runs through `ask()` so it uses the Claude Agent SDK container on subscription or structured Messages on API key.
+ * change. On subscription runs, executes via the read-only tool-equipped `/check` agent with a real checkout at `HEAD`
+ * so the model opens and verifies the actual files and tests instead of guessing from a truncated diff. On API-key
+ * runs (or if checkout grant is unavailable), falls back to prioritized non-generated diffs and `HEAD` file snapshots.
  */
 export async function generateChangeRequestCheck(
   repo: RepoFullName,
@@ -651,7 +720,7 @@ export async function generateChangeRequestCheck(
     throw new HeadMoved("This PR has moved on to a newer commit.");
   }
   const ownReviews = pr.reviews.nodes.filter(
-    (review) => review.author?.login === reviewer && review.state !== "PENDING",
+    (review) => sameLogin(review.author?.login, reviewer) && review.state !== "PENDING",
   );
   // Keep every CHANGES_REQUESTED review after the reviewer's last APPROVED or DISMISSED decision.
   let lastCleared = -1;
@@ -675,43 +744,97 @@ export async function generateChangeRequestCheck(
     commitOid: review.commit?.oid ?? null,
   }));
 
-  const threads: EvidenceThread[] = pr.reviewThreads.nodes.flatMap((thread) => {
+  const toEvidenceThread = (
+    thread: ChangeRequestEvidenceQueryData["repository"] extends infer R
+      ? R extends { pullRequest?: { reviewThreads: { nodes: (infer T)[] } } | null }
+        ? T
+        : never
+      : never,
+  ): EvidenceThread | null => {
     const posted = thread.comments.nodes.filter((comment) => comment.state !== "PENDING");
-    const involvesReviewer = posted.some(
-      (comment) =>
-        comment.author?.login === reviewer ||
-        (comment.pullRequestReview !== null && changeRequestIds.has(comment.pullRequestReview.id)),
-    );
-    if (!involvesReviewer) {
-      return [];
+    if (posted.length === 0) {
+      return null;
     }
-    return [
-      {
-        path: thread.path,
-        line: thread.line,
-        originalLine: thread.originalLine,
-        diffSide: thread.diffSide,
-        isResolved: thread.isResolved,
-        isOutdated: thread.isOutdated,
-        comments: posted.map((comment) => ({
-          author: comment.author?.login ?? "ghost",
-          body: comment.body,
-          createdAt: comment.createdAt,
-          diffHunk: comment.diffHunk,
-          reviewId: comment.pullRequestReview?.id ?? null,
-          reviewState: comment.pullRequestReview?.state ?? null,
-        })),
-      },
-    ];
-  });
+    return {
+      path: thread.path,
+      line: thread.line,
+      originalLine: thread.originalLine,
+      diffSide: thread.diffSide,
+      isResolved: thread.isResolved,
+      isOutdated: thread.isOutdated,
+      comments: posted.map((comment) => ({
+        author: comment.author?.login ?? "ghost",
+        body: comment.body,
+        createdAt: comment.createdAt,
+        diffHunk: comment.diffHunk,
+        reviewId: comment.pullRequestReview?.id ?? null,
+        reviewState: comment.pullRequestReview?.state ?? null,
+      })),
+    };
+  };
 
-  const commentsSinceReview: EvidenceComment[] = pr.comments.nodes
-    .filter((comment) => isTimestampAfter(comment.createdAt, effectiveRequestedAt))
-    .map((comment) => ({
-      author: comment.author?.login ?? "ghost",
-      body: comment.body,
-      createdAt: comment.createdAt,
+  let threads: EvidenceThread[] = [];
+  const nonReviewerThreads: EvidenceThread[] = [];
+  for (const thread of pr.reviewThreads.nodes) {
+    const formatted = toEvidenceThread(thread);
+    if (!formatted) {
+      continue;
+    }
+    const involvesReviewer = formatted.comments.some(
+      (comment) =>
+        sameLogin(comment.author, reviewer) ||
+        (comment.reviewId !== null && changeRequestIds.has(comment.reviewId)),
+    );
+    if (involvesReviewer) {
+      threads.push(formatted);
+    } else {
+      nonReviewerThreads.push(formatted);
+    }
+  }
+
+  const hasMoreReviewThreads = Boolean(pr.reviewThreads.pageInfo?.hasPreviousPage);
+  const hasMoreThreadComments = pr.reviewThreads.nodes.some((thread) =>
+    Boolean(thread.comments.pageInfo?.hasNextPage),
+  );
+  if (hasMoreReviewThreads || hasMoreThreadComments) {
+    const restComments = await fetchAllRestReviewComments(repo, number, env).catch(() => []);
+    if (restComments.length > 0) {
+      threads = mergeRestReviewCommentsIntoThreads(threads, restComments, reviewer);
+    }
+  }
+
+  const otherThreads =
+    threads.length === 0 && changeRequestReviews.some((review) => review.body.trim().length > 0)
+      ? [...nonReviewerThreads]
+          .sort((a, b) => Number(a.isResolved) - Number(b.isResolved))
+          .slice(0, 20)
+      : [];
+
+  // Include both PR issue comments and non-empty submitted review bodies posted since the change request.
+  const reviewBodyComments: EvidenceComment[] = pr.reviews.nodes
+    .filter(
+      (review) =>
+        review.state !== "PENDING" &&
+        !changeRequestIds.has(review.id) &&
+        review.body.trim().length > 0 &&
+        isTimestampAfter(review.submittedAt, effectiveRequestedAt),
+    )
+    .map((review) => ({
+      author: review.author?.login ?? "ghost",
+      body: `[${review.state} review] ${review.body.trim()}`,
+      createdAt: review.submittedAt ?? "",
     }));
+
+  const commentsSinceReview: EvidenceComment[] = [
+    ...pr.comments.nodes
+      .filter((comment) => isTimestampAfter(comment.createdAt, effectiveRequestedAt))
+      .map((comment) => ({
+        author: comment.author?.login ?? "ghost",
+        body: comment.body,
+        createdAt: comment.createdAt,
+      })),
+    ...reviewBodyComments,
+  ].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 
   const allCommits = pr.commits.nodes.map(({ commit }) => commit);
   const reviewCommitIndex = reviewCommitOid
@@ -728,43 +851,85 @@ export async function generateChangeRequestCheck(
     author: commit.author?.user?.login ?? commit.author?.name ?? "unknown",
   }));
 
+  const changedFiles: EvidenceChangedFile[] = (pr.files?.nodes ?? []).map((file) => ({
+    path: file.path,
+    additions: file.additions,
+    deletions: file.deletions,
+    changeType: file.changeType ?? null,
+  }));
+
+  const unchangedHead = Boolean(
+    reviewCommitOid && reviewCommitOid.toLowerCase() === head.toLowerCase(),
+  );
+  const [rawCompareDiff, rawFullPrDiff] = await Promise.all([
+    !unchangedHead && reviewCommitOid
+      ? fetchCompareDiff(repo, reviewCommitOid, head, env)
+          .then(async (compared) => {
+            if (compared.ok) {
+              return await compared.text();
+            }
+            await compared.body?.cancel();
+            return null;
+          })
+          .catch(() => null)
+      : Promise.resolve<string | null>(null),
+    readDiff(repo, number, head, env).catch((error) => {
+      if (error instanceof HeadMoved) {
+        throw error;
+      }
+      return null;
+    }),
+  ]);
+
+  const threadPaths = [...new Set(threads.map((thread) => thread.path))];
+  const fullDiffPaths = rawFullPrDiff
+    ? splitDiffSections(rawFullPrDiff).map((section) => section.path)
+    : [];
+  const allPrPaths = [...new Set([...changedFiles.map((file) => file.path), ...fullDiffPaths])];
+  const prFilesComplete =
+    (pr.files !== undefined &&
+      (pr.files.totalCount ?? changedFiles.length) <= changedFiles.length) ||
+    fullDiffPaths.length > 0;
+  const allowedComparePaths =
+    prFilesComplete && allPrPaths.length > 0 ? new Set([...allPrPaths, ...threadPaths]) : null;
+  const reviewTexts = [
+    ...changeRequestReviews.map((review) => review.body),
+    ...threads.flatMap((thread) => thread.comments.map((comment) => comment.body)),
+  ];
+  const priorityPaths = prioritizeChangeRequestPaths({
+    threadPaths,
+    prPaths: allPrPaths,
+    reviewTexts,
+  });
+
+  const preparedFullDiff = rawFullPrDiff
+    ? prepareDiffForCheck(rawFullPrDiff, { priorityPaths, maxChars: AGENT_DIFF_KEPT })
+    : null;
+  const preparedCompareForAgent =
+    rawCompareDiff !== null
+      ? prepareDiffForCheck(rawCompareDiff, {
+          allowedPaths: allowedComparePaths,
+          priorityPaths,
+          maxChars: AGENT_DIFF_KEPT,
+        })
+      : null;
+
   let diffSource: "compare" | "unchanged_head" | "full_pr_diff_fallback" | "unavailable" =
     "unavailable";
-  let diffText = "";
-  if (reviewCommitOid && reviewCommitOid.toLowerCase() === head.toLowerCase()) {
+  let rawSelectedDiff = "";
+  let selectedAllowedPaths: ReadonlySet<string> | null = null;
+  if (unchangedHead) {
     diffSource = "unchanged_head";
-  } else {
-    if (reviewCommitOid) {
-      const compared = await fetchCompareDiff(repo, reviewCommitOid, head, env);
-      if (compared.ok) {
-        diffSource = "compare";
-        diffText = await compared.text();
-      } else {
-        await compared.body?.cancel();
-      }
-    }
-    if (diffSource === "unavailable") {
-      try {
-        diffText = await readDiff(repo, number, head, env);
-        diffSource = "full_pr_diff_fallback";
-      } catch (error) {
-        if (error instanceof HeadMoved) {
-          throw error;
-        }
-        diffSource = "unavailable";
-      }
-    }
+  } else if (preparedCompareForAgent && preparedCompareForAgent.text.trim().length > 0) {
+    diffSource = "compare";
+    rawSelectedDiff = rawCompareDiff!;
+    selectedAllowedPaths = allowedComparePaths;
+  } else if (preparedFullDiff && preparedFullDiff.text.trim().length > 0) {
+    diffSource = "full_pr_diff_fallback";
+    rawSelectedDiff = rawFullPrDiff!;
   }
 
-  const threadPaths = [...new Set(threads.map((thread) => thread.path))]
-    .filter((path) => !isGenerated(path))
-    .slice(0, MAX_CHECK_FILES);
-  const currentFiles =
-    threadPaths.length > 0
-      ? await readSources(repo, head, threadPaths, env)
-      : new Map<string, string>();
-
-  const promptInput = buildChangeRequestPromptInput({
+  const baseEvidence = {
     repo,
     number,
     title: pr.title,
@@ -778,22 +943,139 @@ export async function generateChangeRequestCheck(
     reRequestedAt,
     changeRequestReviews,
     threads,
+    otherThreads,
     commentsSinceReview,
     commitsSinceReview,
+    changedFiles,
     diffSource,
-    diffText,
-    currentFiles,
-  });
+    hasMoreComments: Boolean(pr.comments.pageInfo?.hasPreviousPage),
+    hasMoreReviewThreads: hasMoreReviewThreads || hasMoreThreadComments,
+  };
 
-  const { answer, run } = await ask(
-    CHANGE_REQUEST_CHECK_SYSTEM,
-    promptInput,
-    ChangeRequestCheckAnswerSchema,
-    choice,
-    env,
-    { feature: "change_request_check", repo, number },
-  );
-  const normalized = normalizeChangeRequestAnswer(answer);
+  let answer: z.infer<typeof ChangeRequestCheckAnswerSchema>;
+  let run: Run;
+
+  // Prefer the real tool-equipped `/check` agent on subscription so Claude reads actual files and tests at `HEAD`.
+  let ranWithTools = false;
+  if (onSubscription(env)) {
+    let grant: Awaited<ReturnType<typeof askGrant>> | null = null;
+    try {
+      grant = await askGrant(repo, number, env);
+    } catch (error) {
+      if (!(error instanceof InstallationTokenRefused)) {
+        throw error;
+      }
+      console.warn("change_request_check_grant_fallback", {
+        repo,
+        number,
+        status: error.status,
+      });
+    }
+    if (grant) {
+      const readOnly = grant.readOnly ?? askGitHubReach(env) !== "none";
+      const promptDiff = rawSelectedDiff
+        ? prepareDiffForCheck(rawSelectedDiff, {
+            allowedPaths: selectedAllowedPaths,
+            priorityPaths,
+            maxChars: AGENT_PROMPT_DIFF_CHARS,
+          })
+        : null;
+      const compareDiffForCheckout =
+        diffSource === "compare" ? (preparedCompareForAgent?.text ?? "") : "";
+      const promptInput = buildChangeRequestPromptInput({
+        ...baseEvidence,
+        diffText: promptDiff?.text ?? "",
+        omittedDiffPaths: promptDiff?.omittedPaths ?? [],
+        currentFiles: new Map<string, string>(),
+        toolMode: true,
+        hasCompareDiff: compareDiffForCheckout.length > 0,
+      });
+      const { $schema: _draft, ...json } = z.toJSONSchema(ChangeRequestCheckAnswerSchema) as Record<
+        string,
+        unknown
+      >;
+      const checked = await checkOnSubscription(
+        {
+          system: CHANGE_REQUEST_CHECK_SYSTEM,
+          prompt: promptInput,
+          schema: json,
+          instance: askInstance(env),
+          scope: env.SIGNED_IN_USER_ID ?? "self",
+          repo,
+          number,
+          head,
+          token: grant.token,
+          readOnly,
+          reachable: grant.repos,
+          diff: preparedFullDiff?.text ?? "",
+          compareDiff: compareDiffForCheckout || undefined,
+          budgetUsd: askBudgetOf(limitsOf(env)) / 100,
+          githubRead: readOnly ? undefined : (asked) => executeReadOnlyGitHubApi(asked, env),
+        },
+        choice,
+        env,
+      );
+      const spentCents =
+        checked.costUsd === null ? null : Math.round(checked.costUsd * 10_000) / 100;
+      run = {
+        tokens: checked.tokens,
+        model: checked.model,
+        effort: choice.effort,
+        costCents: spentCents,
+      };
+      console.log("ai_run", {
+        feature: "change_request_check",
+        repo,
+        number,
+        auth: "subscription",
+        mode: "agent",
+        user_id: env.SIGNED_IN_USER_ID ?? null,
+        model: run.model,
+        effort: run.effort,
+        input_tokens: run.tokens.input,
+        output_tokens: run.tokens.output,
+        cost_cents: spentCents,
+        read_only: readOnly,
+        tools: checked.tools ?? null,
+      });
+      answer = ChangeRequestCheckAnswerSchema.parse(checked.output);
+      ranWithTools = true;
+    }
+  }
+
+  if (!ranWithTools) {
+    const promptDiff = rawSelectedDiff
+      ? prepareDiffForCheck(rawSelectedDiff, {
+          allowedPaths: selectedAllowedPaths,
+          priorityPaths,
+          maxChars: FALLBACK_PROMPT_DIFF_CHARS,
+        })
+      : null;
+    const filesToRead = priorityPaths.slice(0, MAX_CHECK_FILES);
+    const currentFiles =
+      filesToRead.length > 0
+        ? await readSources(repo, head, filesToRead, env)
+        : new Map<string, string>();
+    const promptInput = buildChangeRequestPromptInput({
+      ...baseEvidence,
+      diffText: promptDiff?.text ?? "",
+      omittedDiffPaths: promptDiff?.omittedPaths ?? [],
+      currentFiles,
+      toolMode: false,
+    });
+    const asked = await ask(
+      CHANGE_REQUEST_CHECK_SYSTEM,
+      promptInput,
+      ChangeRequestCheckAnswerSchema,
+      choice,
+      env,
+      { feature: "change_request_check", repo, number },
+    );
+    answer = asked.answer;
+    run = asked.run;
+  }
+
+  const normalized = normalizeChangeRequestAnswer(answer!);
   return {
     ...normalized,
     checkedAt: new Date().toISOString(),
@@ -801,6 +1083,6 @@ export async function generateChangeRequestCheck(
     checkKey,
     requestedChangesAt: effectiveRequestedAt,
     reRequestedAt,
-    ...run,
+    ...run!,
   };
 }

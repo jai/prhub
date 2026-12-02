@@ -2,6 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import {
+  checkReadOnlyHooks,
+  checkToolNames,
   cloneRefusal,
   gitRefusal,
   inGrant,
@@ -153,4 +155,61 @@ test("the tool names offer clone_repo with a read token, github_api with a token
     "mcp__prhub__linear_search",
     "mcp__prhub__linear_api",
   ]);
+  assert.deepEqual(checkToolNames(false, false), ["mcp__prhub__git"]);
+  assert.deepEqual(checkToolNames(false, true), ["mcp__prhub__git", "mcp__prhub__github_api"]);
+  assert.deepEqual(checkToolNames(true, false), [
+    "mcp__prhub__git",
+    "mcp__prhub__clone_repo",
+    "mcp__prhub__github_api",
+  ]);
+});
+
+test("checkReadOnlyHooks allows checkout reads, StructuredOutput, read-only git/clone, and GET github_api, and denies writes and web tools", async () => {
+  const cwd = "/w/acme/api/7";
+  const clones = "/w/.clones";
+  const hooks = checkReadOnlyHooks(cwd, clones, ["acme/api", "acme/shared"], asWritten);
+  assert.equal(await decide(hooks, "Read", { file_path: `${cwd}/src/retry.ts` }), "allow");
+  assert.equal(await decide(hooks, "Grep", { pattern: "MAX_RETRIES" }), "allow");
+  assert.equal(await decide(hooks, "Glob", { pattern: "src/**/*.ts" }), "allow");
+  assert.equal(await decide(hooks, "StructuredOutput", { verdict: "addressed" }), "allow");
+  assert.equal(await decide(hooks, "mcp__prhub__git", { args: ["log", "-5"] }), "allow");
+  assert.equal(
+    await decide(hooks, "mcp__prhub__clone_repo", { repo: "acme/shared", ref: "main" }),
+    "allow",
+  );
+  assert.equal(
+    await decide(hooks, "mcp__prhub__github_api", { path: "/repos/acme/api/pulls/7/comments" }),
+    "allow",
+  );
+  assert.equal(
+    await decide(hooks, "mcp__prhub__github_api", {
+      path: "/repos/acme/api/pulls/7/comments",
+      method: "GET",
+    }),
+    "allow",
+  );
+
+  // Strictly denied in background /check runs:
+  assert.equal(
+    await decide(hooks, "mcp__prhub__github_api", {
+      path: "/repos/acme/api/pulls/7/reviews",
+      method: "POST",
+    }),
+    "deny",
+  );
+  assert.equal(
+    await decide(hooks, "mcp__prhub__github_api", {
+      path: "/repos/acme/api/pulls/7",
+      method: "PATCH",
+    }),
+    "deny",
+  );
+  assert.equal(await decide(hooks, "WebSearch", { query: "test" }), "deny");
+  assert.equal(await decide(hooks, "WebFetch", { url: "https://example.com/" }), "deny");
+  assert.equal(await decide(hooks, "mcp__prhub__github_act", { action: {} }), "deny");
+  assert.equal(await decide(hooks, "mcp__prhub__draft_review", {}), "deny");
+  assert.equal(await decide(hooks, "mcp__prhub__linear_act", {}), "deny");
+  assert.equal(await decide(hooks, "mcp__prhub__linear_api", {}), "deny");
+  assert.equal(await decide(hooks, "Bash", { command: "ls" }), "deny");
+  assert.equal(await decide(hooks, "Read", { file_path: `${clones}/acme/other/a.ts` }), "deny");
 });

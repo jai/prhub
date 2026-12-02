@@ -597,6 +597,52 @@ function scrubGitHubSecrets(
 }
 
 /**
+ * Strictly read-only (`GET` only) mid-turn execution of `github_api` in the Worker for automatic background checks
+ * (`/check`) when the container does not hold a read-only GitHub token. Rejects all non-GET methods.
+ */
+export async function executeReadOnlyGitHubApi(
+  asked: unknown,
+  env: Env,
+): Promise<{ text: string; isError: boolean }> {
+  const parsed = GITHUB_API_INPUT.safeParse(asked);
+  if (!parsed.success) {
+    return {
+      text: "Invalid github_api request: provide a GET path starting with /.",
+      isError: true,
+    };
+  }
+  const { method, path } = parsed.data;
+  if (method !== "GET") {
+    return {
+      text: "Only GET requests are allowed on github_api during read-only checks.",
+      isError: true,
+    };
+  }
+  const refused = vetGitHubApiPath(path);
+  if (refused) {
+    return { text: refused, isError: true };
+  }
+  if (!isSet(env.GITHUB_TOKEN)) {
+    return { text: "No GitHub token is configured for this account.", isError: true };
+  }
+  try {
+    const response = await requestGitHub("GET", path, undefined, env);
+    const where = response.headers.get("location");
+    const raw = where ? `Redirected to ${where}` : await response.text();
+    return {
+      text: scrubGitHubSecrets(`HTTP ${response.status}\n${raw}`, env),
+      isError: !response.ok,
+    };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      text: scrubGitHubSecrets(`GitHub could not be reached: ${message}`, env),
+      isError: true,
+    };
+  }
+}
+
+/**
  * Live mid-turn execution of Ask's `github_api` tool in the Worker, using the reviewer's configured GitHub token.
  * Supports GET, POST, PUT, PATCH, and DELETE against any `api.github.com` path (including `/graphql`).
  */
