@@ -18,6 +18,11 @@ import { heldAsk } from "./ask-held";
 import { postAskLinear } from "./ask-linear";
 import { acceptAsk, askPr, withQueued } from "./ask-queue";
 import { bodyOf, parseAskInput, parseKeyLineMark } from "./boundary";
+import {
+  type ChangeRequestCheckResult,
+  isChangeRequestCheckKey,
+  summaryOfCheckResult,
+} from "./change-request";
 import { eventRoute, registerRoute, unpairRoute } from "./devices";
 import { metricsRoute } from "./metrickit.ts";
 import { aiConfigOf, askConfigured, deviceConfig, featureKitConfigured } from "./config";
@@ -85,7 +90,7 @@ import { LimitName } from "./limits";
 export { AgentContainer, AiJobs, Installation, IpLimit, PrIndex, SignIn, UserAccount };
 
 const PULL_REQUEST_PATH =
-  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|detail|summary|write|key-lines-reviewed|key-lines|rewrite|ask|ask\/linear)$/;
+  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|detail|summary|write|key-lines-reviewed|key-lines|rewrite|change-request-check|ask|ask\/linear)$/;
 /** GraphQL's `Int`: a bigger number is no PR, and GitHub would refuse the query for it. */
 const MAX_PR_NUMBER = 2_147_483_647;
 const VERSION = /^[\w.:-]{1,200}$/;
@@ -370,6 +375,75 @@ function aiRoute(
 }
 
 /**
+ * `GET /prs/{owner}/{repo}/{n}/change-request-check?head=<sha>&key=<checkKey>[&retry=1]`:
+ * returns the cached structured verdict (`200`) or enqueues the deduplicated background check (`202`).
+ */
+async function changeRequestCheckRoute(
+  repo: RepoFullName,
+  number: number,
+  params: URLSearchParams,
+  env: Env,
+  executionContext: ExecutionContext,
+): Promise<Response> {
+  const head = parseSha(params.get("head"));
+  const checkKey = params.get("key");
+  if (!head || !isChangeRequestCheckKey(checkKey)) {
+    return new Response("bad request\n", { status: 400 });
+  }
+  const requested = { model: params.get("model") || null, effort: params.get("effort") || null };
+  const chosen = choiceOf("key_lines", requested, env, executionContext);
+  if (!chosen.ok) {
+    return chosen.answer;
+  }
+  const job: AiJob = {
+    kind: "change_request_check",
+    repo,
+    number,
+    head,
+    checkKey,
+    requestedChangesAt: params.get("requestedAt") || null,
+    reRequestedAt: params.get("reRequestedAt") || null,
+    choice: chosen.choice,
+  };
+  const key = aiStoreKey(job, env);
+  const isRetry = params.get("retry") === "1";
+  if (isRetry) {
+    await env.DIFFS.delete(key);
+  }
+  const stored = await env.DIFFS.get(key);
+  if (stored) {
+    const body = await stored.text();
+    if (!isStaleFailure(body, stored.uploaded, Date.now())) {
+      try {
+        const parsed = JSON.parse(body) as Partial<ChangeRequestCheckResult>;
+        if (parsed.verdict && parsed.summary && parsed.checkedAt) {
+          await prIndex(env).changeRequestCheckFinished(
+            prId(repo, number),
+            checkKey,
+            summaryOfCheckResult({
+              verdict: parsed.verdict,
+              summary: parsed.summary,
+              checkedAt: parsed.checkedAt,
+            }),
+          );
+        }
+      } catch {
+        // Return the stored JSON as-is; failures carry `{ error }`.
+      }
+      return new Response(body, { headers: { "Content-Type": "application/json" } });
+    }
+    await env.DIFFS.delete(key);
+  }
+  const limited = await personLimitAnswer(env, [LimitName.AiJobsPerHour], key);
+  if (limited) {
+    return limited;
+  }
+  await prIndex(env).changeRequestCheckQueued(prId(repo, number), checkKey, Date.now());
+  await aiJobs(env).enqueue(job, isSet(env.SIGNED_IN_USER_ID) ? env.SIGNED_IN_USER_ID : null);
+  return Response.json({ status: "checking" }, { status: 202 });
+}
+
+/**
  * `GET` and `POST /prs/{owner}/{repo}/{n}/key-lines-reviewed` (docs/api.md, "Reviewed key lines"): the key lines checked
  * off at a head, kept in the index so each of the person's devices shows the same ticks.
  */
@@ -633,7 +707,15 @@ function pullRequestRoute(
 ): Promise<Response> {
   const kind = match[4];
   // What a PR's screen reads says what it cost GitHub, so the apps' share of the token's hour can be measured.
-  return ["detail", "diff", "file", "labels", "key-lines", "rewrite"].includes(kind)
+  return [
+    "detail",
+    "diff",
+    "file",
+    "labels",
+    "key-lines",
+    "rewrite",
+    "change-request-check",
+  ].includes(kind)
     ? counted(env, (counting) => pullRequestRead(match, params, request, counting, context))
     : pullRequestRead(match, params, request, env, context);
 }
@@ -682,6 +764,12 @@ function pullRequestRead(
       return Promise.resolve(notConfigured(kind === "rewrite" ? "Rewrite" : "Key lines"));
     }
     return aiRoute(kind === "rewrite" ? "rewrite" : "key_lines", repo, pr, params, env, context);
+  }
+  if (kind === "change-request-check") {
+    if (!makesAnswers(env)) {
+      return Promise.resolve(notConfigured("Change request check"));
+    }
+    return changeRequestCheckRoute(repo, pr, params, env, context);
   }
   // R2, then GitHub. No edge cache: it needs a custom domain, and the phone reads each version once and keeps it.
   const waitUntil = (promise: Promise<unknown>) => context.waitUntil(promise);

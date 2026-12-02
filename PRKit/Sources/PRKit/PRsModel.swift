@@ -25,7 +25,7 @@ final class PRsModel {
     private static let staleAfter: TimeInterval = 5 * 60
     private static let answersKey = "prLocalAnswers"
 
-    private(set) var rows: [PullRequestRow]
+    var rows: [PullRequestRow]
     /// Merged PRs by page: his own on My PRs, the ones he reviewed on For review. Read when a page shows them.
     private(set) var merged: [PRListPage: [PullRequestRow]] = [:]
     /// The sample PRs merged on this phone, newest first, under the page that listed them.
@@ -371,6 +371,8 @@ final class PRsModel {
         )
         return PRSession(
             ref: ref, title: newer?.title ?? row.title, content: content, keyLines: localKeyLines(row),
+            changeRequestInfo: (newer ?? row).status?.changeRequest,
+            changeRequestCheck: localChangeRequestCheck(newer ?? row) ?? localChangeRequestCheck(row),
             tappedAt: tappedAt, model: self, opening: opening
         )
     }

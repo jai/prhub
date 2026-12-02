@@ -13,6 +13,9 @@ public enum AppIcon: String {
     // A PR's review, and one reviewer's.
     case reviewApproved = "person.fill.checkmark"
     case reviewChangesRequested = "person.fill.xmark"
+    case reviewReRequested = "arrow.triangle.2.circlepath"
+    case changeRequestChecking = "ellipsis.circle"
+    case changeRequestNotAddressed = "exclamationmark.circle"
     case reviewNeeded = "person.fill.questionmark"
     case reviewNotRequired = "person"
     case reviewCommented = "person.bubble.fill"

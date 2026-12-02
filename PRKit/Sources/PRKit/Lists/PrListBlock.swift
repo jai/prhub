@@ -195,7 +195,11 @@ public struct PrListBlock: View {
                             .opacity(opacity)
                             .padding(.trailing, underTitle)
                     }
-                    if let mark = pullRequest.jaiMark(openedAt: opened[pullRequest.key], now: now, format: format) {
+                    if let changeRequest = pullRequest.resolvedChangeRequest {
+                        PrChangeRequestBox(info: changeRequest, now: now, format: format)
+                            .padding(.top, Space.xxs)
+                            .padding(.trailing, signals.isEmpty ? underTitle : 0)
+                    } else if let mark = pullRequest.jaiMark(openedAt: opened[pullRequest.key], now: now, format: format) {
                         PrJaiMarkLabel(mark: mark)
                     }
                 }

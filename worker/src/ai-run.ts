@@ -1,4 +1,5 @@
-import { generateKeyLines, generateRewrite, HeadMoved } from "./ai.ts";
+import { generateChangeRequestCheck, generateKeyLines, generateRewrite, HeadMoved } from "./ai.ts";
+import { type ChangeRequestCheckSummary, summaryOfCheckResult } from "./change-request.ts";
 import { aiConfigOf } from "./config.ts";
 import { type Env, scopedKey } from "./env.ts";
 import { DEFAULT_CONTEXT } from "./key-lines.ts";
@@ -7,17 +8,35 @@ import { type AiJob, aiKey, BUILT_IN_DEFAULTS, sameChoice } from "./models.ts";
 /**
  * One AI job, its answer or its failure put in R2 under `aiKey`, under the person's prefix on the hosted Worker
  * (`aiStoreKey`), so one person's answers are never another's. An answer is put only when it is of the job's own head:
- * `generateKeyLines` and `generateRewrite` refuse a PR that has moved on. True when the list's key lines are now ready.
+ * generators refuse a PR that has moved on. True when the list's key lines are now ready.
  */
 export async function runAiJob(
   job: AiJob,
   env: Env,
   store: Pick<R2Bucket, "put">,
+  onChangeRequestCheck?: (summary: ChangeRequestCheckSummary) => Promise<void>,
 ): Promise<boolean> {
   const key = aiStoreKey(job, env);
-  const { repo, number, head, context } = job;
-  const choice = job.choice ?? BUILT_IN_DEFAULTS[job.kind];
+  const baseline =
+    job.kind === "change_request_check" ? BUILT_IN_DEFAULTS.key_lines : BUILT_IN_DEFAULTS[job.kind];
+  const choice = job.choice ?? baseline;
   try {
+    if (job.kind === "change_request_check") {
+      const result = await generateChangeRequestCheck(
+        job.repo,
+        job.number,
+        job.head,
+        job.checkKey,
+        job.requestedChangesAt,
+        job.reRequestedAt,
+        choice,
+        env,
+      );
+      await store.put(key, JSON.stringify(result));
+      await onChangeRequestCheck?.(summaryOfCheckResult(result));
+      return false;
+    }
+    const { repo, number, head, context } = job;
     const answer =
       job.kind === "key_lines"
         ? await generateKeyLines(repo, number, head, context, choice, env)
@@ -37,6 +56,12 @@ export async function runAiJob(
         ...(error instanceof HeadMoved ? { moved: true } : {}),
       }),
     );
+    if (job.kind === "change_request_check" && !(error instanceof HeadMoved)) {
+      await onChangeRequestCheck?.({
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
     return false;
   }
 }

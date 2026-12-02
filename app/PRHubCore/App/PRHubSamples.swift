@@ -77,7 +77,8 @@ extension PRSampleSet {
                 requestedHoursAgo: 8, yourReview: "changes_requested",
                 body: "The cart was cleared on exit. It is now saved to storage on every change and restored at "
                     + "launch.",
-                diff: cartDiff, keyLines: cartKeyLines, comment: ("octocat", "Can we save less often than every tap?")
+                diff: cartDiff, keyLines: cartKeyLines, comment: ("octocat", "Can we save less often than every tap?"),
+                changeRequestCheck: cartChangeRequestCheck
             ).sample,
             PRHubSample(
                 repo: "acme/web", number: 405, title: "docs: Explain the local setup", list: "reviewed",
@@ -340,6 +341,28 @@ extension PRSampleSet {
                 "why": "The full path can get long. prompt_pwd shortens it already."}],
      "context": 100, "leftOut": []}
     """
+
+    private static let cartChangeRequestCheck: String = {
+        let checkedAt = Date.now.addingTimeInterval(-3600).ISO8601Format()
+        let requestedAt = Date.now.addingTimeInterval(-86400).ISO8601Format()
+        let reRequestedAt = Date.now.addingTimeInterval(-8 * 3600).ISO8601Format()
+        return """
+        {"verdict": "addressed",
+         "summary": "Added a launch-restore test and explained why saving on every cart mutation stays lightweight.",
+         "items": [
+           {"point": "Add a test for a cart restored at launch",
+            "status": "fixed",
+            "note": "Added cartRestoreOnLaunch test covering persisted items on relaunch."},
+           {"point": "Save less often than every tap",
+            "status": "replied",
+            "note": "Author noted cart writes are small async JSON updates and debouncing risks losing the last tap."}],
+         "checkedAt": "\(checkedAt)",
+         "head": "sample-57",
+         "checkKey": "0000000000000057",
+         "requestedChangesAt": "\(requestedAt)",
+         "reRequestedAt": "\(reRequestedAt)"}
+        """
+    }()
 }
 
 /// One of PRHub's sample PRs, written out as the mirror would hold it. Debug builds add a long one (`-PRHubLongDiff`).
@@ -373,6 +396,8 @@ struct PRHubSample {
     /// Changed files' texts at the PR's head, by path, for the lines the diff leaves out. A file not named here has
     /// the text its diff shows: right where the diff starts at the file's first line and runs to its last.
     var files: [String: String] = [:]
+    /// `PRChangeRequestCheck` JSON, when the sample demonstrates a re-requested change-request AI check.
+    var changeRequestCheck: String?
 
     /// The row's tickets: the detail's tickets Linear has. Each sample's are all its title's, or one from its
     /// description, which is what the Worker picks for them.
@@ -387,22 +412,36 @@ struct PRHubSample {
     }
 
     var sample: PRSampleSet.Sample {
+        let reviewedAt = yourReview.map { _ in Date.now.addingTimeInterval(-86400).ISO8601Format() }
+        let requestedAt = requestedHoursAgo.map { Date.now.addingTimeInterval(-$0 * 3600).ISO8601Format() }
+        let decodedCheck = changeRequestCheck.flatMap {
+            try? JSONDecoder().decode(PRChangeRequestCheck.self, from: Data($0.utf8))
+        }
+        let changeRequest: PRChangeRequestInfo? = if yourReview == "changes_requested" {
+            PRChangeRequestInfo(
+                requestedAt: reviewedAt, reRequested: list == "review",
+                reRequestedAt: list == "review" ? requestedAt : nil,
+                checkKey: decodedCheck?.checkKey, check: decodedCheck?.summaryRow
+            )
+        } else {
+            nil
+        }
         let row = PullRequestRow(
             repo: repo, number: number, title: title, head: "sample-\(number)", revision: "sample", diff: .ready,
             detail: "sample",
             status: PullRequestRow.Status(
                 list: list, author: author, checks: checks, review: review, merge: merge, jaiReview: yourReview,
-                jaiReviewedAt: yourReview.map { _ in Date.now.addingTimeInterval(-86400).ISO8601Format() },
-                requestedAt: requestedHoursAgo.map { Date.now.addingTimeInterval(-$0 * 3600).ISO8601Format() },
+                jaiReviewedAt: reviewedAt, requestedAt: requestedAt,
                 reviewDueAt: dueHoursAgo.map { Date.now.addingTimeInterval(-$0 * 3600).ISO8601Format() },
                 requestedBy: requestedBy,
                 agent: requestedBy.flatMap { _ in rowTickets.first { $0.delegate != nil } }
-                    .map { PRListPerson(name: $0.delegate, avatarUrl: $0.delegateAvatar) }
+                    .map { PRListPerson(name: $0.delegate, avatarUrl: $0.delegateAvatar) },
+                changeRequest: changeRequest
             ),
             keyLines: PRKeyLines.defaultContext, ticket: rowTickets.first, tickets: rowTickets
         )
         return PRSampleSet.Sample(
-            row: row, detail: detail, diff: diff, keyLines: keyLines,
+            row: row, detail: detail, diff: diff, keyLines: keyLines, changeRequestCheck: changeRequestCheck,
             files: Self.shownTexts(in: diff).merging(files) { _, given in given }
         )
     }

@@ -9,6 +9,7 @@ struct PRRequestFailureTests {
         ("prs", PRRequestArea.prs), ("prs/merged", .prs), ("prs/acme/api/7/detail", .detail),
         ("prs/acme/api/7/diff", .diff), ("prs/acme/api/7/ask", .ask), ("prs/acme/api/7/write", .write),
         ("prs/acme/api/7/key-lines", .keyLines), ("prs/acme/api/7/key-lines-reviewed", .keyLines),
+        ("prs/acme/api/7/change-request-check", .changeRequestCheck),
         ("prs/acme/api/7/rewrite", .rewrite), ("prs/acme/api/7/summary", .summary), ("repos", .repos),
         ("feedback", .feedback), ("feedback/fb_0123456789abcdef", .feedback), ("device/config", .config),
         ("device/register", .device), ("events", .other), ("prs/acme/api/7", .other),

@@ -1,5 +1,6 @@
 import { type Env, githubLogin, isSet } from "./env.ts";
 import { renewAfterUnauthorized } from "./account-of.ts";
+import { type ChangeRequestInfo, changeRequestInfoOf } from "./change-request.ts";
 import { gitHubReserveOf, limitsOf } from "./limits.ts";
 import { backoffOf, heldBackoff, holdBackoff, observe, stops, waitAnswer } from "./rate-limit.ts";
 import { eachGroup, readGroups, searchGroups } from "./read-app.ts";
@@ -232,6 +233,8 @@ interface CommonStatus {
   requestedBy?: RequestedBy;
   /** With `requestedBy`, where Linear delegated the ticket to an agent: its name and picture there. */
   agent?: RowAgent;
+  /** Present when the viewer has a standing `CHANGES_REQUESTED` review on an open PR. */
+  changeRequest?: ChangeRequestInfo;
 }
 
 /**
@@ -583,6 +586,20 @@ export function getFromGitHub(path: string, env: Env, etag?: string): Promise<Re
     env,
     "application/vnd.github+json",
     etag ? { headers: { "If-None-Match": etag } } : {},
+  );
+}
+
+/** Incremental unified diff between two commits on `repo` (`compare/{base}...{head}`). */
+export function fetchCompareDiff(
+  repo: string,
+  baseSha: string,
+  headSha: string,
+  env: Env,
+): Promise<Response> {
+  return github(
+    `/repos/${repo}/compare/${encodeURIComponent(baseSha)}...${encodeURIComponent(headSha)}`,
+    env,
+    "application/vnd.github.diff",
   );
 }
 
@@ -1015,6 +1032,7 @@ export function pullRequest(
   const head = shaOf(node.headRefOid);
   const ticketKeys = ticketKeysOf(node.title, node.headRefName, node.body);
   const authorIsBot = isBotAuthor(node.author, bots);
+  const changeRequest = changeRequestInfoOf(node, login, head);
   return {
     repo: repoOf(node.repository.nameWithOwner),
     number: node.number,
@@ -1036,6 +1054,7 @@ export function pullRequest(
         requestedAt,
       ),
       draft: node.isDraft,
+      ...(changeRequest ? { changeRequest } : {}),
     },
     requestedAt,
     ticketKeys,

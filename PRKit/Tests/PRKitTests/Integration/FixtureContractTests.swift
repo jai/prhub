@@ -73,4 +73,24 @@ struct FixtureContractTests {
         #expect(detail.pendingReview == .unsupported)
         #expect(detail.body == "Retries a failed upload twice.")
     }
+
+    @Test func aChangeRequestRowAndCheckDecode() throws {
+        let row = try JSONDecoder().decode(PullRequestRow.self, from: Self.data("change-request-row.json"))
+        let info = try #require(row.status?.changeRequest)
+        #expect(info.requestedAt == "2026-11-06T05:00:00Z")
+        #expect(info.reRequested)
+        #expect(info.reRequestedAt == "2026-11-06T08:00:00Z")
+        #expect(info.checkKey?.count == 16)
+        #expect(info.check?.status == .ready)
+        #expect(info.check?.verdict == .addressed)
+        #expect(row.changeRequestCheckFileName != nil)
+        #expect(row.listPullRequest.resolvedChangeRequest == info)
+
+        let check = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Self.data("change-request-check.json"))
+        #expect(check.verdict == .addressed)
+        #expect(check.items.count == 2)
+        #expect(check.items[0].status == .fixed)
+        #expect(check.items[1].status == .fixed)
+        #expect(check.checkKey == info.checkKey)
+    }
 }

@@ -183,13 +183,34 @@ export class AiJobs extends DurableObject<Env> {
     // A hosted person with no token or key now (signed out, or the key removed) runs nothing: never on anyone else's.
     const env = await this.actingEnv();
     if (!env || !makesAnswers(env)) {
+      const error = "Sign in and set your Anthropic key to use AI.";
       await this.env.DIFFS.put(
         aiStoreKey(job, { SIGNED_IN_USER_ID: userId }),
-        JSON.stringify({ error: "Sign in and set your Anthropic key to use AI." }),
+        JSON.stringify({ error }),
       );
+      if (job.kind === "change_request_check") {
+        const indexEnv = env ?? { ...this.env, ...(userId ? { SIGNED_IN_USER_ID: userId } : {}) };
+        await prIndex(indexEnv).changeRequestCheckFinished(
+          prId(job.repo, job.number),
+          job.checkKey,
+          { status: "failed", error },
+        );
+      }
       return;
     }
-    if (await runAiJob(job, env, env.DIFFS)) {
+    const onChangeRequestCheck =
+      job.kind === "change_request_check"
+        ? async (
+            summary: Parameters<ReturnType<typeof prIndex>["changeRequestCheckFinished"]>[2],
+          ) => {
+            await prIndex(env).changeRequestCheckFinished(
+              prId(job.repo, job.number),
+              job.checkKey,
+              summary,
+            );
+          }
+        : undefined;
+    if (await runAiJob(job, env, env.DIFFS, onChangeRequestCheck)) {
       await prIndex(env).keyLinesReady(prId(job.repo, job.number), job.head);
     }
   }

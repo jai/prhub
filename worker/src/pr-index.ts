@@ -21,6 +21,14 @@ import {
   sendViaPager,
   SYNC_WAKE,
 } from "./apns";
+import { aiStoreKey } from "./ai-run";
+import {
+  attachStoredChangeRequestCheck,
+  type ChangeRequestCheckResult,
+  type ChangeRequestCheckSummary,
+  parseStoredChangeRequestCheck,
+  summaryOfCheckResult,
+} from "./change-request";
 import { aiConfigOf } from "./config";
 import { aiJobs, type Env, isSet, scopedKey } from "./env";
 import { actingEnvFor } from "./hosted";
@@ -143,8 +151,13 @@ const KEY_LINES_PER_PASS = 5;
 const OTHER_KEY_LINES_PER_PASS = 1;
 /** A job that failed, say at a usage limit, goes again after this long, so the list heals without being asked. */
 const KEY_LINES_RETRY_MS = 30 * 60_000;
+/** Bounded background change-request checks queued per pass so spikes never starve key lines or quota. */
+const CHANGE_REQUEST_CHECKS_PER_PASS = 3;
+/** A `checking` run older than this is treated as lost: retried once, then marked failed so the UI never hangs. */
+const CHANGE_REQUEST_CHECK_STALE_MS = 10 * 60_000;
+const CHANGE_REQUEST_CHECK_MAX_ATTEMPTS = 2;
 /** Raise it when what a row or detail holds changes shape: every held PR is then read again, once. */
-const ROW_SHAPE = 18;
+const ROW_SHAPE = 19;
 /** The retention sweep (`retention.ts`) runs at most this often. */
 const RETENTION_SWEEP_MS = 86_400_000;
 const LIST_ORDER = "CASE list WHEN 'mine' THEN 1 ELSE 0 END, updated_at DESC";
@@ -241,20 +254,31 @@ export class PrIndex extends DurableObject<Env> {
           ticket: string | null;
           tickets: string | null;
           stack: string | null;
+          change_request_key: string | null;
+          change_request_state: string | null;
         }
       >(
         `SELECT repo, number, title, head,
       revision, diff_state AS diff, COALESCE(detail_version, NULLIF(version, ''), updated_at) AS detail, status,
-      CASE WHEN key_lines_ready = head THEN ${DEFAULT_CONTEXT} END AS keyLines, ticket, tickets, stack
+      CASE WHEN key_lines_ready = head THEN ${DEFAULT_CONTEXT} END AS keyLines, ticket, tickets, stack,
+      change_request_key, change_request_state
       FROM pull_requests ${rest}`,
         ...bindings,
       )
       .toArray();
-    return rows.map(({ stack: rawStack, ...row }) => {
+    return rows.map(({ stack: rawStack, change_request_key, change_request_state, ...row }) => {
       const stack = parseStoredStack(rawStack);
+      const parsedStatus = parseRowStatus(row.status);
+      const changeRequest = attachStoredChangeRequestCheck(
+        parsedStatus?.changeRequest,
+        change_request_key,
+        change_request_state,
+      );
+      const status =
+        parsedStatus && changeRequest ? { ...parsedStatus, changeRequest } : parsedStatus;
       return {
         ...row,
-        status: parseRowStatus(row.status),
+        status,
         ticket: parseStoredTicket(row.ticket),
         tickets: parseStoredTickets(row.tickets),
         ...(stack ? { stack } : {}),
@@ -397,6 +421,7 @@ export class PrIndex extends DurableObject<Env> {
     await this.readMarkedChecks(env, due("checks", CHECK_READS_PER_PASS));
     await this.storeDiffs(env);
     await this.queueKeyLines(env);
+    await this.queueChangeRequestChecks(env);
     this.noteRateLimit(env);
     const next = this.exists("pending") ? Date.now() : nextDueAt(this.sql);
     if (next !== null) {
@@ -558,6 +583,7 @@ export class PrIndex extends DurableObject<Env> {
         await this.compareWithGitHub(env);
         this.setMeta("synced_at", now);
         await this.queueKeyLines(env);
+        await this.queueChangeRequestChecks(env);
       } catch (error) {
         this.addEvent("poll_failed", { error: String(error) });
       }
@@ -1246,6 +1272,178 @@ export class PrIndex extends DurableObject<Env> {
     this.setMeta("changed_at", Date.now());
     if (this.sql.exec("SELECT 1 FROM held_alerts LIMIT 1").toArray().length > 0) {
       await this.ensureAlarm(0);
+    }
+  }
+
+  /**
+   * Automatically enqueues one deduplicated background AI check per `(pr, head, reRequestedAt, latestDiscussionAt)`
+   * update on re-requested PRs where the viewer previously requested changes. Bounded per pass and capped on retries so
+   * a failing or timed-out check never loops or hangs in `checking`.
+   */
+  private async queueChangeRequestChecks(env: Env): Promise<void> {
+    if (!onSubscription(env)) {
+      return;
+    }
+    const now = Date.now();
+    const rows = this.sql
+      .exec<{
+        id: string;
+        repo: string;
+        number: number;
+        head: string;
+        status: string | null;
+        change_request_key: string | null;
+        change_request_state: string | null;
+        change_request_tried_at: number | null;
+        change_request_attempts: number | null;
+      }>(
+        `SELECT id, repo, number, head, status, change_request_key, change_request_state,
+          change_request_tried_at, change_request_attempts
+        FROM pull_requests WHERE list IN ('review', 'reviewed') ORDER BY list = 'review' DESC, updated_at DESC`,
+      )
+      .toArray();
+    let queued = 0;
+    let changed = false;
+    const userId = isSet(env.SIGNED_IN_USER_ID) ? env.SIGNED_IN_USER_ID : null;
+    for (const row of rows) {
+      const status = parseRowStatus(row.status);
+      const cr = status?.changeRequest;
+      if (!cr?.reRequested || !cr.checkKey) {
+        continue;
+      }
+      const head = parseSha(row.head);
+      const ref = refOf(row);
+      if (!head || !ref) {
+        continue;
+      }
+      const isNewKey = row.change_request_key !== cr.checkKey;
+      const stored = isNewKey ? null : parseStoredChangeRequestCheck(row.change_request_state);
+      if (!isNewKey) {
+        if (stored?.status !== "checking") {
+          continue;
+        }
+        if (now - (row.change_request_tried_at ?? 0) < CHANGE_REQUEST_CHECK_STALE_MS) {
+          continue;
+        }
+        const attempts = row.change_request_attempts ?? 1;
+        if (attempts >= CHANGE_REQUEST_CHECK_MAX_ATTEMPTS) {
+          const failed: ChangeRequestCheckSummary = {
+            status: "failed",
+            error: "The check timed out. Tap Recheck to try again.",
+          };
+          this.sql.exec(
+            "UPDATE pull_requests SET change_request_state = ?, changed_at = ? WHERE id = ? AND change_request_key = ?",
+            JSON.stringify(failed),
+            now,
+            row.id,
+            cr.checkKey,
+          );
+          changed = true;
+          continue;
+        }
+      }
+      const job = {
+        kind: "change_request_check" as const,
+        repo: ref.repo,
+        number: ref.number,
+        head,
+        checkKey: cr.checkKey,
+        requestedChangesAt: cr.requestedAt,
+        reRequestedAt: cr.reRequestedAt,
+        choice: aiConfigOf(env).defaults.key_lines,
+      };
+      if (isNewKey) {
+        const cached = await env.DIFFS.get(aiStoreKey(job, env));
+        if (cached) {
+          try {
+            const parsed = JSON.parse(await cached.text()) as Partial<ChangeRequestCheckResult>;
+            if (parsed.verdict && parsed.summary && parsed.checkedAt) {
+              const ready = summaryOfCheckResult({
+                verdict: parsed.verdict,
+                summary: parsed.summary,
+                checkedAt: parsed.checkedAt,
+              });
+              this.sql.exec(
+                `UPDATE pull_requests
+                SET change_request_key = ?, change_request_state = ?, change_request_tried_at = ?,
+                  change_request_attempts = 1, changed_at = ?
+                WHERE id = ?`,
+                cr.checkKey,
+                JSON.stringify(ready),
+                now,
+                now,
+                row.id,
+              );
+              changed = true;
+              continue;
+            }
+          } catch {
+            // Fall through to enqueue when stored JSON is not a ready result.
+          }
+        }
+      }
+      if (queued >= CHANGE_REQUEST_CHECKS_PER_PASS) {
+        continue;
+      }
+      const attempts = isNewKey ? 1 : (row.change_request_attempts ?? 1) + 1;
+      const checking: ChangeRequestCheckSummary = { status: "checking" };
+      this.sql.exec(
+        `UPDATE pull_requests
+        SET change_request_key = ?, change_request_state = ?, change_request_tried_at = ?,
+          change_request_attempts = ?, changed_at = ?
+        WHERE id = ?`,
+        cr.checkKey,
+        JSON.stringify(checking),
+        now,
+        attempts,
+        now,
+        row.id,
+      );
+      changed = true;
+      queued += 1;
+      await aiJobs(env).enqueue(job, userId);
+    }
+    if (changed) {
+      this.setMeta("changed_at", now);
+    }
+  }
+
+  /** Marks an on-demand or manual Recheck as `checking` in the row so the list reflects in-flight status too. */
+  changeRequestCheckQueued(id: PrId, checkKey: string, now: number): void {
+    const checking: ChangeRequestCheckSummary = { status: "checking" };
+    const updated = this.sql
+      .exec(
+        `UPDATE pull_requests
+        SET change_request_key = ?, change_request_state = ?, change_request_tried_at = ?,
+          change_request_attempts = 1, changed_at = ?
+        WHERE id = ? RETURNING id`,
+        checkKey,
+        JSON.stringify(checking),
+        now,
+        now,
+        id,
+      )
+      .toArray();
+    if (updated.length > 0) {
+      this.setMeta("changed_at", now);
+    }
+  }
+
+  /** Records a finished or failed change-request AI check only if the PR is still on that exact `checkKey`. */
+  changeRequestCheckFinished(id: PrId, checkKey: string, summary: ChangeRequestCheckSummary): void {
+    const now = Date.now();
+    const updated = this.sql
+      .exec(
+        `UPDATE pull_requests SET change_request_state = ?, changed_at = ?
+        WHERE id = ? AND change_request_key = ? RETURNING id`,
+        JSON.stringify(summary),
+        now,
+        id,
+        checkKey,
+      )
+      .toArray();
+    if (updated.length > 0) {
+      this.setMeta("changed_at", now);
     }
   }
 

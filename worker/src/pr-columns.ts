@@ -17,6 +17,14 @@ const ADDED_COLUMNS: [name: string, type: string][] = [
   ["people_at", "INTEGER"],
   /** Stack membership from the repo's full open-PR graph (`stacks.ts`), as JSON; NULL when not stacked. */
   ["stack", "TEXT"],
+  /** Deterministic dedup key of the last enqueued/completed change-request AI check (`change-request.ts`). */
+  ["change_request_key", "TEXT"],
+  /** Compact lifecycle/verdict JSON (`ChangeRequestCheckSummary`) for `change_request_key`. */
+  ["change_request_state", "TEXT"],
+  /** Epoch ms when the latest change-request AI check attempt was enqueued. */
+  ["change_request_tried_at", "INTEGER"],
+  /** Attempt counter for `change_request_key` so a failing check never loops. */
+  ["change_request_attempts", "INTEGER"],
 ];
 
 export function addMissingColumns(sql: LimitSql): void {

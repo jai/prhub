@@ -5,6 +5,11 @@ import { URL } from "node:url";
 import { type RepoFullName, type Sha } from "../../../src/ids.ts";
 import { alertMessage } from "../../../src/alerts.ts";
 import { parseRowStatus } from "../../../src/boundary.ts";
+import {
+  attachStoredChangeRequestCheck,
+  type ChangeRequestCheckResult,
+  summaryOfCheckResult,
+} from "../../../src/change-request.ts";
 import { deviceConfig } from "../../../src/config.ts";
 import type { Env } from "../../../src/env.ts";
 import { detailVersionOf, mergedRow, pullRequest } from "../../../src/github.ts";
@@ -231,4 +236,98 @@ test("an alert's push payload", () => {
     tickets: [],
   };
   matchesFixture("alert.json", alertMessage(alert, row).payload);
+});
+
+test("a row of GET /prs with a re-requested change request and its structured check payload", async () => {
+  const pr = pullRequest(
+    prNode({
+      reviewDecision: "CHANGES_REQUESTED",
+      reviewRequests: {
+        nodes: [
+          { requestedReviewer: { login: "octocat", avatarUrl: "https://avatars.example/octocat" } },
+        ],
+      },
+      requestEvents: {
+        nodes: [
+          { createdAt: "2026-11-06T03:00:00Z", requestedReviewer: { login: "octocat" } },
+          { createdAt: "2026-11-06T08:00:00Z", requestedReviewer: { login: "octocat" } },
+        ],
+      },
+      reviews: {
+        nodes: [
+          {
+            id: "PRR_CR_1",
+            author: { login: "octocat", avatarUrl: "https://avatars.example/octocat" },
+            state: "CHANGES_REQUESTED",
+            body: "Add a retry limit and unit test.",
+            submittedAt: "2026-11-06T05:00:00Z",
+          },
+        ],
+      },
+      comments: {
+        nodes: [
+          {
+            id: "IC_2",
+            author: { login: "alex", avatarUrl: "https://avatars.example/alex" },
+            body: "Capped retries at 3 and added unit tests.",
+            createdAt: "2026-11-06T07:45:00Z",
+          },
+        ],
+      },
+    }) as never,
+    "octocat",
+    true,
+    REVIEW_WEEK,
+    null,
+  );
+  assert.ok(pr.status?.changeRequest?.reRequested);
+  const checkKey = pr.status.changeRequest.checkKey!;
+  const result: ChangeRequestCheckResult = {
+    verdict: "addressed",
+    summary: "Retry cap and regression test were added in the latest commit.",
+    items: [
+      {
+        point: "Cap retry attempts on transient errors",
+        status: "fixed",
+        note: "Added MAX_RETRIES = 3 guard in src/retry.ts.",
+      },
+      {
+        point: "Add unit test for retry exhaustion",
+        status: "fixed",
+        note: "Added retry exhaustion test in test/retry.test.ts.",
+      },
+    ],
+    checkedAt: "2026-11-06T08:02:00Z",
+    head: pr.head,
+    checkKey,
+    requestedChangesAt: pr.status.changeRequest.requestedAt,
+    reRequestedAt: pr.status.changeRequest.reRequestedAt,
+    tokens: { input: 1200, output: 180 },
+    model: "claude-sonnet-5-5",
+    effort: "high",
+    costCents: 0.42,
+  };
+  const status = parseRowStatus(JSON.stringify(pr.status))!;
+  const withCheck = {
+    ...status,
+    changeRequest: attachStoredChangeRequestCheck(
+      status.changeRequest,
+      checkKey,
+      JSON.stringify(summaryOfCheckResult(result)),
+    ),
+  };
+  matchesFixture("change-request-row.json", {
+    repo: pr.repo,
+    number: pr.number,
+    title: pr.title,
+    head: pr.head,
+    revision: pr.revision,
+    diff: "ready",
+    detail: await detailVersionOf(pr),
+    status: withCheck,
+    keyLines: DEFAULT_CONTEXT,
+    ticket: pr.ticket,
+    tickets: pr.tickets,
+  });
+  matchesFixture("change-request-check.json", result);
 });

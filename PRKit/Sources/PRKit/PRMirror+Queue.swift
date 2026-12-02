@@ -134,7 +134,7 @@ extension PRMirror {
 extension PullRequestRow {
     /// The mirror's files for this row.
     var files: [String] {
-        [diffFileName, detailFileName, keyLinesFileName].compactMap(\.self)
+        [diffFileName, detailFileName, keyLinesFileName, changeRequestCheckFileName].compactMap(\.self)
     }
 
     /// What the row needs to show: its description and its diff.

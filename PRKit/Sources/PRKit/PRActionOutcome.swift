@@ -161,12 +161,15 @@ public enum PRWriteKind: String, CaseIterable, Sendable {
 public enum PRAIKind: String, CaseIterable, Sendable {
     /// Key lines, with the PR's summary and its AI slop check.
     case keyLines = "key_lines"
+    /// Re-requested change-request check.
+    case changeRequestCheck = "change_request_check"
     /// The description, rewritten.
     case rewrite
 
     init?(route: String) {
         switch route {
         case "key-lines": self = .keyLines
+        case "change-request-check": self = .changeRequestCheck
         case "rewrite": self = .rewrite
         default: return nil
         }

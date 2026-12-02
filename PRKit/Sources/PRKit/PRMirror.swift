@@ -162,7 +162,10 @@ actor PRMirror {
         }
         self.landed = landed
         let list = latest
-        let missing = list.filter { !isLocal($0) || $0.keyLinesFileName.map { !fileExists($0) } == true }
+        let missing = list.filter {
+            !isLocal($0) || $0.keyLinesFileName.map { !fileExists($0) } == true
+                || $0.changeRequestCheckFileName.map { !fileExists($0) } == true
+        }
         let fetched = Fetched()
         try? await withDeadline(policy.deadline) {
             await self.fetch(missing, into: fetched, generation: generation)
@@ -240,6 +243,23 @@ actor PRMirror {
                 name,
                 check: readable("\(route)/key-lines") { (try? JSONDecoder().decode(PRKeyLines.self, from: $0)) != nil },
                 read: { try await self.client.keyLines(row, context: context) }
+            )
+        }
+        if whole, let name = row.changeRequestCheckFileName, let info = row.status?.changeRequest,
+           let key = info.checkKey, !fileExists(name)
+        {
+            let ref = PullRequestRef(repo: row.repo, number: row.number)
+            _ = await file(
+                name,
+                check: readable("\(route)/change-request-check") {
+                    (try? JSONDecoder().decode(PRChangeRequestCheck.self, from: $0)) != nil
+                },
+                read: {
+                    try await self.client.changeRequestCheck(
+                        for: ref, head: row.head, checkKey: key,
+                        requestedAt: info.requestedAt, reRequestedAt: info.reRequestedAt
+                    )
+                }
             )
         }
         if !whole {

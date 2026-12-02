@@ -143,12 +143,15 @@ public struct PRListPullRequest: Equatable, Sendable {
     public var reviewDueAt: Date?
     /// Open-PR stack membership across the repo, when this PR belongs to a stack of size >= 2.
     public var stack: PullRequestStack?
+    /// Standing change-request metadata and AI check summary from the Worker, when the viewer requested changes.
+    public var changeRequest: PRChangeRequestInfo?
 
     public init(
         status: PullRequestStatus, createdAt: Date? = nil, author: String? = nil, authorName: String? = nil,
         requestedBy: PRListPerson? = nil, agent: PRListPerson? = nil, jaiReview: PRJaiReview? = nil,
         jaiReviewedAt: Date? = nil, jaiReviewRequested: Bool? = nil, found: Bool? = nil, resolvedAt: Date? = nil,
-        isAnswered: Bool? = nil, reviewDueAt: Date? = nil, stack: PullRequestStack? = nil
+        isAnswered: Bool? = nil, reviewDueAt: Date? = nil, stack: PullRequestStack? = nil,
+        changeRequest: PRChangeRequestInfo? = nil
     ) {
         self.status = status
         self.createdAt = createdAt
@@ -164,6 +167,7 @@ public struct PRListPullRequest: Equatable, Sendable {
         self.isAnswered = isAnswered
         self.reviewDueAt = reviewDueAt
         self.stack = stack
+        self.changeRequest = changeRequest
     }
 
     public func pastSLA(now: Date) -> Date? {
@@ -197,6 +201,7 @@ extension PRListPullRequest: Decodable {
         case resolvedAt = "resolved_at"
         case reviewDueAt = "review_due_at"
         case stack
+        case changeRequest = "change_request"
     }
 
     /// A state word a newer Worker added reads as no state, never as a list that cannot be read.
@@ -222,6 +227,7 @@ extension PRListPullRequest: Decodable {
         resolvedAt = try container.decodeIfPresent(Date.self, forKey: .resolvedAt)
         reviewDueAt = try? container.decodeIfPresent(Date.self, forKey: .reviewDueAt)
         stack = try? container.decodeIfPresent(PullRequestStack.self, forKey: .stack)
+        changeRequest = try? container.decodeIfPresent(PRChangeRequestInfo.self, forKey: .changeRequest)
     }
 }
 
@@ -430,6 +436,20 @@ public extension PRListPullRequest {
     /// His change request on an open PR: GitHub holds the merge for it until he lifts it.
     var isBlockedByJai: Bool {
         jaiReview == .changesRequested && (status.state == .open || status.state == .draft)
+    }
+
+    /// Standing change-request details for an open PR the viewer blocked: uses Worker metadata when present and falls
+    /// back gracefully to `jaiReviewedAt` / `jaiReviewRequested` on older Workers.
+    var resolvedChangeRequest: PRChangeRequestInfo? {
+        guard isBlockedByJai else {
+            return nil
+        }
+        if let changeRequest {
+            return changeRequest
+        }
+        return PRChangeRequestInfo(
+            requestedAt: jaiReviewedAt?.ISO8601Format(), reRequested: jaiReviewRequested == true
+        )
     }
 
     /// "You're blocking · you requested changes 3m ago"; "You approved · 3m ago"; "Asked again · you commented 2d ago" when

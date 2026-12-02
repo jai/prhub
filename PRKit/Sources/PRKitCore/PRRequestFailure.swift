@@ -14,6 +14,8 @@ public enum PRRequestArea: String, CaseIterable, Sendable {
     case write
     /// Key lines and their reviewed marks.
     case keyLines = "key_lines"
+    /// AI check for whether re-requested changes were addressed.
+    case changeRequestCheck = "change_request_check"
     case rewrite
     case summary
     /// Quick jump's repos.
@@ -45,13 +47,14 @@ public enum PRRequestArea: String, CaseIterable, Sendable {
 
     private static let pullRequestKinds: [String: PRRequestArea] = [
         "detail": .detail, "diff": .diff, "ask": .ask, "write": .write, "key-lines": .keyLines,
-        "key-lines-reviewed": .keyLines, "rewrite": .rewrite, "summary": .summary,
+        "key-lines-reviewed": .keyLines, "change-request-check": .changeRequestCheck,
+        "rewrite": .rewrite, "summary": .summary,
     ]
 
     /// A PR's own route, where a `404` means the PR is gone.
     public var isPullRequest: Bool {
         switch self {
-        case .prs, .detail, .diff, .ask, .write, .keyLines, .rewrite, .summary: true
+        case .prs, .detail, .diff, .ask, .write, .keyLines, .changeRequestCheck, .rewrite, .summary: true
         case .search, .repos, .feedback, .config, .device, .account, .other: false
         }
     }

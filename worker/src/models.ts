@@ -393,28 +393,44 @@ export function costCents(model: string, tokens: { input: number; output: number
   return Math.round(dollars * 100 * 10_000) / 10_000;
 }
 
-export interface AiJob {
-  kind: "key_lines" | "rewrite";
-  repo: RepoFullName;
-  number: number;
-  head: Sha;
-  /** Key lines only: lines of code either side of a change. 0 is the diff alone, -1 the whole file. */
-  context: number;
-  /** The model and effort. A job queued before the choice existed has none: it ran at the built-in default. */
-  choice?: ModelChoice;
-}
+export type AiJob =
+  | {
+      kind: "key_lines" | "rewrite";
+      repo: RepoFullName;
+      number: number;
+      head: Sha;
+      /** Key lines only: lines of code either side of a change. 0 is the diff alone, -1 the whole file. */
+      context: number;
+      /** The model and effort. A job queued before the choice existed has none: it ran at the built-in default. */
+      choice?: ModelChoice;
+    }
+  | {
+      kind: "change_request_check";
+      repo: RepoFullName;
+      number: number;
+      head: Sha;
+      /** Deterministic fingerprint of `(head, requestedAt, reRequestedAt, latestDiscussionAt)`. */
+      checkKey: string;
+      requestedChangesAt: string | null;
+      reRequestedAt: string | null;
+      choice?: ModelChoice;
+    };
 
 /**
- * Where a job's answer lands. The commit, the context, the model and the effort are in the name, so an answer is good for
- * ever. The built-in default keeps the name from before the choice existed, so answers made then are still found.
+ * Where a job's answer lands. The commit, the context (or change-request check key), the model and the effort are in
+ * the name, so an answer is good for ever. The built-in default keeps the name from before the choice existed, so
+ * answers made then are still found.
  */
-export function aiKey({ kind, repo, number, head, context, choice }: AiJob): string {
+export function aiKey(job: AiJob): string {
+  const { kind, repo, number, head, choice } = job;
+  const baseline =
+    kind === "change_request_check" ? BUILT_IN_DEFAULTS.key_lines : BUILT_IN_DEFAULTS[kind];
+  const model = choice && !sameChoice(choice, baseline) ? `-${choice.model}-${choice.effort}` : "";
+  if (kind === "change_request_check") {
+    return `ai/${repo}/${number}/${head}/change-request-check-v1-${job.checkKey}${model}.json`;
+  }
   // v5: key lines with the PR's summary, its ticket's requirements and whether its description reads as AI slop, judged on
   // the author's words without the checklist or the AI trace; answers kept before it are made again when next asked for.
-  const name = kind === "key_lines" ? `key-lines-v5-${context}` : "rewrite";
-  const model =
-    choice && !sameChoice(choice, BUILT_IN_DEFAULTS[kind])
-      ? `-${choice.model}-${choice.effort}`
-      : "";
+  const name = kind === "key_lines" ? `key-lines-v5-${job.context}` : "rewrite";
   return `ai/${repo}/${number}/${head}/${name}${model}.json`;
 }

@@ -121,11 +121,14 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         /// With `requestedBy`, the agent Linear delegated the ticket to: its name and picture there. Absent without a
         /// delegation.
         public var agent: PRListPerson?
+        /// Viewer's standing `CHANGES_REQUESTED` state, re-request metadata, and latest AI check summary. Absent when
+        /// the viewer is not blocking an open PR or on older Workers.
+        public var changeRequest: PRChangeRequestInfo?
 
         public init(
             list: String?, author: String?, checks: String, review: String, merge: String, jaiReview: String?,
             jaiReviewedAt: String?, requestedAt: String? = nil, reviewDueAt: String? = nil, mergedAt: String? = nil,
-            requestedBy: PRListPerson? = nil, agent: PRListPerson? = nil
+            requestedBy: PRListPerson? = nil, agent: PRListPerson? = nil, changeRequest: PRChangeRequestInfo? = nil
         ) {
             self.list = list
             self.author = author
@@ -139,14 +142,36 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
             self.mergedAt = mergedAt
             self.requestedBy = requestedBy
             self.agent = agent
+            self.changeRequest = changeRequest
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            list = try container.decodeIfPresent(String.self, forKey: .list)
+            author = try container.decodeIfPresent(String.self, forKey: .author)
+            checks = try container.decode(String.self, forKey: .checks)
+            review = try container.decode(String.self, forKey: .review)
+            merge = try container.decode(String.self, forKey: .merge)
+            jaiReview = try container.decodeIfPresent(String.self, forKey: .jaiReview)
+            jaiReviewedAt = try container.decodeIfPresent(String.self, forKey: .jaiReviewedAt)
+            requestedAt = try container.decodeIfPresent(String.self, forKey: .requestedAt)
+            reviewDueAt = try container.decodeIfPresent(String.self, forKey: .reviewDueAt)
+            mergedAt = try container.decodeIfPresent(String.self, forKey: .mergedAt)
+            requestedBy = try container.decodeIfPresent(PRListPerson.self, forKey: .requestedBy)
+            agent = try container.decodeIfPresent(PRListPerson.self, forKey: .agent)
+            changeRequest = try? container.decodeIfPresent(PRChangeRequestInfo.self, forKey: .changeRequest)
         }
 
         /// This status with what is given changed.
-        public func with(list: String? = nil, review: String? = nil, mergedAt: String? = nil) -> Status {
+        public func with(
+            list: String? = nil, review: String? = nil, mergedAt: String? = nil,
+            changeRequest: PRChangeRequestInfo?? = nil
+        ) -> Status {
             Status(
                 list: list ?? self.list, author: author, checks: checks, review: review ?? self.review, merge: merge,
                 jaiReview: jaiReview, jaiReviewedAt: jaiReviewedAt, requestedAt: requestedAt, reviewDueAt: reviewDueAt,
-                mergedAt: mergedAt ?? self.mergedAt, requestedBy: requestedBy, agent: agent
+                mergedAt: mergedAt ?? self.mergedAt, requestedBy: requestedBy, agent: agent,
+                changeRequest: changeRequest ?? self.changeRequest
             )
         }
     }
@@ -229,7 +254,7 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
             jaiReview: status?.jaiReview.flatMap(PRJaiReview.init(rawValue:)),
             jaiReviewedAt: status?.jaiReviewedAt.flatMap { try? Date($0, strategy: .iso8601) },
             jaiReviewRequested: isReviewRequest, found: true, isAnswered: isAnswered, reviewDueAt: reviewDue,
-            stack: stack
+            stack: stack, changeRequest: status?.changeRequest
         )
     }
 
@@ -248,5 +273,15 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     /// `v4`: answers with the AI slop check (docs/api.md, "AI slop"). A file kept before it is read again.
     public var keyLinesFileName: String? {
         keyLines.map { "\(fileStem)__\(head)__keylines-v4-\($0).json" }
+    }
+
+    /// Cached full change-request AI check JSON on disk, populated once the Worker's row reports `ready`.
+    public var changeRequestCheckFileName: String? {
+        guard let changeRequest = status?.changeRequest, changeRequest.reRequested,
+              let key = changeRequest.checkKey, changeRequest.check?.status == .ready
+        else {
+            return nil
+        }
+        return "\(fileStem)__\(head)__change-request-v1-\(key).json"
     }
 }

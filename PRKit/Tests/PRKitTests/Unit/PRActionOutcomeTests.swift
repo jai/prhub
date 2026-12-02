@@ -51,6 +51,7 @@ struct PRActionOutcomeTests {
 
     @Test func anAIAnswerIsItsKindByItsRoute() {
         #expect(PRAIKind(route: "key-lines") == .keyLines)
+        #expect(PRAIKind(route: "change-request-check") == .changeRequestCheck)
         #expect(PRAIKind(route: "rewrite") == .rewrite)
         #expect(PRAIKind(route: "summary") == nil, "a route the host isn't told of")
     }

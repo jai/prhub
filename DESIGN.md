@@ -712,6 +712,17 @@ parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold,
 
 ### Other parts
 
+- **Requested changes sub-box (`PrChangeRequestBox`) & detail card (`PRChangeRequestCard`):** When the viewer has a
+  standing `CHANGES_REQUESTED` review on an open PR, the list row replaces the plain red line with `PrChangeRequestBox`
+  — a compact inset box on `Color.groundCard` (never `Color.groundFill`, keeping WCAG AA dark-mode contrast for
+  `toneBad` and `toneWaiting`), bordered with `Color.line` (`PRStyle.hairline`) at `Radius.sm`, and marked with a
+  semantic `PRStyle.stackRailWidth` leading rail (`toneGood` addressed, `toneBad` waiting or not addressed,
+  `toneWaiting` re-requested / checking / unclear, `inkQuiet` failed). Inside are up to three `IconText` lines:
+  `Requested changes · <age>`, `Re-requested · <age>` (or `Waiting for updates`), and the AI verdict line
+  (`Checking updates…`, `Changes addressed`, `Not addressed`, or `Could not determine`). On the PR detail page,
+  `PRChangeRequestCard` (`.prCard()`, `PRStyle.inset`) sits directly under `PRPendingList` and shows the timeline,
+  verdict `StatusChip`, 1-line summary, per-point breakdown (`Fixed`, `Replied`, `Still open`, `Unclear`) switching
+  from horizontal to vertical stack at accessibility text sizes, and a manual `Recheck` button (`PRButtonStyle(.secondary)`).
 - **Ticket warning labels:** Settings → Ticket warning labels (`TicketWarningLabelsSection`, backed by
   `PRTicketWarningLabels`), empty by default so no team or company convention is built into the app. Each rule matches
   a Linear ticket label case-insensitively by `Contains` (default, so a phrase catches emoji-prefixed or compound

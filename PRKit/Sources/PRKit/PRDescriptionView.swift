@@ -71,6 +71,14 @@ struct PRDescriptionView: View {
                 composer
                 PRPendingList(session: session)
                     .id(Self.pendingList)
+                if let changeRequest = session.changeRequestInfo {
+                    PRChangeRequestCard(
+                        info: changeRequest, checkState: session.changeRequestCheck,
+                        offersCheck: session.offersChangeRequestCheck
+                    ) {
+                        Task { await session.loadChangeRequestCheck(retry: true) }
+                    }
+                }
                 if let summary = session.summary {
                     // A bug's tap is its line in the diff, as in Key lines.
                     PRKeyLinesSummaryCard(summary: summary, onPage: true) { bug in
@@ -94,6 +102,9 @@ struct PRDescriptionView: View {
         }
         .background(Color.groundPage)
         .titleClearOfThePage()
+        .task(id: session.changeRequestTaskKey) {
+            await session.loadChangeRequestCheckIfNeeded()
+        }
     }
 
     /// "Conversation" and its count, with the order it is in: a tap flips it, and the phone keeps the choice.

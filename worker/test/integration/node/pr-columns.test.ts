@@ -19,6 +19,10 @@ test("a table made with key_lines_ready alone gains the rest without adding it t
   addMissingColumns(sql);
   addMissingColumns(sql);
   assert.deepEqual(columnsOf(sql), [
+    "change_request_attempts",
+    "change_request_key",
+    "change_request_state",
+    "change_request_tried_at",
     "detail_version",
     "id",
     "key_lines_queued",
@@ -39,5 +43,5 @@ test("the first table shape gains every column", () => {
   const sql = memorySql();
   sql.exec("CREATE TABLE pull_requests (id TEXT PRIMARY KEY)");
   addMissingColumns(sql);
-  assert.equal(columnsOf(sql).length, 13);
+  assert.equal(columnsOf(sql).length, 17);
 });

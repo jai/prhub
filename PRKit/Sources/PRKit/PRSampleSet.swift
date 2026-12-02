@@ -14,14 +14,20 @@ public struct PRSampleSet: Sendable {
         public let diff: String
         /// `PRKeyLines` JSON, at `row.keyLines`'s context.
         public let keyLines: String?
+        /// `PRChangeRequestCheck` JSON, when the sample PR has a re-requested change-request verdict.
+        public let changeRequestCheck: String?
         /// Each changed file's text at the PR's head, by path: what the diff's hunks leave out is read from it.
         public let files: [String: String]
 
-        public init(row: PullRequestRow, detail: String, diff: String, keyLines: String?, files: [String: String] = [:]) {
+        public init(
+            row: PullRequestRow, detail: String, diff: String, keyLines: String?,
+            changeRequestCheck: String? = nil, files: [String: String] = [:]
+        ) {
             self.row = row
             self.detail = detail
             self.diff = diff
             self.keyLines = keyLines
+            self.changeRequestCheck = changeRequestCheck
             self.files = files
         }
     }
@@ -99,6 +105,15 @@ public struct PRSampleSet: Sendable {
         return samples.first { $0.row.repo == ref.repo && $0.row.number == ref.number }?.keyLines.map { Data($0.utf8) }
     }
 
+    /// The sample's change-request check result, when its set answers on the phone.
+    public func changeRequestCheck(for ref: PullRequestRef) -> Data? {
+        guard answersOnPhone else {
+            return nil
+        }
+        return samples.first { $0.row.repo == ref.repo && $0.row.number == ref.number }?
+            .changeRequestCheck.map { Data($0.utf8) }
+    }
+
     /// A sample file's text at its PR's head, as the Worker's `file` route answers: the sample's own, or the problem
     /// `failsFileReads` names. A file the sample has no text for is not there.
     public func fileText(_ path: String, for ref: PullRequestRef) throws -> Data {
@@ -124,6 +139,9 @@ public struct PRSampleSet: Sendable {
             try? files.write(Data(sample.diff.utf8), to: sample.row.diffFileName)
             if let name = sample.row.keyLinesFileName, let keyLines = sample.keyLines {
                 try? files.write(Data(keyLines.utf8), to: name)
+            }
+            if let name = sample.row.changeRequestCheckFileName, let check = sample.changeRequestCheck {
+                try? files.write(Data(check.utf8), to: name)
             }
         }
         return rows

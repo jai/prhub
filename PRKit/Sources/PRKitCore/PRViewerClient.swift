@@ -288,6 +288,21 @@ public struct PRViewerClient: Sendable {
         return (response as? HTTPURLResponse)?.statusCode == 202 ? nil : data
     }
 
+    /// Structured AI check for whether updates addressed the viewer's standing change request. Nil on 202 while running.
+    public func changeRequestCheck(
+        for ref: PullRequestRef, head: String, checkKey: String,
+        requestedAt: String? = nil, reRequestedAt: String? = nil, retry: Bool = false
+    ) async throws -> Data? {
+        let path = "prs/\(ref.repo)/\(ref.number)/change-request-check"
+        var query = ["head": head, "key": checkKey]
+        query["requestedAt"] = requestedAt
+        query["reRequestedAt"] = reRequestedAt
+        query["retry"] = retry ? "1" : nil
+        let (data, response) = try await fetch(authorized(path: path, query: query), path: path)
+        try await check(response, body: data, path: path)
+        return (response as? HTTPURLResponse)?.statusCode == 202 ? nil : data
+    }
+
     public func liveDiff(_ ref: PullRequestRef) async throws -> Data {
         try await get(path: "prs/\(ref.repo)/\(ref.number)/diff")
     }

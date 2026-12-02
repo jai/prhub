@@ -1,0 +1,168 @@
+import Foundation
+@testable import PRKit
+import PRKitCore
+import PRKitTestSupport
+import Synchronization
+import Testing
+
+/// Decoding, row resolution, and session lifecycle for re-requested change-request AI checks.
+@MainActor
+struct PRChangeRequestTests {
+    private static let head = "504754b2bc3ce5db892dde980e4bc83b60ff7a68"
+    private static let checkKey = "0000000000000001"
+    private static let requestedAt = "2026-11-06T05:00:00Z"
+    private static let reRequestedAt = "2026-11-06T08:00:00Z"
+    private static let checkedAt = "2026-11-06T08:02:00Z"
+
+    @Test func unknownFutureEnumValuesDecodeResiliently() throws {
+        let json = """
+        {"verdict":"partial","summary":"Some items remain open.",
+         "items":[{"point":"Add test","status":"deferred","note":"Tracked in follow-up."}],
+         "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)"}
+        """
+        let check = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(json.utf8))
+        #expect(check.verdict == .unclear)
+        #expect(check.items.first?.status == .unclear)
+
+        let summaryJson = #"{"status":"queued"}"#
+        let summary = try JSONDecoder().decode(PRChangeRequestCheckSummary.self, from: Data(summaryJson.utf8))
+        #expect(summary.status == .failed)
+    }
+
+    @Test func resolvedChangeRequestFallsBackOnOlderWorkersAndHidesWhenUnblocked() {
+        let status = PullRequestStatus(
+            repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7",
+            title: "Retry upload", state: .open, checks: .passing, merge: .blocked, review: .changesRequested
+        )
+        let reviewedAt = Date(timeIntervalSince1970: 1_793_941_200)
+        let legacy = PRListPullRequest(
+            status: status, jaiReview: .changesRequested, jaiReviewedAt: reviewedAt, jaiReviewRequested: true,
+            found: true
+        )
+        let fallback = legacy.resolvedChangeRequest
+        #expect(fallback?.reRequested == true)
+        #expect(fallback?.requestedDate == reviewedAt)
+        #expect(fallback?.check == nil)
+
+        let approved = PRListPullRequest(status: status, jaiReview: .approved, jaiReviewedAt: reviewedAt, found: true)
+        #expect(approved.resolvedChangeRequest == nil)
+
+        let mergedStatus = PullRequestStatus(
+            repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7",
+            title: "Retry upload", state: .merged
+        )
+        let merged = PRListPullRequest(status: mergedStatus, jaiReview: .changesRequested, found: true)
+        #expect(merged.resolvedChangeRequest == nil)
+    }
+
+    @Test func rowCheckFileNameExistsOnlyWhenReady() {
+        let baseInfo = PRChangeRequestInfo(
+            requestedAt: Self.requestedAt, reRequested: true, reRequestedAt: Self.reRequestedAt,
+            checkKey: Self.checkKey, check: .init(status: .checking)
+        )
+        let checkingRow = makeRow(changeRequest: baseInfo)
+        #expect(checkingRow.changeRequestCheckFileName == nil)
+
+        let readyRow = makeRow(changeRequest: baseInfo.with(check: .init(
+            status: .ready, verdict: .addressed, summary: "Fixed", checkedAt: Self.checkedAt
+        )))
+        #expect(readyRow.changeRequestCheckFileName == "acme__app__7__\(Self.head)__change-request-v1-\(Self.checkKey).json")
+    }
+
+    @Test(arguments: [
+        (PRChangeRequestVerdict.addressed, "Changes addressed"),
+        (.notAddressed, "Not addressed"),
+        (.unclear, "Could not determine"),
+    ])
+    func sessionLoadsAndCachesVerdictAndUpdatesRowInPlace(
+        verdict: PRChangeRequestVerdict, expectedLabel: String
+    ) async throws {
+        let requests = Mutex<[URL]>([])
+        let payload = """
+        {"verdict":"\(verdict.rawValue)","summary":"Summary for \(verdict.rawValue).",
+         "items":[{"point":"Cap retries","status":"fixed","note":"Added retry cap."}],
+         "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)",
+         "requestedChangesAt":"\(Self.requestedAt)","reRequestedAt":"\(Self.reRequestedAt)"}
+        """
+        let access = PRViewerAccess(baseURL: { URL(string: "https://worker.test")! }, bearer: { "t" }, discard: {})
+        let client = PRViewerClient(access: access) { request in
+            let url = try #require(request.url)
+            requests.withLock { $0.append(url) }
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(payload.utf8), response)
+        }
+        let info = PRChangeRequestInfo(
+            requestedAt: Self.requestedAt, reRequested: true, reRequestedAt: Self.reRequestedAt,
+            checkKey: Self.checkKey, check: .init(status: .checking)
+        )
+        let model = PRsModel(client: client, storage: .inMemory(), network: PRNetwork(isOnline: true))
+        model.rows = [makeRow(changeRequest: info)]
+        let detail = try PullRequestDetail.decode(Data(PRTestPayload.detail(head: Self.head, title: "Retry").utf8))
+        let session = PRSession(
+            ref: PullRequestRef(repo: "acme/app", number: 7), title: "Retry",
+            content: PRContent(detail: detail, document: nil), changeRequestInfo: info, tappedAt: 0, model: model
+        )
+
+        await session.loadChangeRequestCheckIfNeeded()
+        guard case let .ready(loaded) = session.changeRequestCheck else {
+            Issue.record("Expected ready state, got \(session.changeRequestCheck)")
+            return
+        }
+        #expect(loaded.verdict == verdict)
+        #expect(loaded.verdict.label == expectedLabel)
+        #expect(model.rows.first?.status?.changeRequest?.check?.verdict == verdict)
+        #expect(requests.withLock(\.count) == 1)
+
+        // Calling again uses the cached answer without hitting the Worker.
+        await session.loadChangeRequestCheckIfNeeded()
+        #expect(requests.withLock(\.count) == 1)
+
+        // Explicit Recheck sends retry=1.
+        await session.loadChangeRequestCheck(retry: true)
+        let lastQuery = requests.withLock { $0.last?.query ?? "" }
+        #expect(requests.withLock(\.count) == 2)
+        #expect(lastQuery.contains("retry=1"))
+    }
+
+    @Test func sessionShowsStoredTimeoutFailureWithoutAutoRetryingUntilRecheck() async throws {
+        let requests = Mutex<Int>(0)
+        let access = PRViewerAccess(baseURL: { URL(string: "https://worker.test")! }, bearer: { "t" }, discard: {})
+        let client = PRViewerClient(access: access) { request in
+            requests.withLock { $0 += 1 }
+            let url = try #require(request.url)
+            let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (Data(#"{"error":"Model unavailable."}"#.utf8), response)
+        }
+        let info = PRChangeRequestInfo(
+            requestedAt: Self.requestedAt, reRequested: true, reRequestedAt: Self.reRequestedAt,
+            checkKey: Self.checkKey, check: .init(status: .failed, error: "The check timed out.")
+        )
+        let model = PRsModel(client: client, storage: .inMemory(), network: PRNetwork(isOnline: true))
+        model.rows = [makeRow(changeRequest: info)]
+        let detail = try PullRequestDetail.decode(Data(PRTestPayload.detail(head: Self.head, title: "Retry").utf8))
+        let session = PRSession(
+            ref: PullRequestRef(repo: "acme/app", number: 7), title: "Retry",
+            content: PRContent(detail: detail, document: nil), changeRequestInfo: info, tappedAt: 0, model: model
+        )
+
+        await session.loadChangeRequestCheckIfNeeded()
+        #expect(session.changeRequestCheck == .failed("The check timed out."))
+        #expect(requests.withLock { $0 } == 0)
+
+        await session.loadChangeRequestCheck(retry: true)
+        #expect(session.changeRequestCheck == .failed("Model unavailable."))
+        #expect(requests.withLock { $0 } == 1)
+    }
+
+    private func makeRow(changeRequest: PRChangeRequestInfo) -> PullRequestRow {
+        PullRequestRow(
+            repo: "acme/app", number: 7, title: "Retry upload", head: Self.head, revision: "\(Self.head)-main",
+            diff: .ready, detail: "v1",
+            status: .init(
+                list: "review", author: "alex", checks: "passing", review: "changes_requested", merge: "blocked",
+                jaiReview: "changes_requested", jaiReviewedAt: Self.requestedAt, requestedAt: Self.reRequestedAt,
+                changeRequest: changeRequest
+            )
+        )
+    }
+}

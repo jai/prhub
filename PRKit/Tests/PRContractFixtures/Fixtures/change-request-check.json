@@ -1,0 +1,28 @@
+{
+  "verdict": "addressed",
+  "summary": "Retry cap and regression test were added in the latest commit.",
+  "items": [
+    {
+      "point": "Cap retry attempts on transient errors",
+      "status": "fixed",
+      "note": "Added MAX_RETRIES = 3 guard in src/retry.ts."
+    },
+    {
+      "point": "Add unit test for retry exhaustion",
+      "status": "fixed",
+      "note": "Added retry exhaustion test in test/retry.test.ts."
+    }
+  ],
+  "checkedAt": "2026-11-06T08:02:00Z",
+  "head": "504754b2bc3ce5db892dde980e4bc83b60ff7a68",
+  "checkKey": "f75f396e165d5277",
+  "requestedChangesAt": "2026-11-06T05:00:00Z",
+  "reRequestedAt": "2026-11-06T08:00:00Z",
+  "tokens": {
+    "input": 1200,
+    "output": 180
+  },
+  "model": "claude-sonnet-5-5",
+  "effort": "high",
+  "costCents": 0.42
+}

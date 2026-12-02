@@ -63,6 +63,13 @@ enum PRKeyLinesState: Sendable {
     case failed(String)
 }
 
+enum PRChangeRequestCheckState: Equatable, Sendable {
+    case idle
+    case checking
+    case ready(PRChangeRequestCheck)
+    case failed(String)
+}
+
 enum PRSessionState: Sendable {
     case reading
     case failed(String)
@@ -182,6 +189,8 @@ final class PRSession: Hashable {
     private(set) var isUpdatingBranch = false
     private(set) var isMerged = false
     private(set) var isRewriting = false
+    var changeRequestCheck = PRChangeRequestCheckState.idle
+    let initialChangeRequestInfo: PRChangeRequestInfo?
     private(set) var keyLines = PRKeyLinesState.working {
         didSet {
             // Another context's list may not hold the key line being looked at.
@@ -209,12 +218,17 @@ final class PRSession: Hashable {
 
     init(
         ref: PullRequestRef, title: String?, content: PRContent?, keyLines: PRKeyLines? = nil,
+        changeRequestInfo: PRChangeRequestInfo? = nil, changeRequestCheck: PRChangeRequestCheck? = nil,
         tappedAt: CFTimeInterval, model: PRsModel, opening: PROpening? = nil
     ) {
         self.ref = ref
         self.model = model
         draftStore = model.draftStore
         rowTitle = title
+        initialChangeRequestInfo = changeRequestInfo
+        if let changeRequestCheck {
+            self.changeRequestCheck = .ready(changeRequestCheck)
+        }
         isPreloaded = content != nil
         self.tappedAt = tappedAt
         self.opening = opening ?? PROpening(source: .link, cache: content == nil ? .miss : .hit, reads: nil)
@@ -699,6 +713,7 @@ extension PRSession {
             return false
         }
         keyLinesByContext = [:]
+        changeRequestCheck = .idle
         swapIn(fetched.content)
         return true
     }
@@ -740,6 +755,7 @@ extension PRSession {
             if fetched.content.detail.head != shown.detail.head {
                 keyLinesByContext = [:]
                 keyLines = .working
+                changeRequestCheck = .idle
             }
             swapIn(fetched.content)
             return .ok

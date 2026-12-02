@@ -6,6 +6,7 @@
 import { z } from "zod";
 import { APNS_HOSTS, type ApnsHost } from "./apns.ts";
 import type { AskInput } from "./ask-chat.ts";
+import { ChangeRequestInfoSchema, isChangeRequestCheckKey } from "./change-request.ts";
 import type { RowStatus } from "./github.ts";
 import { type DeviceToken, parseRepoFullName, parseSha, type Sha } from "./ids.ts";
 import { type AiJob, EFFORTS, SUPPORTED_MODELS } from "./models.ts";
@@ -249,6 +250,8 @@ const COMMON_STATUS = {
     })
     .optional(),
   agent: z.object({ name: z.string(), avatarUrl: NULLABLE_TEXT }).optional(),
+  /** Present when the viewer has a standing `CHANGES_REQUESTED` review on an open PR. */
+  changeRequest: ChangeRequestInfoSchema.optional(),
 };
 
 /**
@@ -344,14 +347,36 @@ export function parseStoredStack(stored: string | null): PullRequestStack | null
   }
 }
 
-const AiJobSchema = z.object({
-  kind: z.enum(["key_lines", "rewrite"]),
-  repo: REPO,
-  number: z.number().int().positive(),
-  head: SHA,
-  context: z.number().int(),
-  choice: z.object({ model: z.enum(SUPPORTED_MODELS), effort: z.enum(EFFORTS) }).optional(),
-});
+const MODEL_CHOICE = z.object({ model: z.enum(SUPPORTED_MODELS), effort: z.enum(EFFORTS) });
+
+const AiJobSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("key_lines"),
+    repo: REPO,
+    number: z.number().int().positive(),
+    head: SHA,
+    context: z.number().int(),
+    choice: MODEL_CHOICE.optional(),
+  }),
+  z.object({
+    kind: z.literal("rewrite"),
+    repo: REPO,
+    number: z.number().int().positive(),
+    head: SHA,
+    context: z.number().int(),
+    choice: MODEL_CHOICE.optional(),
+  }),
+  z.object({
+    kind: z.literal("change_request_check"),
+    repo: REPO,
+    number: z.number().int().positive(),
+    head: SHA,
+    checkKey: z.string().refine(isChangeRequestCheckKey, "invalid change-request check key"),
+    requestedChangesAt: NULLABLE_TEXT,
+    reRequestedAt: NULLABLE_TEXT,
+    choice: MODEL_CHOICE.optional(),
+  }),
+]);
 
 /** A queued AI job read back from `AiJobs`; null when it is not one, and then it is dropped. */
 export function parseAiJob(stored: string): AiJob | null {
