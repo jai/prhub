@@ -52,7 +52,13 @@ public struct PrListLink<Content: View>: View {
                 content
                     .multilineTextAlignment(.leading)
             }
+            #if os(macOS)
+            // Plain keeps the multi-row PR label in SwiftUI instead of bridging it through AppKit's NSButton
+            // ContentViewHost, which can re-enter NSHostingView.setNeedsUpdate() during a display-cycle layout pass.
+            .buttonStyle(.plain)
+            #else
             .buttonStyle(.borderless)
+            #endif
             .accessibilityHint("Opens \(destination.absoluteString)")
         } else {
             content

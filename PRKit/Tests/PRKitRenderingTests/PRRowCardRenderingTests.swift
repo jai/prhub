@@ -161,6 +161,39 @@ struct PRRowCardRenderingTests {
             #expect(rest[mark, middle].isNear(rest[inset, middle]), "a card at rest has no mark")
         }
 
+        /// A PR row carrying `PrChangeRequestBox` lifts across its sub-box too when its card is hovered or selected,
+        /// rather than leaving an un-lifted `groundCard` cutout over the lower half of the card.
+        @Test(arguments: [ColorScheme.light, .dark])
+        func changeRequestBoxLiftsWithItsCard(_ scheme: ColorScheme) throws {
+            let info = PRChangeRequestInfo(
+                requestedAt: "2026-11-05T20:00:00Z", reRequested: true, reRequestedAt: "2026-11-06T07:00:00Z",
+                checkKey: "0000000000000001",
+                check: .init(status: .ready, verdict: .addressed, summary: "Fixed", checkedAt: "2026-11-06T08:45:00Z")
+            )
+            let status = PullRequestStatus(
+                repo: "acme/mobile", number: 57, url: "https://github.com/acme/mobile/pull/57",
+                title: "Keep the cart when the app is closed", state: .open, checks: .passing, merge: .blocked,
+                review: .changesRequested
+            )
+            let pullRequest = PRListPullRequest(
+                status: status, author: "ada-l", jaiReview: .changesRequested,
+                jaiReviewedAt: info.requestedDate, jaiReviewRequested: true, found: true, changeRequest: info
+            )
+            let block = PrListBlock(
+                item: PRListItem(pullRequests: [pullRequest]),
+                id: "57", sentAt: Self.now, now: Self.now, folds: FoldSet()
+            )
+            let rest = try render(block.prListRow(isSelected: false).background(Color.groundList), in: scheme)
+            let lifted = try render(block.prListRow(isSelected: true).background(Color.groundList), in: scheme)
+            #expect(lifted.height == rest.height)
+            let probeX = pixel(Self.width - Space.lg - Space.lg)
+            let probeY = rest.height * 3 / 4
+            #expect(
+                lifted[probeX, probeY].distance(to: rest[probeX, probeY]) >= 3,
+                "PrChangeRequestBox ground lifts with its PRRowCard (\(rest[probeX, probeY]) -> \(lifted[probeX, probeY]))"
+            )
+        }
+
         /// A tone's words (Checks fail, Changes requested, Out of date) keep 4.5:1 on a card, at rest and under the
         /// pointer: the reason the page went darker instead of the card going lighter.
         @Test(arguments: [ColorScheme.light, .dark])

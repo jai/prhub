@@ -7,7 +7,8 @@ import SwiftUI
 /// addressed those changes.
 ///
 /// Sits on `Color.groundCard` (never `Color.groundFill`) with a `Color.line` hairline and a semantic leading rail so
-/// `Color.toneBad` and `Color.toneWaiting` keep WCAG AA contrast in dark mode (DESIGN.md, Colours).
+/// `Color.toneBad` and `Color.toneWaiting` keep WCAG AA contrast in dark mode (DESIGN.md, Colours). Inside a macOS
+/// `PRRowCard`, `.blockGround()` lets the card's ground — and its hover/selection lift — show through uniformly.
 public struct PrChangeRequestBox: View {
     public let info: PRChangeRequestInfo
     public let now: Date
@@ -36,7 +37,7 @@ public struct PrChangeRequestBox: View {
         .padding(.trailing, Space.sm)
         .padding(.vertical, Space.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.groundCard)
+        .blockGround()
         .overlay(alignment: .leading) {
             railTone
                 .frame(width: PRStyle.stackRailWidth)
