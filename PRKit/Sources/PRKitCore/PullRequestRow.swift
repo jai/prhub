@@ -64,11 +64,14 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     public var tickets: [PRListTicket]?
     /// Open-PR stack membership across the repo, when this PR belongs to a stack of size >= 2. Absent from older Workers.
     public var stack: PullRequestStack?
+    /// ISO-8601 timestamp of the latest Ask AI chat activity on this PR, when the viewer has sent at least one Ask
+    /// message. Absent when there is no Ask chat or from older Workers.
+    public var askChatAt: String?
 
     public init(
         repo: String, number: Int, title: String, head: String, revision: String, diff: DiffAvailability,
         detail: String, status: Status?, keyLines: Int? = nil, ticket: PRListTicket? = nil,
-        tickets: [PRListTicket]? = nil, stack: PullRequestStack? = nil
+        tickets: [PRListTicket]? = nil, stack: PullRequestStack? = nil, askChatAt: String? = nil
     ) {
         self.repo = repo
         self.number = number
@@ -82,6 +85,7 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         self.ticket = ticket
         self.tickets = tickets
         self.stack = stack
+        self.askChatAt = askChatAt
     }
 
     public init(from decoder: any Decoder) throws {
@@ -98,6 +102,7 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         ticket = try container.decodeIfPresent(PRListTicket.self, forKey: .ticket)
         tickets = try container.decodeIfPresent([PRListTicket].self, forKey: .tickets)
         stack = try? container.decodeIfPresent(PullRequestStack.self, forKey: .stack)
+        askChatAt = try container.decodeIfPresent(String.self, forKey: .askChatAt)
     }
 
     public struct Status: Codable, Hashable, Sendable {
@@ -186,7 +191,22 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     public func with(_ status: Status) -> PullRequestRow {
         PullRequestRow(
             repo: repo, number: number, title: title, head: head, revision: revision, diff: diff, detail: detail,
-            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack
+            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack, askChatAt: askChatAt
+        )
+    }
+
+    /// This row with Ask AI activity at `isoDate`, keeping whichever timestamp is newer.
+    public func withAskChat(at isoDate: String) -> PullRequestRow {
+        let next: String = if let existing = askChatAt, let existingDate = askChatDate,
+                              let candidate = try? Date(isoDate, strategy: .iso8601), existingDate >= candidate
+        {
+            existing
+        } else {
+            isoDate
+        }
+        return PullRequestRow(
+            repo: repo, number: number, title: title, head: head, revision: revision, diff: diff, detail: detail,
+            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack, askChatAt: next
         )
     }
 
@@ -196,6 +216,24 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
 
     public var hasDiff: Bool {
         diff != .tooLarge
+    }
+
+    public var hasAskChat: Bool {
+        askChatAt != nil
+    }
+
+    public var askChatDate: Date? {
+        askChatAt.flatMap { try? Date($0, strategy: .iso8601) }
+    }
+
+    /// True when the PR's review decision or the viewer's own standing review is approved.
+    public var isApproved: Bool {
+        status?.review == "approved" || status?.jaiReview == "approved"
+    }
+
+    /// Open, unapproved PR where the viewer has sent at least one Ask AI message.
+    public var isActiveReview: Bool {
+        !isMerged && !isApproved && hasAskChat
     }
 
     public var isReviewRequest: Bool {

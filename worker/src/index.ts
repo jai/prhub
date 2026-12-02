@@ -583,6 +583,11 @@ async function askRoute(
         personLimitAnswer(env, [LimitName.AskQuestionsPerHour, LimitName.AskQuestionsPerDay], key),
       queue: async (stored) => {
         const view = await askQueue(env).queueAsk(stored, pr, userId);
+        if (stored) {
+          await prIndex(env)
+            .markAskChat(prId(repo, number), stored.at)
+            .catch((error: unknown) => console.error("mark ask chat failed", error));
+        }
         askEvent(stored ? "queued" : "received", question.id, {
           pr,
           user_id: userId,

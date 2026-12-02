@@ -103,6 +103,7 @@ struct PRsList: View {
     let selected: PullRequestRef?
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.openURL) private var openURL
+    @Environment(\.askLines) private var askLines
     @State private var folds = FoldSet()
     /// `nil` until a filter is picked: then the model's default, which can follow the Worker.
     @AppStorage("prOrgFilter") private var savedOrgFilter: PROrgFilter?
@@ -129,38 +130,87 @@ struct PRsList: View {
     private var liveRows: [PullRequestRow] {
         model.rows
             .filter { !model.removedRequests.contains($0.id) }
-            .map { $0.answered(model.localAnswers[$0.id]) }
+            .map { row in
+                var updated = row.answered(model.localAnswers[row.id])
+                let ref = PullRequestRef(repo: updated.repo, number: updated.number)
+                if let localAt = model.localAskChats[ref.normalizedAskKey] {
+                    updated = updated.withAskChat(at: localAt)
+                }
+                return updated
+            }
+    }
+
+    private var showsActiveReviewsPage: Bool {
+        model.configuration.isOn(.askAI) || liveRows.contains(where: \.isActiveReview)
+    }
+
+    private var effectivePage: PRListPage {
+        !showsActiveReviewsPage && page == .active ? .review : page
+    }
+
+    private var pageBinding: Binding<PRListPage> {
+        Binding(get: { effectivePage }, set: { page = $0 })
     }
 
     private func rows(on page: PRListPage) -> [PullRequestRow] {
         if showsMerged(on: page) {
             return (model.merged[page] ?? []).filter { orgFilter.shows($0) }
         }
-        return PRListPage.ordered(liveRows.filter { page.holds($0) && orgFilter.shows($0) }, by: order)
+        let filtered = liveRows.filter { page.holds($0) && orgFilter.shows($0) }
+        if page == .active {
+            return PRListPage.orderedActive(filtered)
+        }
+        return PRListPage.ordered(filtered, by: order)
     }
 
-    /// My PRs shows Jai's open PRs or, picked in the filter, his merged ones.
     /// Each page shows open PRs or, picked in the filter, merged ones: Jai's own on My PRs, the ones he reviewed on For
-    /// review.
+    /// review. Active reviews always lists open, unapproved PRs with an Ask AI chat.
     private func showsMerged(on page: PRListPage) -> Bool {
-        page == .mine ? showsMyMerged : showsReviewedMerged
+        switch page {
+        case .review: showsReviewedMerged
+        case .mine: showsMyMerged
+        case .active: false
+        }
     }
 
     private var showsMergedHere: Bool {
-        showsMerged(on: page)
+        showsMerged(on: effectivePage)
     }
 
-    private var showsMergedBinding: Binding<Bool> {
-        page == .mine ? $showsMyMerged : $showsReviewedMerged
+    private var showsMergedBinding: Binding<Bool>? {
+        switch effectivePage {
+        case .review: $showsReviewedMerged
+        case .mine: $showsMyMerged
+        case .active: nil
+        }
     }
 
     /// What the repo list offers: this page's repos in the chosen orgs, and any already picked.
     private var repoCounts: [String: Int] {
         var counts = Dictionary(orgFilter.repos.map { ($0, 0) }, uniquingKeysWith: { first, _ in first })
-        for row in liveRows where page.holds(row) && orgFilter.showsOrg(of: row) {
+        for row in liveRows where effectivePage.holds(row) && orgFilter.showsOrg(of: row) {
             counts[row.repo, default: 0] += 1
         }
         return counts
+    }
+
+    private func askLines(for rows: [PullRequestRow], on page: PRListPage) -> PRAskLines {
+        guard page == .active else {
+            return askLines
+        }
+        var activities = askLines.activities
+        for row in rows {
+            let ref = PullRequestRef(repo: row.repo, number: row.number)
+            if var live = model.askActivities[ref] {
+                if live.updatedAt == nil {
+                    live.updatedAt = row.askChatDate
+                }
+                activities[ref] = live
+            } else {
+                activities[ref] = PRAskActivity(ref: ref, phase: .active, updatedAt: row.askChatDate)
+            }
+        }
+        return PRAskLines(activities: activities, open: askLines.open)
     }
 
     /// The fold animations are the rows', not the scroll view's: an animation on the scroll view also moves its insets,
@@ -197,15 +247,17 @@ struct PRsList: View {
                 if !orgFilter.repos.isEmpty {
                     repoFilterNote
                 }
-                list(rows(on: page), on: page)
+                let shownRows = rows(on: effectivePage)
+                list(shownRows, on: effectivePage)
+                    .environment(\.askLines, askLines(for: shownRows, on: effectivePage))
                 if model.arrivingCount > 0, !model.rows.isEmpty {
                     arriving
                 }
-                if showsMergedHere, let error = model.mergedError[page] {
+                if showsMergedHere, let error = model.mergedError[effectivePage] {
                     // Offline, the host's banner says why; the saved list shows, or this says when one will.
                     if model.network.isOnline {
                         banner("Merged PRs didn't load. \(error)")
-                    } else if model.merged[page] == nil {
+                    } else if model.merged[effectivePage] == nil {
                         banner("Merged PRs show when you're back online.")
                     }
                 }
@@ -216,11 +268,12 @@ struct PRsList: View {
             .animation(AppMotion.fold, value: model.network.isOnline)
             .animation(AppMotion.fold, value: model.lateRefusal)
             .animation(AppMotion.fold, value: orgFilter)
-            .animation(AppMotion.fold, value: page)
+            .animation(AppMotion.fold, value: effectivePage)
             .animation(AppMotion.fold, value: model.merged)
             .animation(AppMotion.fold, value: showsMergedHere)
             .animation(AppMotion.fold, value: model.removedRequests)
             .animation(AppMotion.fold, value: model.localAnswers)
+            .animation(AppMotion.fold, value: model.localAskChats)
             .animation(AppMotion.fold, value: order)
             .animation(AppMotion.fold, value: grouping)
             .animation(AppMotion.fold, value: model.isSyncing)
@@ -231,7 +284,10 @@ struct PRsList: View {
             ToolbarItem(placement: .primaryAction) { filterButton }
         }
         .overlay {
-            switch model.emptyState(on: page, showsMerged: showsMergedHere, pageIsEmpty: rows(on: page).isEmpty) {
+            switch model.emptyState(
+                on: effectivePage, showsMerged: showsMergedHere, pageIsEmpty: rows(on: effectivePage).isEmpty,
+                hasAnyActiveReviews: liveRows.contains(where: \.isActiveReview)
+            ) {
             case let .loading(arriving):
                 ProgressView(arriving > 0 ? "Downloading \(arriving) PRs…" : "Loading PRs…")
                     .accessibilityIdentifier("pr-list-loading")
@@ -250,6 +306,13 @@ struct PRsList: View {
                             : "None of the pull requests you reviewed have been merged yet."
                     )
                 )
+                .transition(.opacity)
+            case .noActiveReviews:
+                ContentUnavailableView(
+                    "No active reviews", systemImage: AppIcon.awaitingReply.symbol,
+                    description: Text("Open, unapproved PRs you've asked AI about show up here.")
+                )
+                .accessibilityIdentifier("pr-active-reviews-empty")
                 .transition(.opacity)
             case let .hint(hint):
                 emptyHint(hint)
@@ -280,9 +343,9 @@ struct PRsList: View {
             }
         }
         // Again when the network comes back, over the saved list.
-        .task(id: "\(page.rawValue)-\(showsMergedHere)-\(model.network.isOnline)") {
+        .task(id: "\(effectivePage.rawValue)-\(showsMergedHere)-\(model.network.isOnline)") {
             if showsMergedHere {
-                await model.loadMerged(on: page)
+                await model.loadMerged(on: effectivePage)
             }
         }
     }
@@ -295,7 +358,7 @@ struct PRsList: View {
         model.onEvent(refreshWatch.began(rows: rowsBefore))
         let synced = await model.refresh(.pull)
         if showsMergedHere {
-            await model.loadMerged(on: page)
+            await model.loadMerged(on: effectivePage)
         }
         let outcome = PRListRefreshOutcome(synced, isOnline: model.network.isOnline)
         await PullHold.wait(since: start) { [refreshWatch] in refreshWatch.isInteracting }
@@ -312,7 +375,7 @@ struct PRsList: View {
     /// In the list, not the bar: it scrolls away with the first rows, so it costs no room while reading.
     /// The counts change in place: the list's fold animation would slide the segments' labels, so they take none.
     private var pagePicker: some View {
-        Picker("List", selection: $page) {
+        Picker("List", selection: pageBinding) {
             Text(
                 showsReviewedMerged ? "Reviewed merged\(count(rows(on: .review).count))"
                     : "For review\(count(rows(on: .review).filter(\.isReviewRequest).count))"
@@ -322,6 +385,19 @@ struct PRsList: View {
             Text("\(showsMyMerged ? "My merged" : "My PRs")\(count(rows(on: .mine).count))")
                 .monospacedDigit()
                 .tag(PRListPage.mine)
+            if showsActiveReviewsPage {
+                let activeCount = count(rows(on: .active).count)
+                #if os(macOS)
+                    Text("Active reviews\(activeCount)")
+                        .monospacedDigit()
+                        .tag(PRListPage.active)
+                #else
+                    Text("Active\(activeCount)")
+                        .monospacedDigit()
+                        .accessibilityLabel("Active reviews\(activeCount)")
+                        .tag(PRListPage.active)
+                #endif
+            }
         }
         .pickerStyle(.segmented)
         .transaction { $0.animation = nil }
@@ -377,7 +453,7 @@ struct PRsList: View {
         .popover(isPresented: $isShowingFilter) {
             PRFilterPanel(
                 orgs: model.orgs, repoCounts: repoCounts, filter: orgFilterBinding,
-                showsMerged: showsMergedBinding, order: page == .review && !showsMergedHere ? $order : nil,
+                showsMerged: showsMergedBinding, order: effectivePage == .review && !showsMergedHere ? $order : nil,
                 grouping: $grouping
             )
             .presentationCompactAdaptation(.popover)
@@ -415,10 +491,12 @@ struct PRsList: View {
             .padding(.horizontal, Space.lg)
             .padding(.top, Space.sm)
     }
+}
 
+private extension PRsList {
     /// Rows are `PrListBlock`s, as in Agents → Lists: a tap is a PR link, which `opensPullRequestLinks` pushes here.
     /// One `ForEach` across both sections, so a PR Jai has just reviewed slides down to Recently Reviewed.
-    private func list(_ rows: [PullRequestRow], on page: PRListPage) -> some View {
+    func list(_ rows: [PullRequestRow], on page: PRListPage) -> some View {
         ForEach(page.entries(rows, grouping: grouping)) { entry in
             switch entry {
             case let .header(title):
@@ -434,7 +512,7 @@ struct PRsList: View {
         }
     }
 
-    @ViewBuilder private func rowView(_ row: PullRequestRow, asCard: Bool) -> some View {
+    @ViewBuilder func rowView(_ row: PullRequestRow, asCard: Bool) -> some View {
         let ref = PullRequestRef(repo: row.repo, number: row.number)
         let block = PrListBlock(
             item: PRListItem(

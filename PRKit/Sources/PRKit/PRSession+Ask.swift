@@ -252,6 +252,7 @@ extension PRSession {
         isSendingAsk = true
         askError = nil
         withAnimation(AppMotion.swap) { askSend = .sending(question) }
+        model.noteAskChat(on: ref)
         model.askSheetRead(ref, chat: askChat, isOnItsWay: true)
         defer { isSendingAsk = false }
         let outcome: Result<PRAskOutcome, any Error>

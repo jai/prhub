@@ -311,7 +311,7 @@ public struct PrListBlock: View {
 
     /// The PR's chat at work or answered, on the rail as a ticket is: the whole line opens the PR with its chat.
     private func askLine(_ activity: PRAskActivity) -> some View {
-        PRAskLine(activity: activity) { askLines.open(activity.ref) }
+        PRAskLine(activity: activity, now: now) { askLines.open(activity.ref) }
             .anchorPreference(key: TicketLineBounds.self, value: .bounds) { [$0] }
             .padding(.leading, textColumn + PrListGrid.ticketStep)
     }

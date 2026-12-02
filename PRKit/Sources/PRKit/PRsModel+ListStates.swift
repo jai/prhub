@@ -7,6 +7,8 @@ enum PRListEmptyState: Equatable {
     case failed(stillDownloading: Bool, message: String)
     /// Merged picked, and none merged on this page. Before the host's hint, which is about open PRs.
     case noMerged(PRListPage)
+    /// Active reviews picked, and no open unapproved PR has an Ask AI chat yet.
+    case noActiveReviews
     /// The host's words for an empty list (`PRKitConfiguration.emptyHint`).
     case hint(PREmptyHint)
     /// PRs on the phone, none in the orgs and repos picked.
@@ -24,8 +26,11 @@ extension PRsModel {
     }
 
     /// What the list says over `page`, or nil when it has rows to show. `showsMerged`: Merged is picked there;
-    /// `pageIsEmpty`: no row on the page passes the filter.
-    func emptyState(on page: PRListPage, showsMerged: Bool, pageIsEmpty: Bool) -> PRListEmptyState? {
+    /// `pageIsEmpty`: no row on the page passes the filter; `hasAnyActiveReviews`: whether any open unapproved PR
+    /// has an Ask AI chat before org/repo filtering.
+    func emptyState(
+        on page: PRListPage, showsMerged: Bool, pageIsEmpty: Bool, hasAnyActiveReviews: Bool = true
+    ) -> PRListEmptyState? {
         if rows.isEmpty, isSyncing {
             return .loading(arriving: arrivingCount)
         }
@@ -37,6 +42,9 @@ extension PRsModel {
         }
         if rows.isEmpty, workerSyncedAt != nil || samples != nil, let hint = configuration.emptyHint {
             return .hint(hint)
+        }
+        if page == .active, !hasAnyActiveReviews {
+            return .noActiveReviews
         }
         if !rows.isEmpty, pageIsEmpty, !showsMerged || mergedError[page] == nil {
             return .filteredOut

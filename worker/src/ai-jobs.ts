@@ -153,6 +153,9 @@ export class AiJobs extends DurableObject<Env> {
         question.id,
         (activity) => this.changes.doing(pr, activity),
       );
+      await prIndex(env)
+        .markAskChat(prId(question.repo, question.number), Date.now())
+        .catch(() => {});
       return null;
     } catch (error) {
       if (error instanceof AskRefused) {

@@ -162,7 +162,7 @@ all of them are in scope. A new screen adds a row here and a step in `PRHubScree
 | Sign in again | GitHub signed the person out | `SignedOutView`, `PageHeader`, `PRPageBlock` |
 | Connect to a pr-worker | first run, when the build allows it (`PRHUB_SELF_HOSTED`), under "Connect your own Worker" | `OnboardingView`, `SetupCodeScanner` |
 | Sample PRs | onboarding's "Try with sample PRs" | the PR screens over `PRSampleSet.prHub` |
-| PR list | PRs | `PRsView`, `PRsList`, `PrListBlock`, `PRSectionTitle`, `PRSwipeRow`; on the Mac each row is a `PRRowCard` |
+| PR list | PRs (For review, My PRs, and Active reviews for open unapproved PRs with an Ask AI chat) | `PRsView`, `PRsList`, `PrListBlock`, `PRSectionTitle`, `PRSwipeRow`, `PRAskLine`; on the Mac each row is a `PRRowCard` |
 | Review shortcut | PRs → a row's Review button, its swipe right, or its long-press menu | `PrListBlock`, `PRSwipeRow`, `PullRequestOpener` |
 | PR filter | PRs → Filter | `PRFilterPanel`, `PRSectionTitle` |
 | PR description | PRs → a PR: its title, who it is from, its tickets, then the way into its diff and the review buttons, the PR at a glance, status, description and conversation | `PRScreen`, `PRDescriptionView`, `ObjectReferenceLines`, `PRChangesCard`, `PRReviewActions`, `PRKeyLinesSummaryCard`, `PRStatusCard`, `.prCard()`, `PRCommentText`, `PRThreadCard` |

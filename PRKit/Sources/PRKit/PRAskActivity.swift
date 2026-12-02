@@ -24,12 +24,22 @@ struct PRAskActivity: Equatable {
 
     let ref: PullRequestRef
     var phase: Phase
+    var updatedAt: Date?
 
     var words: String {
+        words(now: .now)
+    }
+
+    func words(now: Date, format: ThreadTimeFormat = ThreadTimeFormat()) -> String {
         switch phase {
         case let .working(activity): activity.hasSuffix("…") ? activity : activity + "…"
         case .answered: "Answer ready"
-        case .active: "Active chat"
+        case .active:
+            if let updatedAt {
+                "Active chat · \(format.age(updatedAt, now: now))"
+            } else {
+                "Active chat"
+            }
         }
     }
 
@@ -45,6 +55,27 @@ struct PRAskActivity: Equatable {
 }
 
 extension PRsModel {
+    /// Marks Ask AI chat activity on `ref` locally so Active reviews updates immediately ahead of the next list sync.
+    func noteAskChat(on ref: PullRequestRef, at date: Date = .now, onlyIfMissing: Bool = false) {
+        let key = ref.normalizedAskKey
+        if onlyIfMissing {
+            let alreadyMarked = localAskChats[key] != nil || rows.contains {
+                $0.repo.caseInsensitiveCompare(ref.repo) == .orderedSame
+                    && $0.number == ref.number && $0.hasAskChat
+            }
+            if alreadyMarked {
+                return
+            }
+        }
+        let iso = date.ISO8601Format()
+        if let existing = localAskChats[key],
+           let existingDate = try? Date(existing, strategy: .iso8601), existingDate >= date
+        {
+            return
+        }
+        localAskChats[key] = iso
+    }
+
     /// The sheet went away with the agent still at work: the model keeps reading the chat, as the sheet did, until it
     /// answers, and the answer then waits as unread. Each PR's chat is read on its own.
     func followAskAway(_ ref: PullRequestRef) {
@@ -111,6 +142,9 @@ extension PRsModel {
 
     /// What the sheet last read, while it shows: working, active when messages exist, or nothing when empty.
     func askSheetRead(_ ref: PullRequestRef, chat: PRAskChat?, isOnItsWay: Bool) {
+        if chat?.messages.contains(where: \.isJai) == true {
+            noteAskChat(on: ref, onlyIfMissing: true)
+        }
         let next: PRAskActivity? = if chat?.isWorking == true || isOnItsWay {
             PRAskActivity(ref: ref, phase: .working(chat?.activity ?? "Thinking"))
         } else if let chat, !chat.messages.isEmpty {
@@ -129,6 +163,9 @@ extension PRsModel {
     func askHydrated(
         _ ref: PullRequestRef, chat: PRAskChat, isOnItsWay: Bool, isSheetOpen: Bool, startsFollowIfWorking: Bool = true
     ) {
+        if chat.messages.contains(where: \.isJai) {
+            noteAskChat(on: ref, onlyIfMissing: true)
+        }
         if isSheetOpen {
             askSheetRead(ref, chat: chat, isOnItsWay: isOnItsWay)
             return
@@ -168,6 +205,7 @@ public extension PRKitController {
     #if DEBUG
         /// A UI test's live chat on `ref`: working, or answered and unread.
         func showAskActivity(on ref: PullRequestRef, answered: Bool) {
+            model.noteAskChat(on: ref)
             model.askActivities[ref] = PRAskActivity(ref: ref, phase: answered ? .answered : .working("Reading the repo"))
         }
     #endif
@@ -263,14 +301,16 @@ extension EnvironmentValues {
 /// opens the PR with its chat, 44 pt tall at least.
 struct PRAskLine: View {
     let activity: PRAskActivity
+    var now: Date = .now
     let open: () -> Void
 
     var body: some View {
+        let words = activity.words(now: now)
         Button(action: open) {
             HStack(spacing: Space.sm) {
                 PRAskStatusMark(phase: activity.phase, font: .appCaption.weight(.semibold))
                     .frame(width: PrListGrid.state)
-                Text(activity.words)
+                Text(words)
                     .font(.appCaption.weight(.semibold))
                     .foregroundStyle(Color.ink)
                     .lineLimit(1)
@@ -286,7 +326,7 @@ struct PRAskLine: View {
         .buttonStyle(.plain)
         .animation(AppMotion.swap, value: activity.phase)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Ask AI: \(activity.words)")
+        .accessibilityLabel("Ask AI: \(words)")
         .accessibilityHint("Opens the chat")
         .accessibilityIdentifier("pr-row-ask-\(activity.ref.repo)#\(activity.ref.number)")
     }

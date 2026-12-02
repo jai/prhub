@@ -312,6 +312,10 @@ checked on every run: [`row.json`](../PRKit/Tests/PRContractFixtures/Fixtures/ro
   `ticket` is the first of them, for an app older than `tickets`. Empty and null without a Linear connection or while Linear does not answer. Hosted accounts use their own key only. The index
   keeps Linear's answer for each key and asks again after an hour; each minute's tick asks again about the held rows'
   keys that are older (50 at most), and a PR whose ticket changed is read again. Merged rows have no `ticket` or `tickets`.
+- A `GET /prs` row's `askChatAt` (ISO-8601 string, omitted when absent) records the latest Ask AI activity on that PR
+  once the viewer has sent at least one Ask message. Kept in `PrIndex`'s SQLite (`ask_chat_activity`), updated live on
+  `POST …/ask` and backfilled/reconciled from bounded R2 `ask/` listing metadata without per-PR R2 reads on list
+  refresh.
 
 - `author.name` is the name on a user's profile. `authorIsBot` is true for a GitHub App, a `[bot]` login or an account
   `BOT_AUTHORS` names, and for an agent's PR: one whose Linear ticket is delegated to an agent (`delegate`) and has an

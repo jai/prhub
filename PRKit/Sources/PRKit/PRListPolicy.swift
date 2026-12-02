@@ -1,16 +1,20 @@
 import Foundation
 import PRKitCore
 
-/// The two lists the PRs tab holds.
+/// The lists the PRs tab holds.
 enum PRListPage: String, CaseIterable, Identifiable {
-    case review, mine
+    case review, mine, active
 
     var id: Self {
         self
     }
 
     func holds(_ row: PullRequestRow) -> Bool {
-        (row.isReviewRequest || row.isAnswered) == (self == .review)
+        switch self {
+        case .review: row.isReviewRequest || row.isAnswered
+        case .mine: !row.isReviewRequest && !row.isAnswered
+        case .active: row.isActiveReview
+        }
     }
 
     /// A line of the list. On the review list, what Jai still has to review, then what he has approved, sent back or
@@ -50,6 +54,9 @@ enum PRListPage: String, CaseIterable, Identifiable {
                 groups[name, default: []].append(row)
             }
             return names.flatMap { section($0, groups[$0] ?? []) }
+        }
+        if self == .active {
+            return grouping == .none ? section("Active Reviews", rows) : grouped(rows, rawValue)
         }
         guard self == .review, !rows.contains(where: \.isMerged) else {
             return grouped(rows, rawValue)
@@ -105,6 +112,19 @@ enum PRListPage: String, CaseIterable, Identifiable {
         case .newest:
             return byAge(rows, newestFirst: true)
         }
+    }
+
+    /// Active reviews: most recently active Ask AI chat first, tie-broken by SLA review order.
+    static func orderedActive(_ rows: [PullRequestRow], now: Date = .now) -> [PullRequestRow] {
+        let base = ordered(rows, by: .sla, now: now)
+        return base.enumerated().sorted { first, second in
+            switch (first.element.askChatDate, second.element.askChatDate) {
+            case let (one?, two?) where one != two: one > two
+            case (.some, nil): true
+            case (nil, .some): false
+            default: first.offset < second.offset
+            }
+        }.map(\.element)
     }
 
     private static func byAge(_ rows: [PullRequestRow], newestFirst: Bool) -> [PullRequestRow] {

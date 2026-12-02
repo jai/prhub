@@ -40,6 +40,8 @@ final class PRsModel {
     private(set) var removedRequests: Set<String> = []
     /// By row id. Saved, so a row stays read through a restart until the Worker's list catches up.
     private(set) var localAnswers: [String: PRLocalAnswer]
+    /// By lowercased PR id (`repo#number`): latest Ask AI activity recorded on this device before the next list sync.
+    var localAskChats: [String: String] = [:]
     /// The model's and its sessions' settings: the answers, the org filter, the diff's options.
     let settings: any PRKeyValueStore
     let client: PRViewerClient
@@ -236,7 +238,7 @@ final class PRsModel {
             return
         }
         rows.remove(at: index)
-        let page = PRListPage.allCases.first { $0.holds(row) } ?? .mine
+        let page: PRListPage = (row.isReviewRequest || row.isAnswered) ? .review : .mine
         let mergedRow = row.with(status.with(list: "merged", mergedAt: Date.now.ISO8601Format()))
         sampleMerged[page, default: []].insert(mergedRow, at: 0)
         merged[page] = (sampleMerged[page] ?? []) + samples.merged(reviewed: page == .review)
@@ -315,6 +317,7 @@ final class PRsModel {
         }
         askAwayFollows = [:]
         askActivities = [:]
+        localAskChats = [:]
         openAskWindows = [:]
         openAskWindowTokens = [:]
         saveAnswers([:])

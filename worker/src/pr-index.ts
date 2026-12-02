@@ -109,6 +109,13 @@ import {
   writeCarriedIndexState,
 } from "./carry";
 import {
+  createAskChatActivityTable,
+  forgetAskChatActivityOf,
+  pruneAskChatActivity,
+  recordAskChat,
+  syncAskChatsFromR2,
+} from "./ask-index";
+import {
   createReviewedKeyLinesTable,
   forgetReviewedKeyLinesOf,
   markKeyLine,
@@ -157,7 +164,9 @@ const CHANGE_REQUEST_CHECKS_PER_PASS = 3;
 const CHANGE_REQUEST_CHECK_STALE_MS = 10 * 60_000;
 const CHANGE_REQUEST_CHECK_MAX_ATTEMPTS = 2;
 /** Raise it when what a row or detail holds changes shape: every held PR is then read again, once. */
-const ROW_SHAPE = 19;
+const ROW_SHAPE = 20;
+/** How often `PrIndex` reconciles Ask chat markers from R2 `ask/` metadata (`ask-index.ts`). */
+const ASK_CHATS_SYNC_MS = 10 * 60_000;
 /** The retention sweep (`retention.ts`) runs at most this often. */
 const RETENTION_SWEEP_MS = 86_400_000;
 const LIST_ORDER = "CASE list WHEN 'mine' THEN 1 ELSE 0 END, updated_at DESC";
@@ -196,6 +205,8 @@ export interface Row {
   ticket: Ticket | null;
   /** Open-PR stack membership across the repo, when this PR belongs to a stack of size >= 2. */
   stack?: PullRequestStack;
+  /** ISO-8601 timestamp of the latest Ask AI activity on this PR, when the viewer has sent at least one Ask message. */
+  askChatAt?: string;
 }
 
 /**
@@ -227,6 +238,7 @@ export class PrIndex extends DurableObject<Env> {
     createHeldAlertsTable(this.sql);
     createPushRegistrationsTable(this.sql);
     createReviewedKeyLinesTable(this.sql);
+    createAskChatActivityTable(this.sql);
     createTicketsTable(this.sql);
     createMarkTables(this.sql);
     createGitHubCacheTable(this.sql);
@@ -241,7 +253,13 @@ export class PrIndex extends DurableObject<Env> {
     }
   }
 
-  rows(): { prs: Row[]; synced_at: number } {
+  async rows(): Promise<{ prs: Row[]; synced_at: number }> {
+    if (
+      this.meta("ask_chats_synced_at") === 0 &&
+      this.sql.exec("SELECT 1 FROM pull_requests LIMIT 1").toArray().length > 0
+    ) {
+      await this.syncAskChatsFromBucket(Date.now());
+    }
     return { prs: this.selectRows(`ORDER BY ${LIST_ORDER}`), synced_at: this.meta("synced_at") };
   }
 
@@ -249,41 +267,51 @@ export class PrIndex extends DurableObject<Env> {
   private selectRows(rest: string, ...bindings: unknown[]): Row[] {
     const rows = this.sql
       .exec<
-        Omit<Row, "status" | "ticket" | "tickets" | "stack"> & {
+        Omit<Row, "status" | "ticket" | "tickets" | "stack" | "askChatAt"> & {
           status: string | null;
           ticket: string | null;
           tickets: string | null;
           stack: string | null;
           change_request_key: string | null;
           change_request_state: string | null;
+          ask_chat_at: number | null;
         }
       >(
-        `SELECT repo, number, title, head,
-      revision, diff_state AS diff, COALESCE(detail_version, NULLIF(version, ''), updated_at) AS detail, status,
-      CASE WHEN key_lines_ready = head THEN ${DEFAULT_CONTEXT} END AS keyLines, ticket, tickets, stack,
-      change_request_key, change_request_state
-      FROM pull_requests ${rest}`,
+        `SELECT pull_requests.repo, pull_requests.number, pull_requests.title, pull_requests.head,
+      pull_requests.revision, pull_requests.diff_state AS diff,
+      COALESCE(pull_requests.detail_version, NULLIF(pull_requests.version, ''), pull_requests.updated_at) AS detail,
+      pull_requests.status,
+      CASE WHEN pull_requests.key_lines_ready = pull_requests.head THEN ${DEFAULT_CONTEXT} END AS keyLines,
+      pull_requests.ticket, pull_requests.tickets, pull_requests.stack,
+      pull_requests.change_request_key, pull_requests.change_request_state,
+      ask_chat_activity.at AS ask_chat_at
+      FROM pull_requests
+      LEFT JOIN ask_chat_activity ON ask_chat_activity.pr_id = lower(pull_requests.id)
+      ${rest}`,
         ...bindings,
       )
       .toArray();
-    return rows.map(({ stack: rawStack, change_request_key, change_request_state, ...row }) => {
-      const stack = parseStoredStack(rawStack);
-      const parsedStatus = parseRowStatus(row.status);
-      const changeRequest = attachStoredChangeRequestCheck(
-        parsedStatus?.changeRequest,
-        change_request_key,
-        change_request_state,
-      );
-      const status =
-        parsedStatus && changeRequest ? { ...parsedStatus, changeRequest } : parsedStatus;
-      return {
-        ...row,
-        status,
-        ticket: parseStoredTicket(row.ticket),
-        tickets: parseStoredTickets(row.tickets),
-        ...(stack ? { stack } : {}),
-      };
-    });
+    return rows.map(
+      ({ stack: rawStack, change_request_key, change_request_state, ask_chat_at, ...row }) => {
+        const stack = parseStoredStack(rawStack);
+        const parsedStatus = parseRowStatus(row.status);
+        const changeRequest = attachStoredChangeRequestCheck(
+          parsedStatus?.changeRequest,
+          change_request_key,
+          change_request_state,
+        );
+        const status =
+          parsedStatus && changeRequest ? { ...parsedStatus, changeRequest } : parsedStatus;
+        return {
+          ...row,
+          status,
+          ticket: parseStoredTicket(row.ticket),
+          tickets: parseStoredTickets(row.tickets),
+          ...(stack ? { stack } : {}),
+          ...(ask_chat_at !== null ? { askChatAt: new Date(ask_chat_at).toISOString() } : {}),
+        };
+      },
+    );
   }
 
   /**
@@ -595,8 +623,12 @@ export class PrIndex extends DurableObject<Env> {
       }
     }
     await this.refreshTicketsOf(env, now);
+    if (now - this.meta("ask_chats_synced_at") >= ASK_CHATS_SYNC_MS) {
+      await this.syncAskChatsFromBucket(now);
+    }
     this.sql.exec("DELETE FROM alerts WHERE at < ?", now - ALERTS_KEPT_MS);
     pruneReviewedKeyLines(this.sql, now);
+    pruneAskChatActivity(this.sql, now);
     pruneGitHubCache(this.sql, now);
     await this.sweepIfDue(env, now);
     await this.pushIfDue(now);
@@ -903,6 +935,36 @@ export class PrIndex extends DurableObject<Env> {
     }
     for (const repo of repos) {
       forgetReviewedKeyLinesOf(this.sql, repo);
+      forgetAskChatActivityOf(this.sql, repo);
+    }
+  }
+
+  /** Records Ask AI message activity on a PR so `GET /prs` reflects Active reviews without R2 reads. */
+  markAskChat(id: PrId, at: number): void {
+    if (!recordAskChat(this.sql, id, at)) {
+      return;
+    }
+    const held = this.sql
+      .exec<{ id: string }>("SELECT id FROM pull_requests WHERE lower(id) = lower(?)", id)
+      .toArray();
+    if (held.length > 0) {
+      this.sql.exec("UPDATE pull_requests SET changed_at = ? WHERE lower(id) = lower(?)", at, id);
+      this.setMeta("changed_at", at);
+    }
+  }
+
+  /** Backfills/reconciles existing Ask chat markers from R2 `ask/` listing metadata (zero `R2.get()` calls). */
+  private async syncAskChatsFromBucket(now: number): Promise<void> {
+    const userId = this.meta("user_id");
+    const prefix = userId ? `users/${userId}/` : "";
+    try {
+      const result = await syncAskChatsFromR2(this.sql, this.env.DIFFS, prefix);
+      this.setMeta("ask_chats_synced_at", now);
+      if (result.updated > 0) {
+        this.setMeta("changed_at", now);
+      }
+    } catch (error) {
+      this.addEvent("ask_chats_sync_failed", { error: String(error) });
     }
   }
 

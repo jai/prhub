@@ -70,6 +70,9 @@
             askStatus(arguments, in: environment)
             seedQuickLabels(arguments, in: resources.defaults)
             seedTicketWarningLabels(arguments, in: resources.defaults)
+            if arguments.contains("-PRHubActiveReviews") {
+                resources.defaults.set("active", forKey: "prListPage")
+            }
             if let chat = UserDefaults.standard.string(forKey: "PRHubFeedbackPush") {
                 environment.openFeedbackChat(chat)
             }
@@ -127,6 +130,9 @@
             }
             if arguments.contains("-PRHubStackedPRs") {
                 samples = Self.stackedSamples(from: samples)
+            }
+            if arguments.contains("-PRHubActiveReviews") {
+                samples = Self.activeReviewSamples(from: samples)
             }
             if arguments.contains("-PRHubSlowReview") {
                 samples.reviewDelay = .seconds(10)
@@ -216,6 +222,65 @@
                 samples: mapped, mergedReviewed: base.mergedReviewed, mergedMine: base.mergedMine,
                 answersOnPhone: base.answersOnPhone
             )
+        }
+
+        /// Generic `acme/*` Active reviews fixture for `-PRHubActiveReviews`: seeds Ask AI timestamps and chats on
+        /// two open, unapproved PRs (`acme/web#412`, `acme/mobile#57`) plus an approved PR (`acme/web#405`) to verify
+        /// approved PRs stay excluded from Active reviews.
+        private static func activeReviewSamples(from base: PRSampleSet) -> PRSampleSet {
+            let twelveMinutesAgo = Date.now.addingTimeInterval(-12 * 60).ISO8601Format()
+            let twoHoursAgo = Date.now.addingTimeInterval(-2 * 3600).ISO8601Format()
+            let thirtyMinutesAgo = Date.now.addingTimeInterval(-30 * 60).ISO8601Format()
+            let mapped: [PRSampleSet.Sample] = base.samples.map { sample in
+                var row = sample.row
+                if row.repo == "acme/web", row.number == 412 {
+                    row.askChatAt = twelveMinutesAgo
+                } else if row.repo == "acme/mobile", row.number == 57 {
+                    row.askChatAt = twoHoursAgo
+                } else if row.repo == "acme/web", row.number == 405 {
+                    row.askChatAt = thirtyMinutesAgo
+                } else {
+                    return sample
+                }
+                return PRSampleSet.Sample(
+                    row: row, detail: sample.detail, diff: sample.diff, keyLines: sample.keyLines,
+                    changeRequestCheck: sample.changeRequestCheck, files: sample.files
+                )
+            }
+            var result = PRSampleSet(
+                samples: mapped, mergedReviewed: base.mergedReviewed, mergedMine: base.mergedMine,
+                answersOnPhone: base.answersOnPhone
+            )
+            result.askChats[PullRequestRef(repo: "acme/web", number: 412)] = PRAskChat(
+                messages: [
+                    PRAskChat.Message(
+                        id: "ar-q1", role: "you",
+                        text: "Does the retry button guard against double-taps?", anchor: nil
+                    ),
+                    PRAskChat.Message(
+                        id: "ar-a1", role: "agent",
+                        text: "Yes, `retrying` disables the button while `retryPayment` is in flight, "
+                            + "though a thrown error currently leaves it disabled.",
+                        anchor: nil
+                    ),
+                ],
+                isWorking: false, activity: nil, problem: nil, costCents: 8
+            )
+            result.askChats[PullRequestRef(repo: "acme/mobile", number: 57)] = PRAskChat(
+                messages: [
+                    PRAskChat.Message(
+                        id: "ar-q2", role: "you",
+                        text: "Did the latest commit debounce cart writes?", anchor: nil
+                    ),
+                    PRAskChat.Message(
+                        id: "ar-a2", role: "agent",
+                        text: "Not yet — `saveCart()` still writes synchronously on every quantity change.",
+                        anchor: nil
+                    ),
+                ],
+                isWorking: false, activity: nil, problem: nil, costCents: 6
+            )
+            return result
         }
 
         /// The hosted Worker's stand-in: sign-in, sign-out, Delete Account and the Anthropic key answer at once, and the
