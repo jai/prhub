@@ -16,7 +16,9 @@ import { bodyOf, parseFinishInput, parseSender } from "./boundary.ts";
 import { askQueueName, type Env, isSet } from "./env.ts";
 import { type AccountApi, accountOf, userObjectName } from "./account-of.ts";
 import type { Fingerprint, RepoFullName, Sha } from "./ids.ts";
+import { appJwt } from "./app-token.ts";
 import {
+  type AppJwtMint,
   type InstallationAccount,
   type InstallationApi,
   parseAppDelivery,
@@ -169,6 +171,8 @@ export interface HostedServices {
   limitIp(ipHash: string, checks: LimitCheck[], key: string, now: number): Promise<LimitDecision>;
   limits: Limits;
   anthropic: AnthropicApi;
+  /** Mints a GitHub App JWT when the Worker holds the App's private key, for org-installation reconciliation. */
+  mintAppJwt?: AppJwtMint;
   fetch: Fetch;
   now(): number;
 }
@@ -296,6 +300,12 @@ export function servicesOf(env: Env): HostedServices {
     },
     limits: limitsOf(env),
     anthropic: { check: checkAnthropicKey, provisionAsk: createAskResources },
+    ...(canMintInstallationTokens(env)
+      ? {
+          mintAppJwt: () =>
+            appJwt({ id: env.GITHUB_APP_ID ?? "", key: env.GITHUB_APP_PRIVATE_KEY ?? "" }),
+        }
+      : {}),
     fetch: (input, init) => fetch(input, init),
     now: () => Date.now(),
   };
@@ -458,14 +468,17 @@ export async function callbackRoute(
   const index = services.index(userId);
   waitUntil(
     (async () => {
-      await index.bindUser(user.id);
-      await syncInstallations(
-        services.account(userId),
-        services.installation,
-        services.fetch,
-        services.now(),
-        0,
-      );
+      await Promise.all([
+        index.bindUser(user.id),
+        syncInstallations(
+          services.account(userId),
+          services.installation,
+          services.fetch,
+          services.now(),
+          0,
+          services.mintAppJwt,
+        ),
+      ]);
       await index.tick(services.now());
     })().catch((error: unknown) => console.error("sign-in: first sync failed", error)),
   );
@@ -613,6 +626,7 @@ export async function hostedWebhook(
           services.fetch,
           now,
           0,
+          services.mintAppJwt,
         ).catch((error: unknown) => console.error("installation sync failed", error)),
       );
     }
@@ -917,6 +931,7 @@ export async function configInstallations(
     services.fetch,
     services.now(),
     gapMs,
+    services.mintAppJwt,
   ).catch((error: unknown) => console.error("installation sync failed", error));
   waitUntil(sync);
   if (!readsNow) {

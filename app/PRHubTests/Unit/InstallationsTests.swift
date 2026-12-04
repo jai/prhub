@@ -38,10 +38,10 @@ struct InstallationsTests {
         #expect(unread.installations == nil)
     }
 
-    /// Settings' GitHub access, one line an account: which repositories, and Suspended where GitHub suspended the App.
+    /// Settings' GitHub access, one line an account: which repositories, and Connected or Suspended.
     @Test func eachInstallationSaysItsReposAndWhetherItIsSuspended() {
-        #expect(Self.own.spokenWords == "octocat, All repositories")
-        #expect(Self.acme.spokenWords == "acme, 2 repositories")
+        #expect(Self.own.spokenWords == "octocat, All repositories, Connected")
+        #expect(Self.acme.spokenWords == "acme, 2 repositories, Connected")
         #expect(Self.initech.spokenWords == "initech, All repositories, Suspended")
     }
 

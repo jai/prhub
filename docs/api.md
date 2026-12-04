@@ -1141,14 +1141,18 @@ A signed-in session's config also names the installations of the PRHub App that 
 
 The list is what the last [installation sync](#webhook-routing) read: at sign-in, on app open every
 `installation_sync_on_open_minutes`, every `installation_sync_hours`, and at once for the person who installed,
-uninstalled, suspended or changed the repos of an installation (its webhook). The config reads GitHub before it
-answers, and answers with that read, when a list it held could be wrong: the first config of a new session, a list
-that is empty or not read yet, and `GET /device/config?fresh=1`, which the app sends when it comes back from GitHub's
-install or installation pages. Those reads are at most `installation_reads_now_per_minute`, spaced evenly, except a
-new session's first; one GitHub has not finished within 8 seconds goes on after the answer, which has the list as it
-was. `installations` is absent before the first sync and for a signed-out session. Orgs the person belongs to that have no installation are not listed: a GitHub
-App's user token lists only orgs where the App is installed (`GET /user/orgs`), and listing all of them would need a
-`read:org` OAuth scope the App does not ask for.
+uninstalled, suspended or changed the repos of an installation (its webhook). When the Worker holds the App's private
+key, sync also reconciles the person's `GET /user/orgs` memberships against `GET /orgs/{org}/installation` so orgs that
+already have the App installed appear even when `GET /user/installations` omits them. Discovered accounts are saved
+before repository pagination finishes so a first sign-in or Settings refresh answers right away. The config reads GitHub
+before it answers, and answers with that read, when a list it held could be wrong: the first config of a new session, a
+list that is empty or not read yet, and `GET /device/config?fresh=1`, which the app sends at sign-in, on manual refresh
+in Settings, and when it comes back from GitHub's install or installation pages. Those reads are at most
+`installation_reads_now_per_minute`, spaced evenly, except a new session's first; one GitHub has not finished within
+8 seconds goes on after the answer, which has the list as it was. `installations` is absent before the first sync and
+for a signed-out session. Orgs the person belongs to that have no installation are not listed: a GitHub App's user token
+lists only orgs where the App is installed (`GET /user/orgs`), and listing all of them would need a `read:org` OAuth
+scope the App does not ask for.
 
 Settings shows Delete Account when `hosted` is true. On the hosted Worker AI runs only on the person's own
 key: `features.key_lines` and `features.rewrite` are on once they gave it, and `features.ask_ai` once Ask's resources

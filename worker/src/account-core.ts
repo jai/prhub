@@ -73,8 +73,16 @@ const AiSchema = z.object({
     .nullable(),
 });
 
-/** The installations the person's token reached at the last sync (`installations.ts`), and when one was claimed. */
-const InstallationsSchema = z.object({ ids: z.array(z.string()), synced_at: z.number() });
+/**
+ * The installations the person's token reached at the last sync (`installations.ts`): `synced_at` is when a sync last
+ * finished (0 before the first), and `claimed_at` is when the last attempt started (used to space retries without
+ * hiding an unfinished first sync from `GET /device/config`).
+ */
+const InstallationsSchema = z.object({
+  ids: z.array(z.string()),
+  synced_at: z.number(),
+  claimed_at: z.number().optional(),
+});
 
 /** What the app shows of those installations (`GET /device/config`'s `installations`), kept apart from the ids. */
 const InstallationAccountsSchema = z.array(z.unknown());
@@ -475,19 +483,27 @@ export class AccountCore {
     return (await this.#readInstallations()).ids;
   }
 
-  /** When the last sync of the person's installations was claimed; 0 before the first. */
+  /** When the last sync of the person's installations completed; 0 before the first. */
   async installationSyncedAt(): Promise<number> {
     return (await this.#readInstallations()).synced_at;
   }
 
-  /** Whether a sync of the person's installations may run now: not within `gapMs` of the last. Claimed in one turn. */
+  /** Whether a sync of the person's installations may run now: not within `gapMs` of the last claim. Claimed in one turn. */
   async claimInstallationSync(now: number, gapMs: number): Promise<boolean> {
     const held = await this.#readInstallations();
-    if (!(await this.isSignedIn()) || now - held.synced_at < gapMs) {
+    const lastClaim = held.claimed_at ?? held.synced_at;
+    if (!(await this.isSignedIn()) || now - lastClaim < gapMs) {
       return false;
     }
-    await this.#deps.store.put(INSTALLATIONS, { ...held, synced_at: now });
+    await this.#deps.store.put(INSTALLATIONS, { ...held, claimed_at: now });
     return true;
+  }
+
+  /** Persists discovered installation summaries before full repo pagination finishes so Settings sees them right away. */
+  async setInstallationAccounts(accounts: InstallationAccount[]): Promise<void> {
+    if (await this.#read()) {
+      await this.#deps.store.put(INSTALLATION_ACCOUNTS, accounts);
+    }
   }
 
   async setInstallations(
@@ -496,7 +512,7 @@ export class AccountCore {
     accounts: InstallationAccount[],
   ): Promise<void> {
     if (await this.#read()) {
-      await this.#deps.store.put(INSTALLATIONS, { ids, synced_at: now });
+      await this.#deps.store.put(INSTALLATIONS, { ids, synced_at: now, claimed_at: now });
       await this.#deps.store.put(INSTALLATION_ACCOUNTS, accounts);
     }
   }

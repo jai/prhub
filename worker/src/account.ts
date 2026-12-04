@@ -13,8 +13,10 @@ import {
   type TokenAnswer,
 } from "./account-core.ts";
 import type { GitHubUser, TokenGrant } from "./boundary.ts";
+import { appJwt } from "./app-token.ts";
 import type { Env } from "./env.ts";
 import {
+  canMintInstallationTokens,
   canSee,
   installationOf,
   keyringOf,
@@ -130,6 +132,10 @@ export class UserAccount extends DurableObject<Env> {
     return this.#core.claimInstallationSync(now, gapMs);
   }
 
+  setInstallationAccounts(accounts: InstallationAccount[]): Promise<void> {
+    return this.#core.setInstallationAccounts(accounts);
+  }
+
   setInstallations(ids: string[], now: number, accounts: InstallationAccount[]): Promise<void> {
     return this.#core.setInstallations(ids, now, accounts);
   }
@@ -159,12 +165,17 @@ export class UserAccount extends DurableObject<Env> {
     }
     if ((await this.#core.accessToken()).kind === "ok") {
       await index.tick(Date.now());
+      const mintAppJwt = canMintInstallationTokens(this.env)
+        ? () =>
+            appJwt({ id: this.env.GITHUB_APP_ID ?? "", key: this.env.GITHUB_APP_PRIVATE_KEY ?? "" })
+        : undefined;
       await syncInstallations(
         this.#core,
         (id) => installationOf(this.env, id),
         (input, init) => fetch(input, init),
         Date.now(),
         durationOf(limitsOf(this.env), LimitName.InstallationSyncHours),
+        mintAppJwt,
       ).catch((error: unknown) => console.error("installation sync failed", error));
     }
   }

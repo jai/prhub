@@ -298,7 +298,7 @@
             let defaults = resources.configurationDefaults
             let state = FakeAccount(arguments: arguments)
             if signedIn {
-                defaults.set(try? JSONEncoder().encode(state.config), forKey: WorkerConnection.configKey)
+                defaults.set(try? JSONEncoder().encode(state.config(fresh: false)), forKey: WorkerConnection.configKey)
             }
             let denied = arguments.contains("-PRHubSignInDenied")
             let hosted = WorkerConnection.Hosted(
@@ -331,7 +331,7 @@
                     pair: { _, _ in throw PairingClient.Failure.server("pairing_code_invalid", 401) },
                     save: { _ in }
                 ),
-                fetchConfig: { _ in state.config }, forgetSecret: {}, defaults: defaults, build: build,
+                fetchConfig: { fresh in state.config(fresh: fresh) }, forgetSecret: {}, defaults: defaults, build: build,
                 usage: UsageAnalytics(hasProject: false, sink: nil, defaults: defaults), hosted: hosted
             )
             let samples: PRSampleSet = arguments.contains("-PRHubHostedEmpty")
@@ -350,12 +350,13 @@
     private final class FakeAccount: Sendable {
         /// Where the PRHub App is installed for the person (`-PRHubInstallations`).
         enum Installations: Sendable {
-            case some, none, onReturn
+            case some, none, onReturn, onRefresh
 
             init(_ argument: String?) {
                 switch argument {
                 case "none": self = .none
                 case "onReturn": self = .onReturn
+                case "onRefresh": self = .onRefresh
                 default: self = .some
                 }
             }
@@ -367,6 +368,7 @@
             var anthropicKey: Bool
             var installations: Installations
             var hasLeft = false
+            var hasRefreshed = false
         }
 
         private let state: Mutex<State>
@@ -399,16 +401,22 @@
             account: "initech", accountType: .organization, installationID: 303, repositorySelection: .all, suspended: true
         )
 
-        private static func installations(_ state: State) -> [GitHubInstallation] {
+        private static func installations(_ state: State) -> [GitHubInstallation]? {
             switch state.installations {
             case .some: [own, acme, initech]
             case .none: []
             case .onReturn: state.hasLeft ? [own, acme] : [own]
+            case .onRefresh: state.hasRefreshed ? [own, acme] : nil
             }
         }
 
-        var config: DeviceConfig {
-            let now = state.withLock { $0 }
+        func config(fresh: Bool) -> DeviceConfig {
+            let now = state.withLock { state in
+                if fresh {
+                    state.hasRefreshed = true
+                }
+                return state
+            }
             let ai: Set<DeviceFeature> = now.anthropicKey ? [.keyLines, .rewrite, .askAI] : []
             return DeviceConfig(
                 features: ai.union([.push, .webhooks, .search]), login: PRSampleSet.prHubLogin, hosted: true,

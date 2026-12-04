@@ -17,6 +17,7 @@ export type AccountApi = Pick<
   | "linearCannotComment"
   | "installationIds"
   | "claimInstallationSync"
+  | "setInstallationAccounts"
   | "setInstallations"
   | "installationAccounts"
   | "installationSyncedAt"

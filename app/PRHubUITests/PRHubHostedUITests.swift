@@ -22,7 +22,12 @@ final class PRHubHostedUITests: PRHubUITestCase {
         app.go(to: .settings)
         let login = app.descendants(matching: .any)["prhub-account-login"]
         XCTAssertTrue(login.waitForExistence(timeout: 5))
-        XCTAssertTrue(app.descendants(matching: .any)["github-access-add-account"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["github-installation-octocat"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.descendants(matching: .any)["github-installation-acme"].exists)
+        let addAccount = app.descendants(matching: .any)["github-access-add-account"]
+        XCTAssertTrue(addAccount.exists)
+        XCTAssertEqual(addAccount.label, "Manage or install on more orgs")
+        XCTAssertTrue(app.buttons["github-access-refresh"].exists)
 
         let field = app.secureTextFields["prhub-anthropic-key-field"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -59,6 +64,24 @@ final class PRHubHostedUITests: PRHubUITestCase {
         wait(for: [left], timeout: 30)
         app.activate()
         XCTAssertTrue(acme.waitForExistence(timeout: 10), "the config is read again on the way back")
+    }
+
+    func testSettingsAutoDetectsInstalledOrgsAndShowsInstallCTAOnlyWhenNoneFound() {
+        app.launchArguments = ["-PRHubHosted", "-PRHubSettings", "-PRHubInstallations", "onRefresh"]
+        app.launch()
+        let acme = app.descendants(matching: .any)["github-installation-acme"]
+        XCTAssertTrue(acme.waitForExistence(timeout: 10), "Settings scans for already-installed orgs when unread")
+        XCTAssertTrue(acme.label.contains("Connected"))
+        let manage = app.descendants(matching: .any)["github-access-add-account"]
+        XCTAssertEqual(manage.label, "Manage or install on more orgs")
+        XCTAssertTrue(app.buttons["github-access-refresh"].exists)
+        app.terminate()
+
+        app.launchArguments = ["-PRHubHosted", "-PRHubSettings", "-PRHubInstallations", "none"]
+        app.launch()
+        XCTAssertTrue(app.descendants(matching: .any)["github-access-none"].waitForExistence(timeout: 10))
+        let install = app.descendants(matching: .any)["github-access-add-account"]
+        XCTAssertEqual(install.label, "Install PRHub App on your orgs")
     }
 
     // A picture for the test's result.

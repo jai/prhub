@@ -13,6 +13,7 @@ import {
   hostedAccountConfig,
 } from "../../src/hosted.ts";
 import { parseRepoFullName, type RepoFullName } from "../../src/ids.ts";
+import type { InstallationAccount } from "../../src/installations.ts";
 import { gitHubReserveOf, parseLimits, WorkerMode } from "../../src/limits.ts";
 import { pkceChallengeOf, randomToken } from "../../src/token-crypto.ts";
 import {
@@ -401,7 +402,7 @@ async function configOf(world: World, secret: string) {
   return hostedAccountConfig(
     auth.session,
     await world.services.account(auth.session.userId).installationAccounts(),
-  ) as { installations?: { account: string; suspended: boolean }[] };
+  ) as { installations?: InstallationAccount[] };
 }
 
 const accountsOf = async (world: World, secret: string) =>
@@ -644,6 +645,113 @@ test("a read GitHub doesn't answer in time leaves the config as the Worker holds
   assert.deepEqual(
     (await answer)?.map((entry) => entry.account),
     ["acme"],
+  );
+  vi.useRealTimers();
+});
+
+test("an in-flight sign-in sync claim after finish does not block the first /device/config read", async () => {
+  const world = hostedWorld();
+  world.github.installations.set(11, { account: "acme-org", repos: ["acme-org/api"] });
+  world.github.grant(ALICE, ["acme-org/api"]);
+  const alice = await signedInBeforeTheFirstRead(world, ALICE);
+  // Simulate callbackRoute's background sync claiming AFTER finish() minted the session while still waiting on GitHub.
+  world.clock.now += 500;
+  await world.services.account(String(ALICE.id)).claimInstallationSync(world.clock.now, 0);
+  world.clock.now += 50;
+  assert.deepEqual(
+    await liveConfigOf(world, alice),
+    ["acme-org"],
+    "claimed_at must not disguise an unfinished first sync as synced_at",
+  );
+});
+
+test("first /device/config returns discovered orgs immediately even when repository pagination times out", async () => {
+  const world = hostedWorld();
+  world.github.installations.set(11, { account: "acme-org", repos: ["acme-org/api"] });
+  world.github.grant(ALICE, ["acme-org/api"]);
+  const alice = await signedInBeforeTheFirstRead(world, ALICE);
+  const realFetch = world.services.fetch;
+  let reposAsked: (() => void) | undefined;
+  const reachedRepos = new Promise<void>((resolve) => {
+    reposAsked = resolve;
+  });
+  world.services.fetch = (input, init) => {
+    if (String(input).includes("/repositories")) {
+      reposAsked?.();
+      return new Promise(() => {});
+    }
+    return realFetch(input, init);
+  };
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const request = new Request(`${ORIGIN}/device/config`, bearer(alice));
+  const auth = await authenticate(request, world.workerEnv, world.services);
+  assert.ok("env" in auth);
+  const answer = configInstallations(request, auth.session, world.services, () => {});
+  await reachedRepos;
+  vi.advanceTimersByTime(8_000);
+  assert.deepEqual(
+    (await answer)?.map((entry) => entry.account),
+    ["acme-org"],
+    "discovered accounts are persisted before repository pagination finishes",
+  );
+  vi.useRealTimers();
+});
+
+test("a 403 on one installation's repositories keeps all other installations syncing and visible", async () => {
+  const world = hostedWorld();
+  world.github.installations.set(11, { account: "acme-org", repos: ["acme-org/api"] });
+  world.github.installations.set(22, {
+    account: "globex-org",
+    repos: ["globex-org/web"],
+    selection: "selected",
+  });
+  world.github.grant(ALICE, ["acme-org/api", "globex-org/web"]);
+  world.github.installationRepoStatus.set(22, 403);
+  const alice = await signIn(world, ALICE);
+  const listed = (await configOf(world, alice)).installations;
+  assert.deepEqual(
+    listed?.map((entry) => entry.account),
+    ["acme-org", "globex-org"],
+    "a 403 on one org's repositories does not drop the user's installations",
+  );
+  assert.equal(
+    (await world.installations.get("11")?.members())?.has(String(ALICE.id)),
+    true,
+    "the accessible org still joins webhook routing",
+  );
+});
+
+test("login reconciles user org memberships against installed orgs even when /user/installations omits them", async () => {
+  const world = hostedWorld({ GITHUB_APP_ID: "123", GITHUB_APP_PRIVATE_KEY: "pem" });
+  world.github.installations.set(11, {
+    account: "acme-org",
+    repos: ["acme-org/private-repo"],
+    selection: "selected",
+  });
+  world.github.installations.set(99, { account: "secret-org", repos: ["secret-org/app"] });
+  // Alice belongs to acme-org and not-installed-org, but has no grant on acme-org/private-repo so
+  // GET /user/installations alone returns [].
+  world.github.addOrgs(ALICE, ["acme-org", "not-installed-org"]);
+  const alice = await signIn(world, ALICE);
+  const listed = (await configOf(world, alice)).installations;
+  assert.deepEqual(
+    listed?.map((entry) => ({
+      account: entry.account,
+      account_type: entry.account_type,
+      installation_id: entry.installation_id,
+      repository_selection: entry.repository_selection,
+      suspended: entry.suspended,
+    })),
+    [
+      {
+        account: "acme-org",
+        account_type: "Organization",
+        installation_id: 11,
+        repository_selection: "selected",
+        suspended: false,
+      },
+    ],
+    "only orgs the user belongs to where the App is installed are surfaced; secret-org is never exposed",
   );
 });
 

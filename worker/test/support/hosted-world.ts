@@ -66,6 +66,10 @@ export class FakeGitHub {
   readonly installations = new Map<number, FakeInstallation>();
   /** The repos each person can see, by user id. */
   readonly access = new Map<number, Set<string>>();
+  /** Organizations each person belongs to (`GET /user/orgs`), by user id. */
+  readonly orgs = new Map<number, Set<string>>();
+  /** Per-installation status overrides for `GET /user/installations/{id}/repositories` (e.g. 403 SAML SSO). */
+  readonly installationRepoStatus = new Map<number, number>();
   /** Extra headers on every API answer, for rate limits. */
   headers: Record<string, string> = {};
 
@@ -94,13 +98,36 @@ export class FakeGitHub {
     if (url.startsWith("https://api.github.com/applications/") && method === "DELETE") {
       return new Response(null, { status: 204 });
     }
-    const owner = this.owners.get(asked.token);
     const answer = (body: unknown, status = 200) =>
       Response.json(body, { status, headers: this.headers });
+    const path = new URL(url).pathname;
+    const orgInstallation = /^\/orgs\/([^/]+)\/installation$/.exec(path);
+    if (orgInstallation && asked.token === "app-jwt") {
+      const login = decodeURIComponent(orgInstallation[1]).toLowerCase();
+      const match = [...this.installations].find(
+        ([, installation]) =>
+          (installation.type ?? "Organization") === "Organization" &&
+          installation.account.toLowerCase() === login,
+      );
+      if (!match) {
+        return answer({ message: "Not Found" }, 404);
+      }
+      const [id, installation] = match;
+      return answer({
+        id,
+        account: {
+          login: installation.account,
+          type: "Organization",
+          avatar_url: `https://avatars.githubusercontent.com/u/${id}?v=4`,
+        },
+        repository_selection: installation.selection ?? "all",
+        suspended_at: installation.suspended ? "2026-11-06T00:00:00Z" : null,
+      });
+    }
+    const owner = this.owners.get(asked.token);
     if (!owner) {
       return answer({ message: "Bad credentials" }, 401);
     }
-    const path = new URL(url).pathname;
     // A user token reaches a repo only where the App is installed, and only one the person can see.
     const sees = (repo: string) =>
       (this.access.get(owner.id)?.has(repo.toLowerCase()) ?? false) &&
@@ -109,6 +136,11 @@ export class FakeGitHub {
       );
     if (path === "/user") {
       return answer(owner);
+    }
+    if (path === "/user/orgs") {
+      const page = Number(new URL(url).searchParams.get("page") ?? "1");
+      const memberOrgs = [...(this.orgs.get(owner.id) ?? [])];
+      return answer(page === 1 ? memberOrgs.map((login) => ({ login })) : []);
     }
     if (path === "/user/installations") {
       const page = Number(new URL(url).searchParams.get("page") ?? "1");
@@ -134,7 +166,15 @@ export class FakeGitHub {
     }
     const repos = /^\/user\/installations\/(\d+)\/repositories$/.exec(path);
     if (repos) {
-      const installation = this.installations.get(Number(repos[1]));
+      const id = Number(repos[1]);
+      const overrideStatus = this.installationRepoStatus.get(id);
+      if (overrideStatus !== undefined) {
+        return answer(
+          { message: "Resource protected by organization SAML enforcement" },
+          overrideStatus,
+        );
+      }
+      const installation = this.installations.get(id);
       if (installation?.suspended) {
         return answer({ message: "This installation has been suspended" }, 403);
       }
@@ -160,6 +200,15 @@ export class FakeGitHub {
       held.add(repo.toLowerCase());
     }
     this.access.set(user.id, held);
+  }
+
+  /** Organizations a person belongs to (`GET /user/orgs`). */
+  addOrgs(user: FakeUser, logins: string[]): void {
+    const held = this.orgs.get(user.id) ?? new Set<string>();
+    for (const login of logins) {
+      held.add(login);
+    }
+    this.orgs.set(user.id, held);
   }
 
   refreshCalls(): number {
@@ -390,6 +439,9 @@ export function hostedWorld(
         return ASK_RESOURCES;
       },
     },
+    ...(vars.GITHUB_APP_ID && vars.GITHUB_APP_PRIVATE_KEY
+      ? { mintAppJwt: async () => "app-jwt" }
+      : {}),
     fetch: github.fetch,
     now: () => clock.now,
   };

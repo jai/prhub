@@ -205,16 +205,18 @@ const InstallationItem = z
     suspended_at: z.string().nullish(),
   })
   .loose();
+type ParsedInstallation = z.infer<typeof InstallationItem>;
 const InstallationsPage = z.object({ installations: z.array(InstallationItem) });
+const OrgsPage = z.array(z.object({ login: z.string() }).loose());
 
-function accountOf(
-  item: z.infer<typeof InstallationItem>,
-  repos: string[] | null,
-): InstallationAccount | null {
+/** Mints a short-lived GitHub App JWT for checking whether a user's org already has the App installed. */
+export type AppJwtMint = () => Promise<string>;
+
+function accountOf(item: ParsedInstallation, repos: string[] | null): InstallationAccount | null {
   const parsed = InstallationAccountSchema.safeParse({
     account: item.account?.login,
     account_type: item.account?.type,
-    avatar_url: item.account?.avatar_url,
+    avatar_url: item.account?.avatar_url ?? "",
     installation_id: item.id,
     repository_selection: item.repository_selection,
     ...(item.repository_selection === "selected" && repos ? { repo_count: repos.length } : {}),
@@ -224,12 +226,24 @@ function accountOf(
 }
 const ReposPage = z.object({ repositories: z.array(z.object({ full_name: z.string() }).loose()) });
 
-async function pages<Item>(
+type PagesResult<Item> =
+  | { kind: "ok"; items: Item[] }
+  | { kind: "inaccessible" }
+  | { kind: "transient" };
+
+function isInaccessibleStatus(response: Response): boolean {
+  if (response.status === 404 || response.status === 422) {
+    return true;
+  }
+  return response.status === 403 && response.headers.get("x-ratelimit-remaining") !== "0";
+}
+
+async function fetchPages<Item>(
   url: string,
   token: string,
   fetcher: Fetch,
   itemsOf: (body: unknown) => Item[] | null,
-): Promise<Item[] | null> {
+): Promise<PagesResult<Item>> {
   const items: Item[] = [];
   for (let page = 1; page <= MAX_PAGES; page += 1) {
     let response: Response;
@@ -238,38 +252,98 @@ async function pages<Item>(
         headers: { ...HEADERS, Authorization: `Bearer ${token}` },
       });
     } catch {
-      return null;
+      return { kind: "transient" };
     }
-    const found = response.ok ? itemsOf(await response.json().catch(() => null)) : null;
+    if (!response.ok) {
+      return isInaccessibleStatus(response) ? { kind: "inaccessible" } : { kind: "transient" };
+    }
+    const found = itemsOf(await response.json().catch(() => null));
     if (!found) {
-      return null;
+      return { kind: "transient" };
     }
     items.push(...found);
     if (found.length < 100) {
       break;
     }
   }
-  return items;
+  return { kind: "ok", items };
 }
 
-/** One installation the person's token reaches: its owner's login, the repos it sees there, and how the app shows it. */
-export interface ListedInstallation {
-  account: string | null;
-  /** Null for a suspended installation: GitHub lists no repos for it, and its membership stays as it was. */
-  repos: string[] | null;
-  /** Null for an installation that is no account of the person's to show (an enterprise's). */
-  summary: InstallationAccount | null;
+async function pages<Item>(
+  url: string,
+  token: string,
+  fetcher: Fetch,
+  itemsOf: (body: unknown) => Item[] | null,
+): Promise<Item[] | null> {
+  const result = await fetchPages(url, token, fetcher, itemsOf);
+  return result.kind === "ok" ? result.items : null;
 }
 
 /**
- * The installations a person's token can reach and, in each, the repos it can see: `GET /user/installations` and
- * `GET /user/installations/{id}/repositories`. Null when GitHub could not answer all of it, so nothing is dropped on a
- * partial answer.
+ * Reconciles org memberships returned by the user's own token (`GET /user/orgs`) against the App's installations
+ * (`GET /orgs/{org}/installation`). Only orgs confirmed by the user's token are checked, so nothing private is leaked,
+ * and orgs already present in `GET /user/installations` are skipped. Best-effort: returns `[]` on any error.
  */
-export async function listInstallations(
+async function reconcileUserOrgs(
+  token: string,
+  knownLogins: Set<string>,
+  knownIds: Set<number>,
+  fetcher: Fetch,
+  mintAppJwt: AppJwtMint,
+): Promise<ParsedInstallation[]> {
+  const orgs = await pages("https://api.github.com/user/orgs", token, fetcher, (body) => {
+    const parsed = OrgsPage.safeParse(body);
+    return parsed.success ? parsed.data : null;
+  });
+  if (!orgs || orgs.length === 0) {
+    return [];
+  }
+  const missing = [
+    ...new Map(
+      orgs
+        .map((org) => org.login.trim())
+        .filter((login) => login.length > 0 && !knownLogins.has(login.toLowerCase()))
+        .map((login) => [login.toLowerCase(), login]),
+    ).values(),
+  ];
+  if (missing.length === 0) {
+    return [];
+  }
+  let jwt: string;
+  try {
+    jwt = await mintAppJwt();
+  } catch {
+    return [];
+  }
+  const found = await Promise.all(
+    missing.map(async (org): Promise<ParsedInstallation | null> => {
+      try {
+        const response = await fetcher(
+          `https://api.github.com/orgs/${encodeURIComponent(org)}/installation`,
+          { headers: { ...HEADERS, Authorization: `Bearer ${jwt}` } },
+        );
+        if (!response.ok) {
+          return null;
+        }
+        const parsed = InstallationItem.safeParse(await response.json().catch(() => null));
+        return parsed.success && !knownIds.has(parsed.data.id) ? parsed.data : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return found.filter((item): item is ParsedInstallation => item !== null);
+}
+
+/**
+ * Discovers installations of the App for the signed-in user: `GET /user/installations`, plus best-effort org
+ * reconciliation (`GET /user/orgs` -> `GET /orgs/{org}/installation`) when `mintAppJwt` is available.
+ */
+async function discoverInstallations(
   token: string,
   fetcher: Fetch,
-): Promise<Map<string, ListedInstallation> | null> {
+  mintAppJwt?: AppJwtMint,
+): Promise<ParsedInstallation[] | null> {
   const installations = await pages(
     "https://api.github.com/user/installations",
     token,
@@ -282,39 +356,93 @@ export async function listInstallations(
   if (!installations) {
     return null;
   }
-  const listed = new Map<string, ListedInstallation>();
-  for (const installation of installations) {
-    if (installation.suspended_at) {
-      listed.set(String(installation.id), {
-        account: installation.account?.login ?? null,
-        repos: null,
-        summary: accountOf(installation, null),
-      });
-      continue;
-    }
-    const repos = await pages(
-      `https://api.github.com/user/installations/${installation.id}/repositories`,
-      token,
-      fetcher,
-      (body) => {
-        const parsed = ReposPage.safeParse(body);
-        return parsed.success
-          ? parsed.data.repositories.flatMap(({ full_name: name }) =>
-              parseRepoFullName(name) ? [name] : [],
-            )
-          : null;
-      },
-    );
-    if (!repos) {
-      return null;
-    }
-    listed.set(String(installation.id), {
-      account: installation.account?.login ?? null,
-      repos,
-      summary: accountOf(installation, repos),
-    });
+  if (!mintAppJwt) {
+    return installations;
   }
-  return listed;
+  const knownLogins = new Set(
+    installations
+      .map((item) => item.account?.login?.toLowerCase())
+      .filter((login): login is string => Boolean(login)),
+  );
+  const knownIds = new Set(installations.map((item) => item.id));
+  const reconciled = await reconcileUserOrgs(token, knownLogins, knownIds, fetcher, mintAppJwt);
+  return reconciled.length > 0 ? [...installations, ...reconciled] : installations;
+}
+
+/** One installation the person's token reaches: its owner's login, the repos it sees there, and how the app shows it. */
+export interface ListedInstallation {
+  account: string | null;
+  /** Null for a suspended or repo-inaccessible installation: its membership stays as it was. */
+  repos: string[] | null;
+  /** Null for an installation that is no account of the person's to show (an enterprise's). */
+  summary: InstallationAccount | null;
+}
+
+async function resolveInstallationRepos(
+  discovered: ParsedInstallation[],
+  token: string,
+  fetcher: Fetch,
+): Promise<Map<string, ListedInstallation> | null> {
+  const entries = await Promise.all(
+    discovered.map(async (installation): Promise<[string, ListedInstallation] | null> => {
+      if (installation.suspended_at) {
+        return [
+          String(installation.id),
+          {
+            account: installation.account?.login ?? null,
+            repos: null,
+            summary: accountOf(installation, null),
+          },
+        ];
+      }
+      const result = await fetchPages(
+        `https://api.github.com/user/installations/${installation.id}/repositories`,
+        token,
+        fetcher,
+        (body) => {
+          const parsed = ReposPage.safeParse(body);
+          return parsed.success
+            ? parsed.data.repositories.flatMap(({ full_name: name }) =>
+                parseRepoFullName(name) ? [name] : [],
+              )
+            : null;
+        },
+      );
+      if (result.kind === "transient") {
+        return null;
+      }
+      const repos = result.kind === "ok" ? result.items : null;
+      return [
+        String(installation.id),
+        {
+          account: installation.account?.login ?? null,
+          repos,
+          summary: accountOf(installation, repos),
+        },
+      ];
+    }),
+  );
+  if (entries.some((entry) => entry === null)) {
+    return null;
+  }
+  return new Map(entries.filter((entry): entry is [string, ListedInstallation] => entry !== null));
+}
+
+/**
+ * The installations a person's token can reach and, in each, the repos it can see: `GET /user/installations` and
+ * `GET /user/installations/{id}/repositories`. Null when GitHub could not answer all of it transiently, so nothing is
+ * dropped on a partial outage.
+ */
+export async function listInstallations(
+  token: string,
+  fetcher: Fetch,
+  mintAppJwt?: AppJwtMint,
+): Promise<Map<string, ListedInstallation> | null> {
+  const discovered = await discoverInstallations(token, fetcher, mintAppJwt);
+  if (!discovered) {
+    return null;
+  }
+  return resolveInstallationRepos(discovered, token, fetcher);
 }
 
 /** The parts of a person's account and of an installation that a sync needs. */
@@ -324,6 +452,8 @@ export interface SyncAccount {
   >;
   claimInstallationSync(now: number, gapMs: number): Promise<boolean> | boolean;
   installationIds(): Promise<string[]> | string[];
+  installationAccounts?(): Promise<InstallationAccount[] | null> | InstallationAccount[] | null;
+  setInstallationAccounts?(accounts: InstallationAccount[]): Promise<void> | void;
   setInstallations(
     ids: string[],
     now: number,
@@ -348,9 +478,9 @@ export interface InstallationApi {
 
 /**
  * Reads the person's installations with their own token, joins each one with the repos they can see there, and leaves
- * the ones they no longer reach. A suspended one is kept as it was: it routes nothing until `unsuspend`. What the app
- * shows of each is kept too, their own account first. False when it did not run: claimed too recently, signed out, or
- * GitHub did not answer.
+ * the ones they no longer reach. A suspended one is kept as it was: it routes nothing until `unsuspend`. Discovered
+ * accounts are saved as soon as `/user/installations` answers so a first sign-in or Settings check never stalls on
+ * repository pagination. False when it did not complete: claimed too recently, signed out, or GitHub did not answer.
  */
 export async function syncInstallations(
   account: SyncAccount,
@@ -358,6 +488,7 @@ export async function syncInstallations(
   fetcher: Fetch,
   now: number,
   gapMs: number,
+  mintAppJwt?: AppJwtMint,
 ): Promise<boolean> {
   if (!(await account.claimInstallationSync(now, gapMs))) {
     return false;
@@ -366,21 +497,39 @@ export async function syncInstallations(
   if (answer.kind !== "ok" || !("token" in answer)) {
     return false;
   }
-  const listed = await listInstallations(answer.token, fetcher);
+  const discovered = await discoverInstallations(answer.token, fetcher, mintAppJwt);
+  if (!discovered) {
+    return false;
+  }
+  if (account.setInstallationAccounts) {
+    const initialAccounts = sortedAccounts(
+      discovered.flatMap((item) => {
+        const summary = accountOf(item, null);
+        return summary ? [summary] : [];
+      }),
+      answer.login,
+    );
+    const held = account.installationAccounts ? await account.installationAccounts() : null;
+    if (held === null || (held.length === 0 && initialAccounts.length > 0)) {
+      await account.setInstallationAccounts(initialAccounts);
+    }
+  }
+  const listed = await resolveInstallationRepos(discovered, answer.token, fetcher);
   if (!listed) {
     return false;
   }
   const member = { user_id: answer.userId, login: answer.login };
-  for (const [id, { account: owner, repos }] of listed) {
-    if (repos) {
-      await installation(id).join(member, repos, owner, now);
-    }
-  }
-  for (const id of await account.installationIds()) {
-    if (!listed.has(id)) {
-      await installation(id).leave(answer.userId);
-    }
-  }
+  await Promise.all(
+    [...listed].map(async ([id, { account: owner, repos }]) => {
+      if (repos) {
+        await installation(id).join(member, repos, owner, now);
+      }
+    }),
+  );
+  const previousIds = await account.installationIds();
+  await Promise.all(
+    previousIds.filter((id) => !listed.has(id)).map((id) => installation(id).leave(answer.userId)),
+  );
   const accounts = [...listed.values()].flatMap(({ summary }) => (summary ? [summary] : []));
   await account.setInstallations([...listed.keys()], now, sortedAccounts(accounts, answer.login));
   return true;

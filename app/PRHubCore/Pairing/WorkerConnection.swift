@@ -220,6 +220,17 @@ public final class WorkerConnection {
         isCheckingInstallations = false
     }
 
+    /// Re-scans GitHub App installations on the hosted Worker (`?fresh=1`) while showing the checking indicator.
+    public func refreshInstallations() async {
+        guard host != nil, isHosted, !isCheckingInstallations else {
+            return
+        }
+        hasLeftForGitHub = false
+        isCheckingInstallations = true
+        await readConfig(fresh: true)
+        isCheckingInstallations = false
+    }
+
     /// A link about to open outside the app: one to the GitHub App's install or installation pages makes the next
     /// foreground's config fresh, as GitHub does not always send the browser back.
     public func leavesForGitHub(_ url: URL) {
@@ -308,7 +319,7 @@ public final class WorkerConnection {
             phase = .signInFailed(.keychain)
             return nil
         }
-        await readConfig()
+        await readConfig(fresh: true)
         isSignedOutOfGitHub = config?.account?.state == .signedOut
         host = hosted.worker.host()
         phase = .idle

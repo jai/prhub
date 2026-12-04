@@ -127,26 +127,18 @@ struct PRHubSettingsView: View {
                 reviewAlertsLine
             }
         }
-        if connection.config?.installations != nil || connection.isCheckingInstallations {
-            GitHubAccessBlock(
-                appName: "PRHub", installations: connection.config?.installations ?? [],
-                installURL: PRHubBuild.appInstallURL, isChecking: connection.isCheckingInstallations
-            )
-            .environment(\.openURL, leavingForGitHub)
-        } else {
-            PRPageBlock(
-                "GitHub access",
-                note: "PRHub sees PRs only where the PRHub GitHub App is installed. An org owner installs it; a member "
-                    + "can ask for it on the same page."
-            ) {
-                Link(destination: PRHubBuild.appInstallURL) {
-                    Label("Install PRHub App on your orgs", systemImage: AppIcon.installApp.symbol)
-                        .labelStyle(.iconText)
-                }
-                .buttonStyle(PRButtonStyle(.secondary))
-                .accessibilityIdentifier("prhub-install-app")
+        GitHubAccessBlock(
+            appName: "PRHub",
+            installations: connection.config?.installations ?? [],
+            installURL: PRHubBuild.appInstallURL,
+            isChecking: connection.isCheckingInstallations,
+            onRefresh: { await connection.refreshInstallations() }
+        )
+        .environment(\.openURL, leavingForGitHub)
+        .task(id: connection.config?.account?.login) {
+            if connection.config?.installations == nil {
+                await connection.refreshInstallations()
             }
-            .environment(\.openURL, leavingForGitHub)
         }
         AccountKeySection(provider: .anthropic, connection: connection)
         AccountKeySection(provider: .linear, connection: connection)

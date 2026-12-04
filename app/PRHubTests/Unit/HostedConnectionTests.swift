@@ -120,7 +120,29 @@ struct HostedConnectionTests {
         #expect(connection.host == "prhub.example.workers.dev")
         #expect(connection.isHosted && !connection.showsOnboarding && !connection.needsSignInAgain)
         #expect(connection.config?.account?.login == "octocat")
+        #expect(fake.configReads.with { $0 } == [true], "sign-in asks for fresh installations at once")
         #expect(connection.phase == .idle)
+    }
+
+    @Test func refreshInstallationsReadsConfigFreshWhileShowingChecking() async throws {
+        let fake = Fake()
+        let connection = try makeConnection(fake, paired: true)
+        fake.holdsConfig.with { $0 = true }
+        let reading = Task { await connection.refreshInstallations() }
+        defer {
+            reading.cancel()
+            fake.configStarted.continuation.finish()
+            fake.configRelease.continuation.finish()
+        }
+        for await _ in fake.configStarted.stream {
+            break
+        }
+        #expect(connection.isCheckingInstallations, "Checking GitHub while Settings re-scans installations")
+        fake.holdsConfig.with { $0 = false }
+        fake.configRelease.continuation.yield(())
+        await reading.value
+        #expect(fake.configReads.with { $0 } == [true])
+        #expect(!connection.isCheckingInstallations)
     }
 
     @Test func backFromGitHubsInstallPagesTheConfigIsReadFreshOnceWhileItSaysChecking() async throws {
