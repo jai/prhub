@@ -9,18 +9,24 @@ struct PRStatusCard: View {
     let folds: FoldSet
     @State private var isConfirmingMerge = false
 
+    /// Reads the session's live detail directly via `@Observable` so status and reviewer updates always redraw
+    /// immediately even when `LazyVStack` defers pushing a new `detail` value while a popover or sheet is presented.
+    private var liveDetail: PullRequestDetail {
+        session.content?.detail ?? detail
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !detail.listedChecks.isEmpty {
+            if !liveDetail.listedChecks.isEmpty {
                 Button { folds.toggle("checks") } label: {
-                    row(symbol: symbol, color: color, text: detail.checksSummary, isCollapsed: !isOpen)
+                    row(symbol: symbol, color: color, text: liveDetail.checksSummary, isCollapsed: !isOpen)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("checks-header")
                 .accessibilityValue(isOpen ? "open" : "collapsed")
                 if isOpen {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(detail.checkGroups) { PRCheckLines(group: $0, folds: folds) }
+                        ForEach(liveDetail.checkGroups) { PRCheckLines(group: $0, folds: folds) }
                     }
                     .transition(.fold)
                 }
@@ -42,11 +48,11 @@ struct PRStatusCard: View {
 
     /// PolicyBot's word decides, where the repo has it. GitHub's clean state alone is not an approval.
     private var isReadyToMerge: Bool {
-        ["CLEAN", "HAS_HOOKS"].contains(detail.mergeState) && (detail.policy?.state ?? "approved") == "approved"
+        ["CLEAN", "HAS_HOOKS"].contains(liveDetail.mergeState) && (liveDetail.policy?.state ?? "approved") == "approved"
     }
 
     private var mergeTitle: String {
-        switch detail.mergeMethod {
+        switch liveDetail.mergeMethod {
         case "SQUASH": "Squash and merge"
         case "REBASE": "Rebase and merge"
         default: "Merge"
@@ -55,13 +61,13 @@ struct PRStatusCard: View {
 
     /// Nothing for a PR that is merged or closed: its row says so.
     @ViewBuilder private var mergeAction: some View {
-        if detail.state == "merged" || detail.state == "closed" {
+        if liveDetail.state == "merged" || liveDetail.state == "closed" {
             EmptyView()
         } else if session.isMerged {
             Text("Merged")
                 .font(.appFootnote.weight(.semibold))
                 .foregroundStyle(Color.toneMerged)
-        } else if detail.mergeState == "BEHIND" {
+        } else if liveDetail.mergeState == "BEHIND" {
             Button(session.isUpdatingBranch ? "Updating…" : "Update") { Task { await session.updateBranch() } }
                 .buttonStyle(PRButtonStyle(.secondary))
                 .disabled(session.isUpdatingBranch)
@@ -76,8 +82,9 @@ struct PRStatusCard: View {
 
     /// Who is on the review, as GitHub shows it. Nothing here counts them: that is PolicyBot's job.
     @ViewBuilder private var reviewers: some View {
-        let people = session.shownReviewers(in: detail)
-        let canAdd = session.offersAddReviewer(in: detail)
+        let current = liveDetail
+        let people = session.shownReviewers(in: current)
+        let canAdd = session.offersAddReviewer(in: current)
         let isOpen = folds.isFlipped("reviewers")
         if people.isEmpty, !isOpen {
             row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: nil)
@@ -103,7 +110,7 @@ struct PRStatusCard: View {
                             .padding(.vertical, PRStyle.listRowPadding)
                             .accessibilityIdentifier("pr-reviewers-none")
                     } else {
-                        ForEach(people) { reviewer($0) }
+                        ForEach(people) { reviewer($0, in: current) }
                     }
                     if !session.reviewerEditing.isShowing, let problem = session.reviewerEditing.problem {
                         Text(problem)
@@ -114,7 +121,7 @@ struct PRStatusCard: View {
                             .accessibilityIdentifier("pr-reviewers-problem")
                             .transition(.fold)
                     }
-                    let policyURL = detail.policy?.url.flatMap(URL.init(string:))
+                    let policyURL = current.policy?.url.flatMap(URL.init(string:))
                     if canAdd || policyURL != nil {
                         HStack(spacing: Space.sm) {
                             if canAdd {
@@ -133,10 +140,10 @@ struct PRStatusCard: View {
         }
     }
 
-    private func reviewer(_ person: PullRequestDetail.Reviewer) -> some View {
+    private func reviewer(_ person: PullRequestDetail.Reviewer, in current: PullRequestDetail) -> some View {
         let state = reviewerStatus(for: person.state)
-        let canRemove = session.canRemoveReviewer(person, in: detail)
-        let canReRequest = !person.isPending && !person.isTeam && session.offersAddReviewer(in: detail)
+        let canRemove = session.canRemoveReviewer(person, in: current)
+        let canReRequest = !person.isPending && !person.isTeam && session.offersAddReviewer(in: current)
         return HStack(spacing: Space.sm) {
             if person.isTeam {
                 PRTeamAvatar()
@@ -212,7 +219,7 @@ struct PRStatusCard: View {
     }
 
     private var deciding: [PullRequestDetail.Check] {
-        detail.decidingChecks
+        liveDetail.decidingChecks
     }
 
     private var failing: Int {
@@ -259,7 +266,7 @@ struct PRStatusCard: View {
     /// the other checks.
     private var review: Status {
         typealias Review = PullRequestStatus.Review
-        return switch detail.reviewDecision {
+        return switch liveDetail.reviewDecision {
         case "APPROVED": Status(Review.approved.mark)
         case "CHANGES_REQUESTED": Status(Review.changesRequested.mark)
         case "REVIEW_REQUIRED": Status(Review.required.mark)
@@ -269,12 +276,12 @@ struct PRStatusCard: View {
 
     private var merge: Status {
         typealias Merge = PullRequestStatus.Merge
-        switch detail.state {
+        switch liveDetail.state {
         case "merged": return Status(AppIcon.merged.symbol, Color.toneMerged, "Merged")
         case "closed": return Status(AppIcon.closed.symbol, .secondary, "Closed")
         default: break
         }
-        return switch detail.mergeState {
+        return switch liveDetail.mergeState {
         case "CLEAN", "HAS_HOOKS": Status(Merge.clean.mark)
         case "BEHIND": Status(Merge.behind.mark)
         case "DIRTY": Status(Merge.conflicting.mark)

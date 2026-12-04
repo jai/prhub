@@ -271,13 +271,15 @@ extension PRSession {
         return Task {
             do {
                 let outcome = try await model.write(write, to: ref)
-                reviewerEditing.sending.remove(id)
                 if let detail = outcome.posted {
                     rebuildRows(detail: detail)
                     withAnimation(AppMotion.fold) {
+                        reviewerEditing.sending.remove(id)
                         reviewerEditing.optimisticAdds.removeAll { $0.id == id }
                         notice = model.writeNotice
                     }
+                } else {
+                    reviewerEditing.sending.remove(id)
                 }
             } catch {
                 withAnimation(AppMotion.fold) {
@@ -320,13 +322,15 @@ extension PRSession {
         return Task {
             do {
                 let outcome = try await model.write(write, to: ref)
-                reviewerEditing.sending.remove(id)
                 if let detail = outcome.posted {
                     rebuildRows(detail: detail)
                     withAnimation(AppMotion.fold) {
+                        reviewerEditing.sending.remove(id)
                         reviewerEditing.optimisticRemovals.remove(id)
                         notice = model.writeNotice
                     }
+                } else {
+                    reviewerEditing.sending.remove(id)
                 }
             } catch {
                 withAnimation(AppMotion.fold) {

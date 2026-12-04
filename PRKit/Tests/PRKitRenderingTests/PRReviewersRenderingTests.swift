@@ -9,25 +9,26 @@ import Testing
 /// rendered in light and dark mode on both iOS and macOS.
 @MainActor
 struct PRReviewersRenderingTests {
+    private static let sampleDetailJSON = """
+    {"id":"PR_1","url":"https://github.com/acme/web/pull/412","state":"open","head":"sample-412",
+     "base":"main","headBranch":"mona/retry","author":{"login":"mona","avatarUrl":null},"isAuthor":false,
+     "body":"","additions":14,"deletions":2,"changedFiles":2,"reviewDecision":"APPROVED",
+     "mergeState":"CLEAN","mergeMethod":"SQUASH",
+     "reviewers":[
+       {"login":"ada-l","avatarUrl":null,"state":"COMMENTED"},
+       {"login":"alice","avatarUrl":null,"state":"APPROVED"},
+       {"login":"grace-h","avatarUrl":null,"state":"REQUESTED"},
+       {"login":"Core Team","avatarUrl":null,"state":"REQUESTED","teamSlug":"core-team"}
+     ],
+     "viewedFiles":[],"labels":[],"checks":[
+       {"name":"test","state":"success","url":null,"required":true,"workflow":"CI"}
+     ],
+     "comments":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},
+     "pendingReview":null,"title":"Show a retry button when checkout fails"}
+    """
+
     private func detailWithReviewers() throws -> PullRequestDetail {
-        let json = """
-        {"id":"PR_1","url":"https://github.com/acme/web/pull/412","state":"open","head":"sample-412",
-         "base":"main","headBranch":"mona/retry","author":{"login":"mona","avatarUrl":null},"isAuthor":false,
-         "body":"","additions":14,"deletions":2,"changedFiles":2,"reviewDecision":"APPROVED",
-         "mergeState":"CLEAN","mergeMethod":"SQUASH",
-         "reviewers":[
-           {"login":"ada-l","avatarUrl":null,"state":"COMMENTED"},
-           {"login":"alice","avatarUrl":null,"state":"APPROVED"},
-           {"login":"grace-h","avatarUrl":null,"state":"REQUESTED"},
-           {"login":"Core Team","avatarUrl":null,"state":"REQUESTED","teamSlug":"core-team"}
-         ],
-         "viewedFiles":[],"labels":[],"checks":[
-           {"name":"test","state":"success","url":null,"required":true,"workflow":"CI"}
-         ],
-         "comments":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},
-         "pendingReview":null,"title":"Show a retry button when checkout fails"}
-        """
-        return try PullRequestDetail.decode(Data(json.utf8))
+        try PullRequestDetail.decode(Data(Self.sampleDetailJSON.utf8))
     }
 
     private func session(for detail: PullRequestDetail) async -> PRSession {
@@ -65,5 +66,36 @@ struct PRReviewersRenderingTests {
         defer { panelWindow.close() }
         let panelBitmap = try await panelWindow.picture(named: "reviewers-panel-\(scheme)")
         #expect(panelBitmap.width > 0 && panelBitmap.height > 0)
+    }
+
+    @Test func statusCardTracksLiveDetailWhenSessionUpdates() async throws {
+        let initial = try detailWithReviewers()
+        let session = await session(for: initial)
+        let folds = FoldSet()
+        folds.toggle("reviewers")
+
+        let cardView = PRStatusCard(session: session, detail: initial, folds: folds)
+            .padding(Space.lg)
+            .background(Color.groundPage)
+        let cardWindow = try DrawnWindow(cardView, size: CGSize(width: 390, height: 400), in: .light)
+        defer { cardWindow.close() }
+        let before = try await cardWindow.picture(named: "reviewers-card-live-before")
+
+        // Simulate a completed reviewer write updating `session.state` without rebuilding the parent view's `detail`.
+        let updatedData = PRSampleSet.applying(
+            .reviewerAdd(reviewer: "bob", team: false),
+            to: Data(Self.sampleDetailJSON.utf8),
+            login: "you",
+            reviewers: PRSampleSet.sampleReviewers
+        )
+        let updated = try PullRequestDetail.decode(updatedData)
+        #expect(updated.reviewers?.contains { $0.login == "bob" } == true)
+        session.rebuildRows(detail: updated)
+        #expect(session.content?.detail.reviewers?.contains { $0.login == "bob" } == true)
+        try await Task.sleep(for: .milliseconds(400))
+
+        let after = try await cardWindow.picture(named: "reviewers-card-live-after")
+        let changed = zip(before.bytes, after.bytes).contains { $0 != $1 }
+        #expect(changed)
     }
 }
