@@ -528,7 +528,7 @@ parts:
   owner:    { before: word, holds: "the first name of the person Linear assigns it to", font: appCaption, lines: 1, gives way after the title, gone at xxLarge and up, optional: true }
   word:     { before: circle, holds: Linear's state word, font: appCaption, never truncates }
   circle:   { before: arrow, holds: LinearStateCircle }
-  arrow:    { trailing edge, holds: "AppIcon.openExternally when ticket has a URL, AppIcon.drillIn when offering Connect Linear, absent when non-tappable", font: "appCaption2 semibold", ink: Color.inkQuiet }
+  arrow:    { trailing edge, holds: "AppIcon.openExternally when ticket is openable (canonical URL or Linear fallback URL from its key), AppIcon.drillIn when offering Connect Linear, absent when non-tappable", font: "appCaption2 semibold", ink: Color.inkQuiet }
   warnings: { row: 2, aligned: key, holds: "FlowLayout of StatusChip(icon: .ticketWarning, tint: Color.toneBad) for each Linear label matching Settings → Ticket warning labels", optional: true }
 rules:
   - One to a block, always last, on the rail.

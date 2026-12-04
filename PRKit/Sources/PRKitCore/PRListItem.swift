@@ -288,6 +288,38 @@ public extension PRListItem {
 }
 
 public extension PRListTicket {
+    /// The ticket's own `https` URL when present, else Linear's redirect URL (`https://linear.app/issue/<KEY>`) for a
+    /// valid issue key, so an unhydrated or offline ticket stays openable.
+    var openableURL: URL? {
+        if let url = url.flatMap(Self.httpsURL) {
+            return url
+        }
+        return Self.fallbackLinearURL(for: key)
+    }
+
+    private static func httpsURL(_ string: String) -> URL? {
+        guard let url = URL(string: string), url.scheme?.lowercased() == "https", url.host?.isEmpty == false else {
+            return nil
+        }
+        return url
+    }
+
+    private static func fallbackLinearURL(for key: String) -> URL? {
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard let dash = trimmed.firstIndex(of: "-") else {
+            return nil
+        }
+        let team = trimmed[..<dash]
+        let number = trimmed[trimmed.index(after: dash)...]
+        guard !team.isEmpty, team.count <= 10, let first = team.first, first.isASCII, first.isLetter,
+              team.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }),
+              !number.isEmpty, number.allSatisfy({ $0.isASCII && $0.isNumber })
+        else {
+            return nil
+        }
+        return URL(string: "https://linear.app/issue/\(trimmed)")
+    }
+
     /// The owner's first name, as a ticket line shows it: "Mona" for "Mona Lisa"; nil for no owner.
     var ownerShortName: String? {
         assignee?.split(separator: " ").first.map(String.init)

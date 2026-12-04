@@ -171,6 +171,23 @@ struct PRListDisplayTests {
         #expect(LinearPalette.parsed("#zzzzzz") == nil)
     }
 
+    @Test func aTicketFallsBackToLinearIssueURLWhenCanonicalURLIsMissing() {
+        #expect(PRListTicket(key: "WEB-42", url: nil, found: nil).openableURL?.absoluteString
+            == "https://linear.app/issue/WEB-42")
+        #expect(PRListTicket(key: " api-99 ", url: nil, found: false).openableURL?.absoluteString
+            == "https://linear.app/issue/API-99")
+        #expect(PRListTicket(key: "WEB-42", url: "https://linear.app/acme/issue/WEB-42/retry", found: true)
+            .openableURL?.absoluteString == "https://linear.app/acme/issue/WEB-42/retry")
+        #expect(PRListTicket(key: "WEB-42", url: "javascript:alert(1)").openableURL?.absoluteString
+            == "https://linear.app/issue/WEB-42")
+        #expect(PRListTicket(key: "WEB-42", url: "http://linear.app/issue/WEB-42").openableURL?.absoluteString
+            == "https://linear.app/issue/WEB-42")
+        for invalid in ["", "not-a-ticket", "WEB-", "-42", "123-456", "WEB-42/evil", "../WEB-42", "VERYLONGTEAM-1"] {
+            #expect(PRListTicket(key: invalid, url: nil).openableURL == nil, "rejected \(invalid)")
+        }
+        #expect(ObjectReference(PRListTicket(key: "WEB-42")).url == "https://linear.app/issue/WEB-42")
+    }
+
     @Test func aPullRequestsMarksSayWhereItStandsWithBlockedOnlyWhereNothingElseSaysWhy() {
         let marks = { (pullRequest: PRListPullRequest) in pullRequest.status.statusMarks.map(\.text) }
         #expect(marks(Fixture.pullRequest(state: .merged, merge: nil)) == ["Merged"])

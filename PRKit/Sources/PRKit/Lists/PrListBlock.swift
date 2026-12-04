@@ -292,7 +292,7 @@ public struct PrListBlock: View {
                             .font(.appCaption)
                             .foregroundStyle(Color.secondary)
                             .lineLimit(1)
-                        if ticket.url.flatMap(PrListLinks.openable) != nil {
+                        if ticket.openableURL != nil {
                             Image(AppIcon.openExternally)
                                 .font(.appCaption2.weight(.semibold))
                                 .foregroundStyle(Color.inkQuiet)

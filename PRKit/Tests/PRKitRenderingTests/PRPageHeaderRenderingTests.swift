@@ -309,4 +309,38 @@ struct PRPageHeaderRenderingTests {
         let bitmap = try await window.picture(named: "pr-list-rows-ticket-warning-\(scheme)")
         #expect(bitmap.width > 0 && bitmap.height > 0)
     }
+
+    @Test(arguments: [ColorScheme.light, .dark])
+    func unhydratedTicketInHeaderDrawsTappableAffordance(_ scheme: ColorScheme) async throws {
+        let unhydrated = PRListTicket(key: "WEB-42", url: nil, found: nil)
+        let invalid = PRListTicket(key: "not-a-key", url: nil, found: nil)
+
+        func render(_ ticket: PRListTicket, named name: String) async throws -> Bitmap {
+            let detail = try PRSamplePage.detail(tickets: [ticket])
+            let (session, _) = try await PRSamplePage.session(detail)
+            let view = NavigationStack {
+                PRDescriptionView(session: session, detail: detail, showDiff: {}, reviewChanges: {})
+                    .navigationTitle(session.label)
+                    .inlineNavigationTitle()
+            }
+            .environment(\.loadsAuthorAvatars, false)
+            let window = try DrawnWindow(view, size: Self.size, in: scheme)
+            defer { window.close() }
+            return try await window.picture(named: name)
+        }
+
+        let tappable = try await render(unhydrated, named: "pr-header-unhydrated-ticket-\(scheme)")
+        let nonTappable = try await render(invalid, named: "pr-header-invalid-ticket-\(scheme)")
+        try #require(tappable.width == nonTappable.width && tappable.height == nonTappable.height)
+        // Trailing quarter of the header holds the `↗` openExternally affordance when openable.
+        var trailingDiff = 0
+        for row in 0 ..< (tappable.height / 2) {
+            for col in (tappable.width * 3 / 4) ..< tappable.width
+                where tappable[col, row].distance(to: nonTappable[col, row]) >= 24
+            {
+                trailingDiff += 1
+            }
+        }
+        #expect(trailingDiff > 15, "unhydrated ticket draws trailing openExternally cue: \(trailingDiff) pixels")
+    }
 }

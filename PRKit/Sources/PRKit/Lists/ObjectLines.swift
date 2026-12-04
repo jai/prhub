@@ -34,7 +34,7 @@ public struct TicketLine: View {
     public static let connectLinearWords = "Connect Linear to see this ticket"
 
     private var isOpenable: Bool {
-        ticket.url.flatMap(PrListLinks.openable) != nil
+        ticket.openableURL != nil
     }
 
     private var warnings: [String] {
@@ -135,7 +135,7 @@ public struct TicketLink<Content: View>: View {
 
     public var body: some View {
         let warnings = ticket.matchingWarningLabels(using: warningLabels)
-        if let destination = ticket.url.flatMap(PrListLinks.openable) {
+        if let destination = ticket.openableURL {
             Button {
                 PRPlatform.openInItsAppOrHere(destination)
             } label: {
@@ -233,7 +233,7 @@ public struct ObjectReference: Equatable, Sendable {
     }
 
     public init(_ ticket: PRListTicket) {
-        self.init(object: .ticket(ticket), url: ticket.url)
+        self.init(object: .ticket(ticket), url: ticket.openableURL?.absoluteString)
     }
 
     /// A ticket Linear wasn't asked about, on a line with the last word on it (`awaitsLinear` false), where the person
