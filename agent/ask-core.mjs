@@ -98,7 +98,7 @@ export function askAnswer({ result, tools, draft, actions, linear, entries, mode
 }
 
 /** What the agent is doing, in a few words for the chat, from one SDK message; null when it says nothing new. */
-export function activityOf(message) {
+export function activityOf(message, { autoApprove = false } = {}) {
   if (message.type !== "assistant") return null;
   const use = (message.message?.content ?? []).findLast((block) => block.type === "tool_use");
   if (!use) return null;
@@ -118,7 +118,8 @@ export function activityOf(message) {
   if (
     typeof use.name === "string" &&
     (use.name.endsWith("__linear_api") ||
-      (use.name.endsWith("__linear_act") && use.input?.post === true))
+      (use.name.endsWith("__linear_act") &&
+        (use.input?.post === true || (autoApprove === true && use.input?.post !== false))))
   ) {
     return "Acting on Linear";
   }

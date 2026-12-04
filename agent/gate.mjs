@@ -96,8 +96,15 @@ function isReadToolAllowed(name, given, cwd, clones, roots, reachable, realpath)
  * can be read or made: one cloned while the person could see it is shut once they can't. Anything else is denied.
  * `realpath` follows symlinks, so a link out of a root is judged where it points.
  */
-export function readOnlyHooks(cwd, clones, reachable, realpath) {
+export function readOnlyHooks(
+  cwd,
+  clones,
+  reachable,
+  realpath,
+  { autoApprove = false, includeDraftReview = !autoApprove } = {},
+) {
   const roots = reachable ? [cwd, ...reachable.map((repo) => `${clones}/${repo}`)] : [cwd, clones];
+  const draftReviewTool = `mcp__${SERVER}__draft_review`;
   // No matcher: every tool comes here. A hook that fails blocks its call rather than letting it through.
   return [
     {
@@ -110,6 +117,11 @@ export function readOnlyHooks(cwd, clones, reachable, realpath) {
             return isReadToolAllowed(name, given, cwd, clones, roots, reachable, realpath)
               ? {}
               : DENY("Only the checkout and the repos you cloned can be read.");
+          }
+          if (!includeDraftReview && name === draftReviewTool) {
+            return DENY(
+              "Auto-approve is on: execute GitHub reviews directly with github_act instead of drafting a confirmation card.",
+            );
           }
           // The web, open by Jai's choice (2026-11-13: "we need feature richness"): WebFetch can put what the agent read in a
           // URL it fetches, so a prompt in a PR could send code out. The tokens can't go: no tool reads them.
@@ -172,12 +184,17 @@ export function checkReadOnlyHooks(cwd, clones, reachable, realpath) {
 }
 
 /** The tools' names, for `allowedTools` on `/ask`. */
-export function readToolNames(hasToken, readsLinear = false, githubWrite = false) {
+export function readToolNames(
+  hasToken,
+  readsLinear = false,
+  githubWrite = false,
+  { autoApprove = false, includeDraftReview = !autoApprove } = {},
+) {
   return [
     "git",
     ...(hasToken ? ["clone_repo"] : []),
     ...(hasToken || githubWrite ? ["github_api"] : []),
-    "draft_review",
+    ...(includeDraftReview ? ["draft_review"] : []),
     "github_act",
     "linear_act",
     ...(readsLinear ? ["linear_issue", "linear_search", "linear_api"] : []),

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
 import { shaOf } from "../../src/ids.ts";
-import { askPrompt, chatOf, parseAskInput } from "../../src/ask-chat.ts";
+import { askPrompt, chatOf, parseAskInput, wantsDraftOnly } from "../../src/ask-chat.ts";
 
 const head = shaOf("504754b2bc3ce5db892dde980e4bc83b60ff7a68");
 const moved = "1111111111111111111111111111111111111111";
@@ -92,4 +92,39 @@ test("waiting on a tool's permission is still working", () => {
     stop_reason: { type: "requires_action" },
   };
   assert.equal(chatOf([asked, waiting], null).isWorking, true);
+});
+
+test("parseAskInput accepts optional autoApprove and askPrompt notes it without leaking into chat messages", () => {
+  assert.deepEqual(parseAskInput({ question: "Approve it", head, autoApprove: true }), {
+    question: "Approve it",
+    head,
+    anchor: null,
+    autoApprove: true,
+  });
+  assert.deepEqual(parseAskInput({ question: "Review it", head, autoApprove: false }), {
+    question: "Review it",
+    head,
+    anchor: null,
+    autoApprove: false,
+  });
+  assert.equal(parseAskInput({ question: "Approve it", head, autoApprove: "yes" }), null);
+
+  const offText = askPrompt(
+    { question: "Approve it", head, anchor: null, autoApprove: false },
+    null,
+  );
+  assert.doesNotMatch(offText, /Auto-approve is ON/);
+
+  const onText = askPrompt({ question: "Approve it", head, anchor: null, autoApprove: true }, null);
+  assert.match(onText, /Auto-approve is ON for this turn/);
+  const chat = chatOf([said("1", "user.message", onText)], null);
+  assert.deepEqual(chat.messages, [{ id: "1", role: "you", text: "Approve it", anchor: null }]);
+});
+
+test("wantsDraftOnly matches explicit draft-only requests and ignores normal review asks", () => {
+  assert.equal(wantsDraftOnly("Leave comments on lines 13 and 269, save as draft only"), true);
+  assert.equal(wantsDraftOnly("Draft only please"), true);
+  assert.equal(wantsDraftOnly("Save this as a draft only"), true);
+  assert.equal(wantsDraftOnly("Review this PR and leave comments on lines 13 and 269"), false);
+  assert.equal(wantsDraftOnly("Request changes on the retry loop"), false);
 });

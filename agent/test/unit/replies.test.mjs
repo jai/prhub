@@ -326,3 +326,36 @@ test("github_api with readOnlyOnly refuses writes and allows GET via direct toke
     { channel: "github", payload: { method: "GET", path: "/repos/acme/api/pulls/7/comments" } },
   ]);
 });
+
+test("linear_act defaults to direct Worker posting when autoApprove is true, unless post: false is passed", async () => {
+  const sent = [];
+  const proposed = [];
+  const askWorker = async (payload, channel) => {
+    sent.push({ payload, channel });
+    return {
+      text: "Posted comment on ENG-12: https://linear.app/acme/issue/ENG-12#c2",
+      isError: false,
+    };
+  };
+  const callAuto = linearActHandler((one) => proposed.push(one), askWorker, true);
+
+  const posted = await callAuto({ issue: "eng-12", body: "@Octbot update the check" });
+  assert.equal(posted.isError, false);
+  assert.match(posted.content[0].text, /Posted comment on ENG-12/);
+  assert.equal(proposed.length, 0, "autoApprove posts directly without proposing a card");
+  assert.deepEqual(sent, [
+    {
+      channel: "linear",
+      payload: { tool: "comment", issue: "ENG-12", body: "@Octbot update the check" },
+    },
+  ]);
+
+  const drafted = await callAuto({
+    issue: "eng-12",
+    body: "@Octbot draft note",
+    post: false,
+  });
+  assert.equal(drafted.isError, false);
+  assert.match(drafted.content[0].text, /Nothing is posted/);
+  assert.deepEqual(proposed, [{ issue: "ENG-12", body: "@Octbot draft note" }]);
+});

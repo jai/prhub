@@ -211,7 +211,7 @@ const AskAnchor = z.object({
   code: z.string().optional(),
 });
 
-/** `POST /prs/{owner}/{repo}/{n}/ask`: the question, the head it is about, and a line when it is about one. */
+/** `POST /prs/{owner}/{repo}/{n}/ask`: the question, the head it is about, an optional line, and optional autoApprove flag. */
 export const parseAskInput = parser<AskInput>(
   z.object({
     question: z
@@ -225,6 +225,7 @@ export const parseAskInput = parser<AskInput>(
       .unknown()
       .optional()
       .transform((anchor) => AskAnchor.safeParse(anchor).data ?? null),
+    autoApprove: z.boolean().optional(),
   }),
 );
 

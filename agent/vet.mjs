@@ -369,7 +369,7 @@ export const INPUTS = {
       .boolean()
       .optional()
       .describe(
-        "Set true to post immediately when the reviewer asked you to comment; omit or false to show a 1-tap confirmation card",
+        "Set true to post immediately when the reviewer asked you to comment (defaults to true when Auto-approve is on); set false to show a 1-tap confirmation card",
       ),
   },
   linear_api: {

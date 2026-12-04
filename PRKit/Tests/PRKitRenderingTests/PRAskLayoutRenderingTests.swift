@@ -158,6 +158,38 @@ struct PRAskLayoutRenderingTests {
                 "Ask content height should scale substantially from 1.0x (\(Int(smallHeight)) pt) to 1.5x (\(Int(largeHeight)) pt)"
             )
         }
+
+        /// `PRAskAutoApproveChip` renders cleanly beside the composer and is visually distinct between OFF and ON
+        /// in both light and dark modes on macOS.
+        @Test(arguments: [ColorScheme.light, .dark])
+        func autoApproveChipRendersDistinctOffAndOnStatesOnMac(_ scheme: ColorScheme) async throws {
+            let offWindow = try DrawnWindow(
+                PRAskAutoApproveChip(isOn: .constant(false))
+                    .chatTheme(.prHub)
+                    .padding(Space.sm)
+                    .background(Color.groundPage),
+                size: CGSize(width: 200, height: 60),
+                in: scheme
+            )
+            defer { offWindow.close() }
+            let offBitmap = try await offWindow.picture(named: "mac-auto-approve-off-\(scheme)")
+
+            let onWindow = try DrawnWindow(
+                PRAskAutoApproveChip(isOn: .constant(true))
+                    .chatTheme(.prHub)
+                    .padding(Space.sm)
+                    .background(Color.groundPage),
+                size: CGSize(width: 200, height: 60),
+                in: scheme
+            )
+            defer { onWindow.close() }
+            let onBitmap = try await onWindow.picture(named: "mac-auto-approve-on-\(scheme)")
+
+            #expect(
+                Self.changedPixelCount(offBitmap, onBitmap) > 100,
+                "Auto-approve chip ON state must be visually distinct from OFF in \(scheme) mode on macOS"
+            )
+        }
     #else
         @Test(arguments: [ColorScheme.dark, .light])
         func assistantBubbleFillsFullChatWidthOnIOS(_ scheme: ColorScheme) async throws {
@@ -213,6 +245,36 @@ struct PRAskLayoutRenderingTests {
                 "iOS Ask height should scale substantially from Large (\(Int(smallHeight)) pt) to Accessibility2 (\(Int(largeHeight)) pt)"
             )
         }
+
+        @Test(arguments: [ColorScheme.light, .dark])
+        func autoApproveChipRendersDistinctOffAndOnStatesOnIOS(_ scheme: ColorScheme) async throws {
+            let offWindow = try DrawnWindow(
+                PRAskAutoApproveChip(isOn: .constant(false))
+                    .chatTheme(.prHub)
+                    .padding(Space.sm)
+                    .background(Color.groundPage),
+                size: CGSize(width: 200, height: 60),
+                in: scheme
+            )
+            defer { offWindow.close() }
+            let offBitmap = try await offWindow.picture(named: "ios-auto-approve-off-\(scheme)")
+
+            let onWindow = try DrawnWindow(
+                PRAskAutoApproveChip(isOn: .constant(true))
+                    .chatTheme(.prHub)
+                    .padding(Space.sm)
+                    .background(Color.groundPage),
+                size: CGSize(width: 200, height: 60),
+                in: scheme
+            )
+            defer { onWindow.close() }
+            let onBitmap = try await onWindow.picture(named: "ios-auto-approve-on-\(scheme)")
+
+            #expect(
+                Self.changedPixelCount(offBitmap, onBitmap) > 100,
+                "Auto-approve chip ON state must be visually distinct from OFF in \(scheme) mode on iOS"
+            )
+        }
     #endif
 
     /// Measures the horizontal extent of the assistant card surface in the middle band of the chat viewport.
@@ -243,6 +305,18 @@ struct PRAskLayoutRenderingTests {
 
     private static func differs(_ lhs: Pixel, from rhs: Pixel) -> Bool {
         abs(lhs.red - rhs.red) + abs(lhs.green - rhs.green) + abs(lhs.blue - rhs.blue) > 12
+    }
+
+    private static func changedPixelCount(_ lhs: Bitmap, _ rhs: Bitmap) -> Int {
+        let width = min(lhs.width, rhs.width)
+        let height = min(lhs.height, rhs.height)
+        var changed = 0
+        for row in 0 ..< height {
+            for column in 0 ..< width where Self.differs(lhs[column, row], from: rhs[column, row]) {
+                changed += 1
+            }
+        }
+        return changed
     }
 }
 

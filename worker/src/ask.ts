@@ -1,5 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
-import { askPrompt, askRecordKey, chatOf, QUESTION } from "./ask-chat";
+import { askPrompt, askRecordKey, chatOf, QUESTION, wantsDraftOnly } from "./ask-chat";
 import type { AskChat, AskInput } from "./ask-chat";
 import { type Env, isSet } from "./env";
 import { prId, type RepoFullName } from "./ids";
@@ -226,6 +226,8 @@ export async function ask(
           storedReview(repo, number, input.head, env).catch(() => null),
         ]);
         const reviewed = review ? reviewText(review, await diff().catch(() => "")) : null;
+        const autoApprove = input.autoApprove === true;
+        const allowDraftReview = !autoApprove || wantsDraftOnly(input.question);
         const prompt = askSubscriptionPrompt({
           reviewer: env.GITHUB_LOGIN ?? null,
           repo,
@@ -234,11 +236,14 @@ export async function ask(
           reach,
           linear,
           review: reviewed,
+          autoApprove,
+          allowDraftReview,
         });
         // What the instructions hold, in sizes alone: never a ticket's or the review's words.
         askEvent("context", turn ?? "", {
           pr: `${repo}#${number}`,
           user_id: env.SIGNED_IN_USER_ID ?? null,
+          auto_approve: autoApprove,
           ...contextSizes(pr, linear, reviewed, prompt),
         });
         return prompt;

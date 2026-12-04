@@ -101,7 +101,7 @@ struct PRHubOutboxTests {
         let outbox = outbox(worker)
         let question = PRAskQuestion(
             question: "Is it safe?", head: String(repeating: "a", count: 40), anchor: nil,
-            model: "claude-sonnet-5-5", effort: "high"
+            model: "claude-sonnet-5-5", effort: "high", autoApprove: true
         )
         let id = try await outbox.enqueue(.question(question, ref: ref))
         await outbox.start(watchingNetwork: false).value
@@ -113,6 +113,7 @@ struct PRHubOutboxTests {
         #expect(object["client_ref"] as? String == id)
         #expect(object["model"] as? String == "claude-sonnet-5-5")
         #expect(object["effort"] as? String == "high")
+        #expect(object["autoApprove"] as? Bool == true)
     }
 
     @Test func kickAbandonsWedgedAttemptAndRetriesWithSameClientRef() async throws {

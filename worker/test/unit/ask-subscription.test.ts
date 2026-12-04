@@ -723,3 +723,96 @@ test("subscriptionChat reports the chosen model while working, and switching mod
   assert.equal(chat.model, "claude-sonnet-5-5");
   assert.equal(chat.effort, "high");
 });
+
+test("autoApprove updates subscription and managed prompts and forwards flags to the container", async () => {
+  const offPrompt = askSubscriptionPrompt({
+    reviewer: "alex",
+    repo: REPO,
+    number: 7,
+    pr: FACTS,
+    reach: "wide",
+    autoApprove: false,
+  });
+  assert.match(offPrompt, /Auto-approve is \*\*OFF\*\* for this turn/);
+
+  const onPrompt = askSubscriptionPrompt({
+    reviewer: "alex",
+    repo: REPO,
+    number: 7,
+    pr: FACTS,
+    reach: "wide",
+    autoApprove: true,
+  });
+  assert.match(onPrompt, /Auto-approve is \*\*ON\*\* for this turn/);
+  assert.match(onPrompt, /`draft_review` is disabled/);
+  assert.match(onPrompt, /`linear_act` posts immediately by default/);
+
+  const draftOnlyPrompt = askSubscriptionPrompt({
+    reviewer: "alex",
+    repo: REPO,
+    number: 7,
+    pr: FACTS,
+    reach: "wide",
+    autoApprove: true,
+    allowDraftReview: true,
+  });
+  assert.match(draftOnlyPrompt, /explicitly asked to save a draft only/);
+
+  const managed = askSystemPrompt("alex");
+  assert.match(managed, /## Auto-approve mode/);
+  assert.match(managed, /save as draft only/i);
+
+  const w = world([
+    {
+      subtype: "success",
+      text: "Posted comment review on GitHub.",
+      draft: { event: "COMMENT", body: "Should be dropped", comments: [] },
+      session: "s1",
+      entries: [],
+      model: "claude-sonnet-5-5",
+      costUsd: 0.01,
+    },
+    {
+      subtype: "success",
+      text: "Saved draft only.",
+      draft: { event: "COMMENT", body: "Keep explicit draft", comments: [] },
+      session: "s1",
+      entries: [],
+      model: "claude-sonnet-5-5",
+      costUsd: 0.01,
+    },
+  ]);
+  const choice = { model: "claude-sonnet-5-5" as const, effort: "medium" as const };
+  await askOnSubscription(
+    REPO,
+    7,
+    { question: "Leave two review notes", head: HEAD, anchor: null, autoApprove: true },
+    choice,
+    w.env,
+    w.services,
+  );
+  assert.equal(w.sent[0].autoApprove, true);
+  assert.equal(w.sent[0].allowDraftReview, undefined);
+  assert.match(String(w.sent[0].prompt), /Auto-approve is ON for this turn/);
+  assert.equal(
+    w.record().messages.at(-1)?.draft,
+    undefined,
+    "autoApprove drops confirmation draft cards when user did not request draft-only",
+  );
+
+  await askOnSubscription(
+    REPO,
+    7,
+    { question: "Write a review, save as draft only", head: HEAD, anchor: null, autoApprove: true },
+    choice,
+    w.env,
+    w.services,
+  );
+  assert.equal(w.sent[1].autoApprove, true);
+  assert.equal(w.sent[1].allowDraftReview, true);
+  assert.equal(
+    w.record().messages.at(-1)?.draft?.body,
+    "Keep explicit draft",
+    "explicit save as draft only preserves draft card",
+  );
+});

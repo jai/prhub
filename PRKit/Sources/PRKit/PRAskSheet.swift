@@ -391,14 +391,24 @@ private struct PRAskChatBody: View {
                     .foregroundStyle(.secondary)
                     .accessibilityIdentifier("pr-ask-model-new-chat")
             }
-            SessionComposer(
-                draft: $session.askDraft, isSending: session.isSendingAsk, send: send,
-                placeholder: "Ask about this PR", focused: $isWriting,
-                modelPicker: session.askModelPicker
-            )
-            #if os(macOS)
-            .font(theme.typography.body?.font ?? .appFootnote)
-            #endif
+            VStack(alignment: .leading, spacing: Space.xs) {
+                FlowLayout(spacing: Space.sm) {
+                    if let picker = session.askModelPicker {
+                        ModelReasoningChip(picker: picker)
+                    }
+                    PRAskAutoApproveChip(isOn: $session.askAutoApprove)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .chatBarWidth()
+                SessionComposer(
+                    draft: $session.askDraft, isSending: session.isSendingAsk, send: send,
+                    placeholder: "Ask about this PR", focused: $isWriting,
+                    modelPicker: nil
+                )
+                #if os(macOS)
+                .font(theme.typography.body?.font ?? .appFootnote)
+                #endif
+            }
         }
         .composerBar()
     }
@@ -624,4 +634,55 @@ struct PRAskLinearCommentCard: View {
 private struct PRAskFollowKey: Equatable {
     let needsFollow: Bool
     let generation: Int
+}
+
+/// Compact toggle chip beside `ModelReasoningChip` in the Ask AI composer bar: when on, GitHub and Linear actions
+/// execute directly without confirmation cards (persisted across chats in settings).
+struct PRAskAutoApproveChip: View {
+    @Binding var isOn: Bool
+    @Environment(\.chatTheme) private var theme
+
+    private var chipFont: Font {
+        let style: Font.TextStyle = .caption2
+        return theme.font(style).weight(.semibold)
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(AppMotion.press) {
+                isOn.toggle()
+            }
+        } label: {
+            HStack(spacing: Space.xs) {
+                Image(isOn ? AppIcon.taskDone : AppIcon.taskOpen)
+                    .imageScale(.small)
+                    .contentTransition(.symbolEffect(.replace))
+                    .accessibilityHidden(true)
+                Text("Auto-approve")
+                    .lineLimit(1)
+            }
+            .font(chipFont)
+            .foregroundStyle(isOn ? Color.accentColor : Color.inkQuiet)
+            .padding(.horizontal, Space.sm)
+            .padding(.vertical, Space.xs)
+            .background(
+                isOn ? Color.accentColor.opacity(PRStyle.toneGroundOpacity) : Color.groundFill,
+                in: .capsule
+            )
+            .overlay {
+                if isOn {
+                    Capsule()
+                        .strokeBorder(Color.accentColor.opacity(PRStyle.disabledOpacity), lineWidth: PRStyle.hairline)
+                }
+            }
+            .contentShape(Capsule().inset(by: -Space.xs))
+        }
+        .buttonStyle(.plain)
+        .help("Execute GitHub and Linear actions directly without confirmation cards")
+        .accessibilityLabel("Auto-approve")
+        .accessibilityValue(isOn ? "On" : "Off")
+        .accessibilityHint("Executes GitHub and Linear actions directly without confirmation cards")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("pr-ask-auto-approve")
+    }
 }

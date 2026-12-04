@@ -140,6 +140,8 @@ async function ask(
     account,
     linearRead,
     githubWrite,
+    autoApprove,
+    allowDraftReview,
   },
   doing,
   askWorker = null,
@@ -163,9 +165,14 @@ async function ask(
     // Linear and live GitHub writes run in the Worker over the NDJSON `need` / `POST /reply` channel.
     const linearRpc = linearRead === true && askWorker !== null ? askWorker : null;
     const githubRpc = githubWrite === true && askWorker !== null ? askWorker : null;
+    const auto = autoApprove === true;
+    const includeDraftReview = !auto || allowDraftReview === true;
     const allowed = [
       ...ASK_TOOLS,
-      ...readToolNames(reads !== null, linearRpc !== null, githubRpc !== null),
+      ...readToolNames(reads !== null, linearRpc !== null, githubRpc !== null, {
+        autoApprove: auto,
+        includeDraftReview,
+      }),
     ];
     const store = new SeededStore(session ? entries : []);
     // Drafted review cards (`draft_review`), queued fallback actions (`github_act`), and proposed Linear cards
@@ -197,6 +204,8 @@ async function ask(
             onLinear,
             askWorker: linearRpc,
             askGitHub: githubRpc,
+            autoApprove: auto,
+            includeDraftReview,
           }),
         },
         settingSources: [],
@@ -204,11 +213,16 @@ async function ask(
         maxTurns: 60,
         maxBudgetUsd: budgetUsd ?? undefined,
         sessionStore: store,
-        hooks: { PreToolUse: readOnlyHooks(cwd, clones, granted) },
+        hooks: {
+          PreToolUse: readOnlyHooks(cwd, clones, granted, undefined, {
+            autoApprove: auto,
+            includeDraftReview,
+          }),
+        },
         resume: session ?? undefined,
       },
     })) {
-      const activity = activityOf(message);
+      const activity = activityOf(message, { autoApprove: auto });
       if (activity !== null) {
         doing(activity);
       }

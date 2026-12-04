@@ -71,8 +71,8 @@ function realOf(path) {
 }
 
 /** The PreToolUse gate (`gate.mjs`), with symlinks followed on disk. */
-export function readOnlyHooks(cwd, clones, reachable = null, realpath = realOf) {
-  return gate(cwd, clones, reachable, realpath);
+export function readOnlyHooks(cwd, clones, reachable = null, realpath = realOf, options = {}) {
+  return gate(cwd, clones, reachable, realpath, options);
 }
 
 /** Strictly read-only PreToolUse gate for `/check`, with symlinks followed on disk. */
@@ -147,14 +147,16 @@ export function readTools({
   askWorker = null,
   askGitHub = null,
   mode = "ask",
+  autoApprove = false,
+  includeDraftReview = !autoApprove,
 }) {
   const isCheck = mode === "check";
   const interactiveTools = isCheck
     ? []
     : [
-        draftReviewTool(onDraft),
-        actTool(onAct, askGitHub),
-        linearActTool(onLinear, askWorker),
+        ...(includeDraftReview ? [draftReviewTool(onDraft)] : []),
+        actTool(onAct, askGitHub, autoApprove),
+        linearActTool(onLinear, askWorker, autoApprove),
         // Linear tools exist only when the Worker answers them: it holds the key, this process never does.
         ...(askWorker ? linearReadTools(askWorker) : []),
       ];
@@ -286,10 +288,13 @@ function draftReviewTool(onDraft) {
  * Acting on the PR as the reviewer, with their own GitHub permissions: executes immediately via the Worker when
  * `askGitHub` is available (returning the live GitHub result/URL), or queues for post-turn execution otherwise.
  */
-function actTool(onAct, askGitHub) {
+function actTool(onAct, askGitHub, autoApprove = false) {
+  const autoNote = autoApprove
+    ? " Auto-approve is ON: execute GitHub actions directly without confirmation cards and report what you executed with live URLs."
+    : "";
   return tool(
     "github_act",
-    `Executes a PR action on GitHub immediately as the reviewer, with their own permissions, and returns the live result (and GitHub URL when created). Call this whenever the reviewer's message asks to request changes, approve, post a review, comment, reply, resolve, label, merge, update branch, edit the PR, or manage pending review drafts (never bounce back a draft_review card instead). One action per call:
+    `Executes a PR action on GitHub immediately as the reviewer, with their own permissions, and returns the live result (and GitHub URL when created).${autoNote} Call this whenever the reviewer's message asks to request changes, approve, post a review, comment, reply, resolve, label, merge, update branch, edit the PR, or manage pending review drafts (never bounce back a draft_review card instead). One action per call:
 - {"kind":"review","event":"APPROVE"|"REQUEST_CHANGES"|"COMMENT","body":"…","commit":"<head sha>","comments":[{"path":"…","line":12,"side":"RIGHT","body":"…"}]} (if the reviewer already has pending draft comments on GitHub, they are automatically included and submitted with the review)
 - {"kind":"pending_submit","event":"APPROVE"|"REQUEST_CHANGES"|"COMMENT","body":"…"}: submit existing pending draft comments
 - {"kind":"pending_add","pullRequest":"<node id>","path":"…","line":12,"side":"RIGHT"|"LEFT","body":"…"} or {"kind":"pending_reply"|"pending_edit"|"pending_delete"|"pending_discard", ...}
@@ -335,11 +340,14 @@ function linearReadTools(askWorker) {
  * Comments on Linear tickets as the reviewer: with `post: true` posts immediately via the Worker; otherwise proposes
  * a 1-tap confirmation card for the phone.
  */
-function linearActTool(onLinear, askWorker) {
+function linearActTool(onLinear, askWorker, autoApprove = false) {
+  const description = autoApprove
+    ? `Comments on a Linear ticket as the reviewer, resolving @Name mentions automatically. Auto-approve is ON: \`post\` defaults to \`true\`, so comments post immediately in this turn and return the live Linear comment URL (and any started agent session) with no confirmation card. Only pass \`post: false\` if the reviewer explicitly asks for a draft card to confirm first. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe).`
+    : `Comments on a Linear ticket as the reviewer, resolving @Name mentions automatically. Set \`post: true\` to post immediately in this turn and return the live Linear comment URL whenever the reviewer explicitly instructs you to comment or tag someone on a ticket ("comment on ENG-12", "tag Octbot on the ticket"). Leave \`post\` false/omitted ONLY when the reviewer asks for a draft to confirm first OR when you proactively propose a 1-tap card after checking relevant accessible repos and a real non-code unknown remains that only the ticket's delegated agent or assignee can answer — never ask permission in prose, and propose the card tagging @<delegate> (or @<assignee> when there is no delegate) with the exact question instead of telling the reviewer to ask them. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe). Up to ${LINEAR_ACTS} proposed cards a turn.`;
   return tool(
     "linear_act",
-    `Comments on a Linear ticket as the reviewer, resolving @Name mentions automatically. Set \`post: true\` to post immediately in this turn and return the live Linear comment URL whenever the reviewer explicitly instructs you to comment or tag someone on a ticket ("comment on ENG-12", "tag Octbot on the ticket"). Leave \`post\` false/omitted ONLY when the reviewer asks for a draft to confirm first OR when you proactively propose a 1-tap card after checking relevant accessible repos and a real non-code unknown remains that only the ticket's delegated agent or assignee can answer — never ask permission in prose, and propose the card tagging @<delegate> (or @<assignee> when there is no delegate) with the exact question instead of telling the reviewer to ask them. Write each mention as a single @Name token with no spaces (use the exact delegate name, or join multi-word names like @AlexDoe). Up to ${LINEAR_ACTS} proposed cards a turn.`,
+    description,
     INPUTS.linear_act,
-    linearActHandler(onLinear, askWorker),
+    linearActHandler(onLinear, askWorker, autoApprove),
   );
 }

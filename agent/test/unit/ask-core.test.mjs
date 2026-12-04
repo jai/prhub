@@ -231,6 +231,18 @@ test("reading and acting on GitHub and Linear are named in the chat's activity l
     activityOf(use("mcp__prhub__linear_act", { issue: "ENG-12", body: "hi", post: true })),
     "Acting on Linear",
   );
+  assert.equal(
+    activityOf(use("mcp__prhub__linear_act", { issue: "ENG-12", body: "hi" }), {
+      autoApprove: true,
+    }),
+    "Acting on Linear",
+  );
+  assert.equal(
+    activityOf(use("mcp__prhub__linear_act", { issue: "ENG-12", body: "hi", post: false }), {
+      autoApprove: true,
+    }),
+    "Reading the repo",
+  );
   assert.equal(activityOf(use("mcp__prhub__github_act", { action: {} })), "Acting on GitHub");
   assert.equal(
     activityOf(use("mcp__prhub__github_api", { path: "/repos/acme/api/pulls/7", method: "PATCH" })),

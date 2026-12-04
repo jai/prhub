@@ -21,15 +21,18 @@ public struct PRAskQuestion: Encodable, Equatable, Sendable {
     public let anchor: Anchor?
     public let model: String?
     public let effort: String?
+    public let autoApprove: Bool?
 
     public init(
-        question: String, head: String, anchor: Anchor?, model: String? = nil, effort: String? = nil
+        question: String, head: String, anchor: Anchor?, model: String? = nil, effort: String? = nil,
+        autoApprove: Bool? = nil
     ) {
         self.question = question
         self.head = head
         self.anchor = anchor
         self.model = model
         self.effort = effort
+        self.autoApprove = autoApprove
     }
 }
 

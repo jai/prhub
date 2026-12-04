@@ -242,4 +242,65 @@ struct PRAskModelTests {
         #expect(host.captured.questions.last?.model == "claude-opus-5-5")
         #expect(host.captured.questions.last?.effort == "high")
     }
+
+    @Test func askQuestionEncodesAutoApproveWhenSetAndOmitsWhenNil() throws {
+        let plain = PRAskQuestion(question: "Why?", head: head, anchor: nil)
+        let plainObject = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any]
+        )
+        #expect(plainObject["autoApprove"] == nil)
+
+        let enabled = PRAskQuestion(question: "Approve it", head: head, anchor: nil, autoApprove: true)
+        let enabledObject = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(enabled)) as? [String: Any]
+        )
+        #expect(enabledObject["autoApprove"] as? Bool == true)
+
+        let disabled = PRAskQuestion(question: "Review it", head: head, anchor: nil, autoApprove: false)
+        let disabledObject = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(disabled)) as? [String: Any]
+        )
+        #expect(disabledObject["autoApprove"] as? Bool == false)
+    }
+
+    @Test func autoApproveDefaultsFalsePersistsAcrossSessionsAndControllersAndRidesOnSendAndRetry() async throws {
+        let storage = PRKitStorage.inMemory()
+        let (kit, host) = makeKit(askModels: .sampleAsk, storage: storage)
+        let first = try makeSession(kit)
+        let second = try makeSession(kit, ref: PullRequestRef(repo: "acme/api", number: 8))
+
+        #expect(!first.askAutoApprove)
+        #expect(!second.askAutoApprove)
+
+        first.askDraft = "Review the retry loop"
+        await first.sendAsk()
+        #expect(host.captured.questions.last?.autoApprove == false)
+
+        first.askAutoApprove = true
+        #expect(second.askAutoApprove, "shared model updates all open Ask sessions live")
+        #expect(storage.settings.bool(forKey: PRSession.askAutoApproveKey))
+
+        first.askDraft = "Post two line comments"
+        await first.sendAsk()
+        #expect(host.captured.questions.last?.autoApprove == true)
+
+        // Retry picks up the live Auto-approve state even if the failed question was originally sent with it off.
+        first.askSend = .failed(
+            PRAskQuestion(question: "Retry me", head: head, anchor: nil, autoApprove: false),
+            reason: "offline"
+        )
+        await first.retryAsk()
+        #expect(host.captured.questions.last?.autoApprove == true)
+
+        // A freshly created controller using the same persisted settings restores Auto-approve as ON.
+        let (restarted, restartedHost) = makeKit(askModels: .sampleAsk, storage: storage)
+        let restored = try makeSession(restarted, ref: PullRequestRef(repo: "acme/api", number: 9))
+        #expect(restored.askAutoApprove)
+        restored.askDraft = "Approve this PR"
+        await restored.sendAsk()
+        #expect(restartedHost.captured.questions.last?.autoApprove == true)
+
+        restored.askAutoApprove = false
+        #expect(!storage.settings.bool(forKey: PRSession.askAutoApproveKey))
+    }
 }

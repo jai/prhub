@@ -23,6 +23,14 @@ export interface AskInput {
   question: string;
   head: Sha;
   anchor: AskAnchor | null;
+  autoApprove?: boolean;
+}
+
+/** True when the reviewer explicitly asked to save a draft only, keeping `draft_review` available even with Auto-approve on. */
+export function wantsDraftOnly(question: string): boolean {
+  return /\b(?:save\s+(?:it\s+|this\s+)?as\s+(?:a\s+)?draft\s+only|draft\s+only|as\s+(?:a\s+)?draft\s+only|only\s+(?:a\s+|as\s+a\s+)?draft)\b/i.test(
+    question,
+  );
 }
 
 /** A line comment of a drafted review, on a line the PR's diff shows. */
@@ -135,7 +143,10 @@ const ANCHOR = /^Asked about (.+):(\d+) on the (?:new|old) side/m;
 export { parseAskInput } from "./boundary.ts";
 
 /** `movedFrom`: the head of the last question. The checkout stays where it was until the agent moves it. */
-export function askPrompt({ question, head, anchor }: AskInput, movedFrom: string | null): string {
+export function askPrompt(
+  { question, head, anchor, autoApprove }: AskInput,
+  movedFrom: string | null,
+): string {
   const context = [`The PR's head is ${head}.`];
   if (movedFrom && movedFrom !== head) {
     context.push(
@@ -146,6 +157,11 @@ export function askPrompt({ question, head, anchor }: AskInput, movedFrom: strin
     const code = anchor.code ? `: ${anchor.code}` : "";
     context.push(
       `Asked about ${anchor.path}:${anchor.line} on the ${anchor.side === "LEFT" ? "old" : "new"} side${code}`,
+    );
+  }
+  if (autoApprove === true) {
+    context.push(
+      "Auto-approve is ON for this turn: execute GitHub and Linear actions directly without confirmation cards (unless asked to save as draft only) and report concisely what was executed with live URLs.",
     );
   }
   return `${context.join("\n")}${QUESTION}${question}`;

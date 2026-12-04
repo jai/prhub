@@ -36,6 +36,15 @@ final class PRsModel {
     /// Questions to a PR's AI not yet sent, by PR and by what each is about (`PRSession.askDraft`). Kept while the
     /// app runs, so a visit to another PR does not lose one.
     @ObservationIgnored var askDrafts: [String: String] = [:]
+    /// Whether Ask AI executes GitHub and Linear actions directly without confirmation cards; persisted in `settings`.
+    var askAutoApprove: Bool {
+        didSet {
+            if askAutoApprove != oldValue {
+                settings.set(askAutoApprove, forKey: PRSession.askAutoApproveKey)
+            }
+        }
+    }
+
     /// Rows Jai swiped away. They stay hidden until the Worker's list drops them, so one can't flicker back.
     private(set) var removedRequests: Set<String> = []
     /// By row id. Saved, so a row stays read through a restart until the Worker's list catches up.
@@ -155,6 +164,7 @@ final class PRsModel {
     init(client: PRViewerClient, samples: PRSampleSet? = nil, storage: PRKitStorage, network: PRNetwork = PRNetwork()) {
         self.network = network
         settings = storage.settings
+        askAutoApprove = storage.settings.bool(forKey: PRSession.askAutoApproveKey)
         draftStore = PRDraftStore(store: storage.drafts)
         kept = storage.kept
         keptFolder = storage.keptFolder

@@ -102,13 +102,15 @@ export function actHandler(onAct, askGitHub = null) {
 }
 
 /**
- * linear_act: when `post` is true, posts the comment immediately via the Worker with `@Name` mentions resolved;
- * otherwise proposes a 1-tap card for the reviewer to confirm from the phone.
+ * linear_act: when `post` is true (or `autoApprove` is true and `post` is not explicitly false), posts the comment
+ * immediately via the Worker with `@Name` mentions resolved; otherwise proposes a 1-tap card for the reviewer to
+ * confirm from the phone.
  */
-export function linearActHandler(onLinear, askWorker = null) {
+export function linearActHandler(onLinear, askWorker = null, autoApprove = false) {
   return async ({ issue, body, post }) => {
     const key = issue.toUpperCase();
-    if (post === true) {
+    const shouldPost = post === true || (autoApprove === true && post !== false);
+    if (shouldPost) {
       if (!askWorker) {
         return reply("Direct Linear posting requires Worker support.", null, true);
       }

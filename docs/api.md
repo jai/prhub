@@ -588,7 +588,7 @@ So a question at another model or effort than the PR's current session starts a 
 shows is that new one; the earlier conversation is no longer shown. `GET …/ask` reports the session's `model` and
 `effort` beside `costCents` (`null` on a subscription, which is billed by plan).
 
-**Asking.** `POST …/ask` stores the question and answers `202` with the chat as `GET …/ask` last read it, the question
+**Asking.** `POST …/ask` accepts `{question, head, anchor?, model?, effort?, autoApprove?, client_ref?}` (`autoApprove` defaults to `false`). When `autoApprove` is `true`, Ask AI executes GitHub and Linear actions directly without confirmation cards (`draft_review` is disabled unless the message explicitly says "save as draft only", and `linear_act` defaults to `post: true`) and reports concisely what was executed with live URLs. The route stores the question and answers `202` with the chat as `GET …/ask` last read it, the question
 at its end and `isWorking` true. It never waits on GitHub or the agent: the person's ask queue (an `AiJobs` object of
 its own) mints the repo token, starts or wakes the session and sends the question from its alarm, one question at a
 time, in order. Until the agent has a question, `GET …/ask` shows it at the chat's end, working. A question the agent

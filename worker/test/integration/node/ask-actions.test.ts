@@ -411,3 +411,101 @@ test("unrequested suggestions still render draft review and Linear proposal card
   assert.equal(reply.linear?.[0]?.state, "proposed");
   assert.equal(reply.linear?.[0]?.issue, "ENG-12");
 });
+
+test("autoApprove: true forwards autoApprove to container, executes Linear comment directly, and omits confirmation cards", async () => {
+  const linearCalls = stubFetch((asked) => {
+    if (asked.url === "https://api.linear.app/graphql") {
+      if (asked.graphql?.operation === "PRHubUsers") {
+        return Response.json({
+          data: {
+            users: {
+              nodes: [
+                {
+                  name: "Octo Bot",
+                  displayName: "octobot",
+                  url: "https://linear.app/acme/profiles/octobot",
+                  active: true,
+                  app: true,
+                },
+              ],
+              pageInfo: { hasNextPage: false, endCursor: null },
+            },
+          },
+        });
+      }
+      if (asked.graphql?.operation === "PRHubIssueId") {
+        return Response.json({ data: { issue: { id: "issue-eng-12" } } });
+      }
+      if (asked.graphql?.operation === "PRHubComment") {
+        return Response.json({
+          data: {
+            commentCreate: {
+              success: true,
+              comment: {
+                id: "comment-auto-1",
+                url: "https://linear.app/acme/issue/ENG-12#comment-auto-1",
+              },
+            },
+          },
+        });
+      }
+      if (asked.graphql?.operation === "PRHubCommentSessions") {
+        return Response.json({ data: { agentSessions: { nodes: [] } } });
+      }
+    }
+    return Response.json({}, { status: 200 });
+  });
+
+  const container = streamingContainer(
+    [
+      {
+        channel: "linear",
+        payload: { tool: "comment", issue: "ENG-12", body: "@Octbot please update the retry test" },
+      },
+    ],
+    (replies) => ({
+      subtype: "success",
+      text: `Posted on ENG-12: ${replies[0]?.text}`,
+      session: "s-auto",
+      entries: [],
+      model: "claude-sonnet-5-5",
+      costUsd: 0.01,
+    }),
+  );
+
+  const r2 = memoryR2();
+  const env = {
+    DIFFS: r2,
+    AGENT: container.binding,
+    CLAUDE_CODE_OAUTH_TOKEN: "oat",
+    GITHUB_TOKEN: GH_TOKEN,
+    LINEAR_API_KEY: LIN_KEY,
+  } as unknown as Env;
+
+  await askOnSubscription(
+    REPO,
+    7,
+    {
+      question: "Ask @Octbot on ENG-12 to update the retry test",
+      head: HEAD,
+      anchor: null,
+      autoApprove: true,
+    },
+    { model: "claude-sonnet-5-5", effort: "medium" },
+    env,
+    makeServices(env),
+  );
+
+  assert.equal(container.bodies[0].autoApprove, true);
+  assert.equal(container.bodies[0].allowDraftReview, undefined);
+  assert.equal(
+    linearCalls.some((call) => call.graphql?.operation === "PRHubComment"),
+    true,
+    "Linear comment was posted immediately",
+  );
+  const record = JSON.parse(r2.bodyOf(`ask/${REPO}/7.json`)!) as SubscriptionRecord;
+  const reply = subscriptionChat(record, Date.now()).messages.at(-1)!;
+  assert.match(reply.text, /https:\/\/linear\.app\/acme\/issue\/ENG-12#comment-auto-1/);
+  assert.equal(reply.draft, undefined, "no review confirmation card emitted");
+  assert.equal(reply.linear, undefined, "no Linear confirmation card emitted");
+});

@@ -16,6 +16,7 @@ import {
   askPrompt,
   askRecordKey,
   draftOf,
+  wantsDraftOnly,
 } from "./ask-chat.ts";
 import { type LinearPosted, type LinearProposal, proposalRef } from "./linear-act.ts";
 import type { AskGrant } from "./app-token.ts";
@@ -292,6 +293,8 @@ export async function askOnSubscription(
             ...(githubAct ? { github_act: githubAct } : {}),
           }
         : undefined;
+    const autoApprove = input.autoApprove === true;
+    const allowDraftReview = !autoApprove || wantsDraftOnly(input.question);
     const answer = await askContainer<AskAnswer>(
       "/ask",
       {
@@ -312,6 +315,8 @@ export async function askOnSubscription(
         budgetUsd: services.budgetUsd,
         ...(linearRead ? { linearRead: true } : {}),
         ...(githubWrite ? { githubWrite: true } : {}),
+        ...(autoApprove ? { autoApprove: true } : {}),
+        ...(autoApprove && allowDraftReview ? { allowDraftReview: true } : {}),
       },
       env,
       undefined,
@@ -350,7 +355,11 @@ export async function askOnSubscription(
       ...record,
       session: answer.session ?? record.session,
       workingSince: null,
-      messages: answered(record.messages, answer, linear),
+      messages: answered(
+        record.messages,
+        allowDraftReview ? answer : { ...answer, draft: undefined },
+        linear,
+      ),
       problem:
         answer.subtype === "success"
           ? null

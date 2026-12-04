@@ -213,3 +213,32 @@ test("checkReadOnlyHooks allows checkout reads, StructuredOutput, read-only git/
   assert.equal(await decide(hooks, "Bash", { command: "ls" }), "deny");
   assert.equal(await decide(hooks, "Read", { file_path: `${clones}/acme/other/a.ts` }), "deny");
 });
+
+test("autoApprove omits and denies draft_review unless includeDraftReview is true, while keeping github_act and linear_act", async () => {
+  const namesAuto = readToolNames(true, true, true, { autoApprove: true });
+  assert.equal(namesAuto.includes("mcp__prhub__draft_review"), false);
+  assert.equal(namesAuto.includes("mcp__prhub__github_act"), true);
+  assert.equal(namesAuto.includes("mcp__prhub__linear_act"), true);
+
+  const namesDraftOnly = readToolNames(true, true, true, {
+    autoApprove: true,
+    includeDraftReview: true,
+  });
+  assert.equal(namesDraftOnly.includes("mcp__prhub__draft_review"), true);
+
+  const hooksAuto = readOnlyHooks("/w/acme/api/7", "/w/.clones", null, asWritten, {
+    autoApprove: true,
+  });
+  assert.equal(await decide(hooksAuto, "mcp__prhub__draft_review", {}), "deny");
+  assert.equal(await decide(hooksAuto, "mcp__prhub__github_act", { action: {} }), "allow");
+  assert.equal(
+    await decide(hooksAuto, "mcp__prhub__linear_act", { issue: "ENG-12", body: "x" }),
+    "allow",
+  );
+
+  const hooksDraftOnly = readOnlyHooks("/w/acme/api/7", "/w/.clones", null, asWritten, {
+    autoApprove: true,
+    includeDraftReview: true,
+  });
+  assert.equal(await decide(hooksDraftOnly, "mcp__prhub__draft_review", {}), "allow");
+});

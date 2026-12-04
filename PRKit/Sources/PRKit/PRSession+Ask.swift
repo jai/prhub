@@ -209,7 +209,8 @@ extension PRSession {
         askDraft = ""
         let choice = askModelChoice
         let question = PRAskQuestion(
-            question: words, head: head, anchor: askAnchor, model: choice?.model, effort: choice?.effort
+            question: words, head: head, anchor: askAnchor, model: choice?.model, effort: choice?.effort,
+            autoApprove: askAutoApprove
         )
         let origin = origin ?? (askAnchor == nil ? .typed : .typedLine)
         askAnchor = nil
@@ -222,14 +223,14 @@ extension PRSession {
         if case let .failed(question, _) = askSend {
             let retried = PRAskQuestion(
                 question: question.question, head: question.head, anchor: question.anchor,
-                model: choice?.model, effort: choice?.effort
+                model: choice?.model, effort: choice?.effort, autoApprove: askAutoApprove
             )
             await send(retried, origin: .retry)
         } else if let failed = askChat?.unsentQuestion, let head = content?.detail.head {
             await send(
                 PRAskQuestion(
                     question: failed.text, head: head, anchor: failed.askedAbout,
-                    model: choice?.model, effort: choice?.effort
+                    model: choice?.model, effort: choice?.effort, autoApprove: askAutoApprove
                 ),
                 origin: .retry
             )
@@ -593,6 +594,13 @@ private struct PRAskFollowState {
 extension PRSession {
     static let askModelKey = "prAskModel"
     static let askEffortKey = "prAskEffort"
+    static let askAutoApproveKey = "prAskAutoApprove"
+
+    /// Whether Ask AI executes GitHub and Linear actions directly without confirmation cards, persisted across chats.
+    var askAutoApprove: Bool {
+        get { model.askAutoApprove }
+        set { model.askAutoApprove = newValue }
+    }
 
     /// What the Worker allows for Ask AI; nil on older Workers or when Ask AI is off.
     var askModels: PRAIFeatureModels? {

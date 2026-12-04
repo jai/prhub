@@ -54,6 +54,8 @@ export function askSubscriptionPrompt({
   reach,
   linear = null,
   review,
+  autoApprove = false,
+  allowDraftReview = !autoApprove,
 }: {
   reviewer: string | null;
   repo: string;
@@ -64,6 +66,10 @@ export function askSubscriptionPrompt({
   linear?: AskTickets | null;
   /** PRHub's own review of this head (`reviewText`); null when none is made yet, absent on a turn that was not told. */
   review?: string | null;
+  /** When true, execute GitHub & Linear actions directly without confirmation cards. */
+  autoApprove?: boolean;
+  /** Whether `draft_review` stays available this turn (true when autoApprove is off or reviewer explicitly asked for a draft only). */
+  allowDraftReview?: boolean;
 }): string {
   const whose = reviewer ? ` The reviewer you help is \`${reviewer}\`.` : "";
   const about = pr
@@ -100,11 +106,22 @@ export function askSubscriptionPrompt({
     cross_repo_hint: crossRepoHint,
     github_tools: tools,
     linear_tools: linearTools(linear),
+    auto_approve_status: autoApproveStatus(autoApprove, allowDraftReview),
     answer_shape: ANSWER_SHAPE,
     body,
     linear_block: linearBlock(linear),
     review_block: reviewBlock(review),
   });
+}
+
+function autoApproveStatus(autoApprove: boolean, allowDraftReview: boolean): string {
+  if (!autoApprove) {
+    return "Auto-approve is **OFF** for this turn. Follow the standard action and proposal card rules above.";
+  }
+  if (allowDraftReview) {
+    return "Auto-approve is **ON** for this turn, except the reviewer explicitly asked to save a draft only, so `draft_review` is available for this turn.";
+  }
+  return "Auto-approve is **ON** for this turn. Execute GitHub and Linear actions directly without confirmation cards (`draft_review` is disabled; `linear_act` posts immediately by default) and report concisely what was executed with live URLs.";
 }
 
 /** The Linear read tools' line, when the person's key makes them work; else what to say instead of calling them. */

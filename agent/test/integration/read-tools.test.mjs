@@ -308,3 +308,58 @@ test("readTools in check mode exposes strictly read-only git and GET-only github
   assert.equal(ok.isError, false);
   assert.equal(githubCalls.length, 1);
 });
+
+test("readTools with autoApprove omits draft_review and defaults linear_act to immediate Worker posting", async () => {
+  const { root, cwd } = scopeWithLink();
+  const linearCalls = [];
+  const proposed = [];
+  const server = readTools({
+    prDir: cwd,
+    prRepo: "acme/api",
+    clones: `${root}/.clones`,
+    scope: root,
+    token: null,
+    locked: (_, f) => f(),
+    onLinear: (item) => proposed.push(item),
+    askWorker: async (payload, channel) => {
+      linearCalls.push({ payload, channel });
+      return {
+        text: "Posted comment on ENG-12: https://linear.app/acme/issue/ENG-12#c9",
+        isError: false,
+      };
+    },
+    autoApprove: true,
+  });
+  const tools = server.instance._registeredTools;
+  assert.equal(tools.draft_review, undefined, "draft_review omitted when autoApprove is true");
+  assert.ok(tools.github_act, "github_act stays available");
+  assert.ok(tools.linear_act, "linear_act stays available");
+  assert.match(tools.linear_act.description, /Auto-approve is ON/);
+
+  const linearInvoke = tools.linear_act.handler ?? tools.linear_act.callback;
+  const result = await linearInvoke({ issue: "eng-12", body: "@Octbot check retry" }, {});
+  assert.equal(result.isError, false);
+  assert.match(result.content[0].text, /Posted comment on ENG-12/);
+  assert.equal(proposed.length, 0);
+  assert.deepEqual(linearCalls, [
+    {
+      channel: "linear",
+      payload: { tool: "comment", issue: "ENG-12", body: "@Octbot check retry" },
+    },
+  ]);
+
+  const draftOnlyServer = readTools({
+    prDir: cwd,
+    prRepo: "acme/api",
+    clones: `${root}/.clones`,
+    scope: root,
+    token: null,
+    locked: (_, f) => f(),
+    autoApprove: true,
+    includeDraftReview: true,
+  });
+  assert.ok(
+    draftOnlyServer.instance._registeredTools.draft_review,
+    "draft_review stays available when includeDraftReview is explicitly true",
+  );
+});
