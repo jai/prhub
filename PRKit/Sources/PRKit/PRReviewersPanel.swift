@@ -2,11 +2,99 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
+/// Button anchoring the Add reviewer picker: a popover on macOS and regular-width iPad, and a sheet on compact iPhone.
+struct PRAddReviewerButton: View {
+    let session: PRSession
+    let compact: Bool
+    #if os(macOS)
+        private var isShowingBinding: Binding<Bool> {
+            Binding(
+                get: { session.reviewerEditing.isShowing },
+                set: { isShowing in
+                    if isShowing {
+                        session.openReviewers()
+                    } else {
+                        session.closeReviewers()
+                    }
+                }
+            )
+        }
+    #else
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+
+        private var isCompactWidth: Bool {
+            horizontalSizeClass == .compact
+        }
+
+        private var isCompactSheetBinding: Binding<Bool> {
+            Binding(
+                get: { isCompactWidth && session.reviewerEditing.isShowing },
+                set: { isShowing in
+                    if isShowing {
+                        session.openReviewers()
+                    } else if isCompactWidth {
+                        session.closeReviewers()
+                    }
+                }
+            )
+        }
+
+        private var isPopoverBinding: Binding<Bool> {
+            Binding(
+                get: { !isCompactWidth && session.reviewerEditing.isShowing },
+                set: { isShowing in
+                    if isShowing {
+                        session.openReviewers()
+                    } else if !isCompactWidth {
+                        session.closeReviewers()
+                    }
+                }
+            )
+        }
+    #endif
+
+    private var button: some View {
+        Button {
+            if session.reviewerEditing.isShowing {
+                session.closeReviewers()
+            } else {
+                session.openReviewers()
+            }
+        } label: {
+            Label("Add reviewer", systemImage: AppIcon.addReviewer.symbol)
+        }
+        .buttonStyle(PRButtonStyle(compact ? .secondary : .plain))
+        .tint(Color.accentColor)
+        .accessibilityLabel("Add reviewer")
+        .accessibilityIdentifier("pr-reviewers-add")
+    }
+
+    var body: some View {
+        #if os(macOS)
+            button
+                .popover(isPresented: isShowingBinding, attachmentAnchor: .rect(.bounds)) {
+                    PRReviewersPanel(session: session)
+                        .frame(width: PanelStyle.reviewerPopoverWidth, height: PanelStyle.reviewerPopoverHeight)
+                }
+        #else
+            button
+                .popover(isPresented: isPopoverBinding, attachmentAnchor: .rect(.bounds)) {
+                    PRReviewersPanel(session: session)
+                        .frame(width: PanelStyle.reviewerPopoverWidth, height: PanelStyle.reviewerPopoverHeight)
+                        .presentationCompactAdaptation(.popover)
+                }
+                .sheet(isPresented: isCompactSheetBinding) {
+                    PRReviewersPanel(session: session)
+                        .presentationDetents([.medium, .large])
+                }
+        #endif
+    }
+}
+
 /// Picker for requesting a reviewer on a PR: search by name or handle, pick a suggested collaborator/team (including
 /// re-requesting someone who already reviewed), or enter any GitHub handle directly.
 struct PRReviewersPanel: View {
     let session: PRSession
-    let detail: PullRequestDetail
     @State private var query = ""
     @FocusState private var isSearching: Bool
 
@@ -50,7 +138,12 @@ struct PRReviewersPanel: View {
         .task(id: query) {
             let trimmed = PRSession.normalizedHandle(query)
             guard trimmed.count >= 2 else {
-                await session.searchReviewers(query: "")
+                if !session.reviewerEditing.searchQuery.isEmpty
+                    || session.reviewerEditing.searchResults != nil
+                    || session.reviewerEditing.isSearching
+                {
+                    await session.searchReviewers(query: "")
+                }
                 return
             }
             try? await Task.sleep(for: .milliseconds(250))
@@ -64,7 +157,12 @@ struct PRReviewersPanel: View {
     @ViewBuilder private var content: some View {
         switch session.reviewerEditing.load {
         case let .ready(repo):
-            picker(canEdit: repo.canEdit)
+            if let detail = session.content?.detail {
+                picker(detail: detail, canEdit: repo.canEdit)
+            } else {
+                note("Reviewers can't be changed here.")
+                    .accessibilityIdentifier("pr-reviewers-unavailable")
+            }
         case .unavailable:
             note("Reviewers can't be changed here.")
                 .accessibilityIdentifier("pr-reviewers-unavailable")
@@ -106,7 +204,7 @@ struct PRReviewersPanel: View {
             .padding(Space.lg)
     }
 
-    private func picker(canEdit: Bool) -> some View {
+    private func picker(detail: PullRequestDetail, canEdit: Bool) -> some View {
         let suggestions = session.suggestedReviewers(in: detail, query: query)
         let directHandle = canEdit
             ? session.directReviewerHandle(for: query, in: detail, suggestions: suggestions)
@@ -147,7 +245,7 @@ struct PRReviewersPanel: View {
                         Divider()
                     }
                     ForEach(suggestions) { candidate in
-                        candidateRow(candidate, canEdit: canEdit)
+                        candidateRow(candidate, detail: detail, canEdit: canEdit)
                         Divider()
                     }
                     if suggestions.isEmpty, directHandle == nil {
@@ -166,6 +264,7 @@ struct PRReviewersPanel: View {
                 .font(.appCaption)
                 .foregroundStyle(Color.inkQuiet)
             TextField("Search or enter GitHub handle", text: $query)
+                .textFieldStyle(.plain)
                 .font(.appFootnote)
                 .autocorrectionDisabled()
             #if os(iOS)
@@ -223,7 +322,7 @@ struct PRReviewersPanel: View {
             }
             .padding(.horizontal, Space.lg)
             .padding(.vertical, Space.sm)
-            .frame(minHeight: PRStyle.rowHeight)
+            .frame(maxWidth: .infinity, minHeight: PRStyle.rowHeight, alignment: .leading)
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -233,7 +332,9 @@ struct PRReviewersPanel: View {
     }
 
     @ViewBuilder
-    private func candidateRow(_ candidate: PRRepoReviewers.Reviewer, canEdit: Bool) -> some View {
+    private func candidateRow(
+        _ candidate: PRRepoReviewers.Reviewer, detail: PullRequestDetail, canEdit: Bool
+    ) -> some View {
         let isSending = session.isSendingReviewer(candidate.id)
         let isReRequest = session.isReRequest(candidate, in: detail)
         let line = HStack(spacing: Space.sm) {
@@ -282,7 +383,7 @@ struct PRReviewersPanel: View {
         }
         .padding(.horizontal, Space.lg)
         .padding(.vertical, Space.sm)
-        .frame(minHeight: PRStyle.rowHeight)
+        .frame(maxWidth: .infinity, minHeight: PRStyle.rowHeight, alignment: .leading)
         .contentShape(.rect)
 
         if canEdit {

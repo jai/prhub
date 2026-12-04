@@ -264,10 +264,10 @@ extension PRSession {
             reviewerEditing.optimisticAdds.append(optimistic)
             reviewerEditing.sending.insert(id)
             reviewerEditing.problem = nil
-            reviewerEditing.isShowing = false
         }
         if wasShowing {
             PRPlatform.endEditing()
+            reviewerEditing.isShowing = false
         }
         if !folds.isFlipped("reviewers") {
             folds.toggle("reviewers")

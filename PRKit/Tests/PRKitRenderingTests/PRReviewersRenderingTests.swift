@@ -60,7 +60,7 @@ struct PRReviewersRenderingTests {
         let cardBitmap = try await cardWindow.picture(named: "reviewers-card-\(scheme)")
         #expect(cardBitmap.width > 0 && cardBitmap.height > 0)
 
-        let panelView = PRReviewersPanel(session: session, detail: detail)
+        let panelView = PRReviewersPanel(session: session)
         let panelWindow = try DrawnWindow(panelView, size: CGSize(width: 340, height: 460), in: scheme)
         defer { panelWindow.close() }
         let panelBitmap = try await panelWindow.picture(named: "reviewers-panel-\(scheme)")

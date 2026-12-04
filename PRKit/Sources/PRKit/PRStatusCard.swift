@@ -8,9 +8,6 @@ struct PRStatusCard: View {
     let detail: PullRequestDetail
     let folds: FoldSet
     @State private var isConfirmingMerge = false
-    #if !os(macOS)
-        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -35,10 +32,6 @@ struct PRStatusCard: View {
                 .overlay(alignment: .trailing) { mergeAction.padding(.trailing, PRStyle.inset) }
         }
         .prCard()
-        .sheet(isPresented: isCompactSheetBinding) {
-            PRReviewersPanel(session: session, detail: detail)
-                .presentationDetents([.medium, .large])
-        }
         .confirmationDialog("Merge this PR?", isPresented: $isConfirmingMerge, titleVisibility: .visible) {
             Button(mergeTitle) { Task { await session.merge() } }
             Button("Cancel", role: .cancel) {}
@@ -81,40 +74,6 @@ struct PRStatusCard: View {
         }
     }
 
-    private var isCompactSheetBinding: Binding<Bool> {
-        Binding(
-            get: { isCompactWidth && session.reviewerEditing.isShowing },
-            set: { isShowing in
-                if isShowing {
-                    session.openReviewers()
-                } else if isCompactWidth {
-                    session.closeReviewers()
-                }
-            }
-        )
-    }
-
-    private var isPopoverBinding: Binding<Bool> {
-        Binding(
-            get: { !isCompactWidth && session.reviewerEditing.isShowing },
-            set: { isShowing in
-                if isShowing {
-                    session.openReviewers()
-                } else if !isCompactWidth {
-                    session.closeReviewers()
-                }
-            }
-        )
-    }
-
-    private var isCompactWidth: Bool {
-        #if os(macOS)
-            false
-        #else
-            horizontalSizeClass == .compact
-        #endif
-    }
-
     /// Who is on the review, as GitHub shows it. Nothing here counts them: that is PolicyBot's job.
     @ViewBuilder private var reviewers: some View {
         let people = session.shownReviewers(in: detail)
@@ -124,7 +83,7 @@ struct PRStatusCard: View {
             row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: nil)
                 .overlay(alignment: .trailing) {
                     if canAdd {
-                        addReviewerButton(compact: true)
+                        PRAddReviewerButton(session: session, compact: true)
                             .padding(.trailing, PRStyle.inset)
                     }
                 }
@@ -159,7 +118,7 @@ struct PRStatusCard: View {
                     if canAdd || policyURL != nil {
                         HStack(spacing: Space.sm) {
                             if canAdd {
-                                addReviewerButton(compact: false)
+                                PRAddReviewerButton(session: session, compact: false)
                             }
                             if let url = policyURL {
                                 Button("PolicyBot details") { PRPlatform.openExternally(url) }
@@ -171,26 +130,6 @@ struct PRStatusCard: View {
                 .padding(.bottom, Space.xs)
                 .transition(.fold)
             }
-        }
-    }
-
-    private func addReviewerButton(compact: Bool) -> some View {
-        Button {
-            if session.reviewerEditing.isShowing {
-                session.closeReviewers()
-            } else {
-                session.openReviewers()
-            }
-        } label: {
-            Label("Add reviewer", systemImage: AppIcon.addReviewer.symbol)
-        }
-        .buttonStyle(PRButtonStyle(compact ? .secondary : .plain))
-        .tint(Color.accentColor)
-        .accessibilityLabel("Add reviewer")
-        .accessibilityIdentifier("pr-reviewers-add")
-        .popover(isPresented: isPopoverBinding, attachmentAnchor: .rect(.bounds)) {
-            PRReviewersPanel(session: session, detail: detail)
-                .frame(width: PanelStyle.reviewerPopoverWidth, height: PanelStyle.reviewerPopoverHeight)
         }
     }
 

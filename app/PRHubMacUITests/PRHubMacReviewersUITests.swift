@@ -45,7 +45,10 @@ final class PRHubMacReviewersUITests: XCTestCase {
         picture("mac-reviewers-before")
 
         removeGrace.click()
-        for _ in 0 ..< 50 where removeGrace.exists {
+        for _ in 0 ..< 50 {
+            if !removeGrace.exists {
+                break
+            }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
         }
         XCTAssertFalse(removeGrace.exists, "grace-h removed from pending reviewers")
