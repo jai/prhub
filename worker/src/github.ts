@@ -119,11 +119,13 @@ export interface Policy {
   required: boolean;
 }
 
-/** One person on a PR's review: their latest review's state, or `REQUESTED` while they are waited on. */
+/** One person or team on a PR's review: their latest review's state, or `REQUESTED` while they are waited on. */
 export interface Reviewer {
   login: string;
   avatarUrl: string | null;
   state: string;
+  /** Present when this pending reviewer is a GitHub team: its slug for REST `team_reviewers`. */
+  teamSlug?: string;
 }
 
 /** Everything the phone shows about a PR but its diff. */
@@ -330,7 +332,14 @@ interface Node extends Pick<PeopleNode, "peopleComments" | "committers"> {
   /** The last commits' messages, for a co-author trailer naming who asked a bot for the PR. */
   trailers?: { nodes: { commit: { message: string } }[] };
   reviewRequests: {
-    nodes: { requestedReviewer: { login?: string; avatarUrl?: string; name?: string } | null }[];
+    nodes: {
+      requestedReviewer: {
+        login?: string;
+        avatarUrl?: string;
+        name?: string;
+        slug?: string;
+      } | null;
+    }[];
   };
   requestEvents: { nodes: RequestEvent[] };
   files: { nodes: { path: string; viewerViewedState: string }[] } | null;
@@ -407,7 +416,7 @@ const FIELDS = `fragment Fields on PullRequest {
   trailers: commits(last: 20) { nodes { commit { message } } }
   reviewRequests(first: 20) { nodes { requestedReviewer {
     ... on User { login avatarUrl(size: 80) }
-    ... on Team { name }
+    ... on Team { name slug avatarUrl(size: 80) }
   } } }
   latestReviews(first: 50) { nodes { ${AUTHOR} state submittedAt } }
   requestEvents: timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) { nodes {
@@ -813,10 +822,25 @@ export function requiredChecks(contexts: Context[]): string | null {
 
 export function reviewersOf(node: Pick<Node, "reviewRequests" | "latestReviews">): Reviewer[] {
   const requested = node.reviewRequests.nodes.flatMap(({ requestedReviewer: reviewer }) => {
-    const login = reviewer?.login ?? reviewer?.name;
-    return login ? [{ login, avatarUrl: reviewer?.avatarUrl ?? null, state: "REQUESTED" }] : [];
+    if (reviewer?.login) {
+      return [{ login: reviewer.login, avatarUrl: reviewer.avatarUrl ?? null, state: "REQUESTED" }];
+    }
+    const teamName = reviewer?.name ?? reviewer?.slug;
+    if (!teamName) {
+      return [];
+    }
+    return [
+      {
+        login: teamName,
+        avatarUrl: reviewer?.avatarUrl ?? null,
+        state: "REQUESTED",
+        ...(reviewer?.slug ? { teamSlug: reviewer.slug } : {}),
+      },
+    ];
   });
-  const waitedOn = new Set(requested.map((reviewer) => reviewer.login));
+  const waitedOn = new Set(
+    requested.filter((reviewer) => !reviewer.teamSlug).map((reviewer) => reviewer.login),
+  );
   const reviewed = node.latestReviews.nodes.flatMap(({ author, state }) =>
     author && !waitedOn.has(author.login) && state !== "PENDING"
       ? [{ login: author.login, avatarUrl: author.avatarUrl ?? null, state }]

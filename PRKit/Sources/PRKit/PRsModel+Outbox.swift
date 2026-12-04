@@ -51,6 +51,9 @@ extension PRsModel {
             if let refusal = samples.labelRefusal(of: write) {
                 throw PRWorkerError.refused(refusal, isPermanent: true)
             }
+            if let refusal = samples.reviewerRefusal(of: write, login: configuration.login ?? "you") {
+                throw PRWorkerError.refused(refusal, isPermanent: true)
+            }
             guard samples.answersOnPhone, let detail = sampleWrite(write, to: ref) else {
                 throw PRLocalRefusal.sampleWrite
             }
@@ -67,14 +70,17 @@ extension PRsModel {
     /// the list does. Nil for a PR that is not a sample.
     private func sampleWrite(_ write: PRWrite, to ref: PullRequestRef) -> PullRequestDetail? {
         let isThisPR = { (row: PullRequestRow) in row.repo == ref.repo && row.number == ref.number }
-        guard let row = rows.first(where: isThisPR) ?? merged.values.joined().first(where: isThisPR),
-              let stored = mirror.files.read(row.detailFileName)
+        guard let row = rows.first(where: isThisPR)
+            ?? merged.values.joined().first(where: isThisPR)
+            ?? samples?.rows.first(where: isThisPR),
+            let stored = mirror.files.read(row.detailFileName)
         else {
             return nil
         }
         let login = configuration.login ?? "you"
         let data = PRSampleSet.applying(
-            write, to: stored, login: login, labels: samples?.repoLabels.labels ?? []
+            write, to: stored, login: login, labels: samples?.repoLabels.labels ?? [],
+            reviewers: samples?.repoReviewers.reviewers ?? []
         )
         try? mirror.files.write(data, to: row.detailFileName)
         sampleWritten(write, to: row)

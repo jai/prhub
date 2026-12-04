@@ -68,7 +68,7 @@ public enum PRPlatform {
         #if os(iOS)
             UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         #else
-            NSApp.keyWindow?.makeFirstResponder(nil)
+            NSApp?.keyWindow?.makeFirstResponder(nil)
         #endif
     }
 

@@ -86,6 +86,7 @@ import {
   prId,
   type PrId,
   type RepoFullName,
+  type Revision,
   type Sha,
 } from "./ids";
 import { putVersioned, storeDiff } from "./versioned";
@@ -331,6 +332,71 @@ export class PrIndex extends DurableObject<Env> {
         };
       },
     );
+  }
+
+  /** True when `id` is currently held on the viewer's review or reviewed list. */
+  wasAsked(id: string): boolean {
+    return (
+      this.sql
+        .exec<{ id: string }>(
+          "SELECT id FROM pull_requests WHERE id = ? AND list IN ('review', 'reviewed')",
+          id,
+        )
+        .toArray().length > 0
+    );
+  }
+
+  /**
+   * Immediately updates or removes a cached PR row after the viewer's own write, using the fresh GitHub read already
+   * made for the write's response. Preserves cached ticket/people/diff metadata when the PR stays listed.
+   */
+  applyWritten(
+    id: string,
+    written: {
+      repo: RepoFullName;
+      number: number;
+      title: string;
+      head: Sha;
+      revision: Revision;
+      updatedAt: string;
+      version: string;
+      detailVersion: string;
+      status: OpenRowStatus | null;
+    } | null,
+  ): void {
+    if (!written?.status) {
+      this.remove(id);
+      dropMark(this.sql, id);
+      return;
+    }
+    if (this.isFullFor(id)) {
+      return;
+    }
+    const now = Date.now();
+    this.sql.exec(
+      `INSERT INTO pull_requests (id, repo, number, title, head, revision, list, updated_at, version,
+        detail_version, status, changed_at, diff_state, diff_tried_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0)
+      ON CONFLICT (id) DO UPDATE SET title = excluded.title, head = excluded.head, list = excluded.list,
+        updated_at = excluded.updated_at, version = excluded.version, detail_version = excluded.detail_version,
+        status = excluded.status, changed_at = excluded.changed_at,
+        diff_state = CASE WHEN revision <> excluded.revision THEN 'pending' ELSE diff_state END,
+        diff_tried_at = CASE WHEN revision <> excluded.revision THEN 0 ELSE diff_tried_at END,
+        revision = excluded.revision`,
+      id,
+      written.repo,
+      written.number,
+      written.title,
+      written.head,
+      written.revision,
+      written.status.list,
+      written.updatedAt,
+      written.version,
+      written.detailVersion,
+      JSON.stringify(written.status),
+      now,
+    );
+    this.setMeta("changed_at", now);
   }
 
   /**

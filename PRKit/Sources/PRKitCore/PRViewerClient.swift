@@ -42,6 +42,10 @@ public enum PRWrite: Encodable, Sendable {
     case labelAdd(name: String)
     /// A label taken off the PR.
     case labelRemove(name: String)
+    /// Requests review from a GitHub user login (or team slug when `team` is true).
+    case reviewerAdd(reviewer: String, team: Bool = false)
+    /// Removes a pending review request for a GitHub user login (or team slug when `team` is true).
+    case reviewerRemove(reviewer: String, team: Bool = false)
 
     /// A draft as GitHub takes it: its id is the phone's own.
     private struct ReviewComment: Encodable {
@@ -73,6 +77,8 @@ public enum PRWrite: Encodable, Sendable {
         var comment: String?
         var file: Bool?
         var name: String?
+        var reviewer: String?
+        var team: Bool?
     }
 
     private var payload: Payload {
@@ -120,6 +126,10 @@ public enum PRWrite: Encodable, Sendable {
             Payload(kind: "label_add", name: name)
         case let .labelRemove(name):
             Payload(kind: "label_remove", name: name)
+        case let .reviewerAdd(reviewer, team):
+            Payload(kind: "reviewer_add", reviewer: reviewer, team: team ? true : nil)
+        case let .reviewerRemove(reviewer, team):
+            Payload(kind: "reviewer_remove", reviewer: reviewer, team: team ? true : nil)
         }
     }
 
@@ -316,6 +326,14 @@ public struct PRViewerClient: Sendable {
     public func labels(for ref: PullRequestRef) async throws -> PRRepoLabels {
         let path = "prs/\(ref.repo)/\(ref.number)/labels"
         return try decode(PRRepoLabels.self, from: await get(path: path), path: path)
+    }
+
+    /// Suggested reviewers for the PR and whether the viewer may edit its reviewers (`GET …/reviewers[?q=…]`).
+    public func reviewers(for ref: PullRequestRef, query: String? = nil) async throws -> PRRepoReviewers {
+        let path = "prs/\(ref.repo)/\(ref.number)/reviewers"
+        let trimmed = query?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let params = trimmed.isEmpty ? [:] : ["q": trimmed]
+        return try decode(PRRepoReviewers.self, from: await get(path: path, query: params), path: path)
     }
 
     /// GitHub's refusal comes back in its own words, and the PR as it now stands otherwise.

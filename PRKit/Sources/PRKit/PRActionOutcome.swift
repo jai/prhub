@@ -116,6 +116,9 @@ public enum PRWriteKind: String, CaseIterable, Sendable {
     /// A label put on the PR, or taken off it.
     case labelAdd = "label_add"
     case labelRemove = "label_remove"
+    /// A reviewer requested on the PR, or removed from requested reviewers.
+    case reviewerAdd = "reviewer_add"
+    case reviewerRemove = "reviewer_remove"
 
     public init(_ write: PRWrite) {
         self = switch write {
@@ -133,16 +136,18 @@ public enum PRWriteKind: String, CaseIterable, Sendable {
         case .editBody: .editBody
         case .merge: .merge
         case .pendingAdd, .pendingEdit, .pendingDelete, .pendingSubmit, .pendingDiscard: Self.pending(write)
-        case .labelAdd, .labelRemove: Self.label(write)
+        case .labelAdd, .labelRemove, .reviewerAdd, .reviewerRemove: Self.metadata(write)
         }
     }
 
-    /// A label's write: put on, or taken off.
-    private static func label(_ write: PRWrite) -> PRWriteKind {
-        if case .labelAdd = write {
-            return .labelAdd
+    /// A label or reviewer write.
+    private static func metadata(_ write: PRWrite) -> PRWriteKind {
+        switch write {
+        case .labelAdd: .labelAdd
+        case .labelRemove: .labelRemove
+        case .reviewerAdd: .reviewerAdd
+        default: .reviewerRemove
         }
-        return .labelRemove
     }
 
     /// A write to the pending review, by what it does. Its submit is the review it posts.

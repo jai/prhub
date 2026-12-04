@@ -129,13 +129,35 @@ public struct PullRequestDetail: Decodable, Sendable {
         return "\(passing)/\(total) \(knowsRequired || checks.isEmpty ? "required checks" : "checks") pass"
     }
 
-    public struct Reviewer: Decodable, Identifiable, Sendable {
+    public struct Reviewer: Decodable, Identifiable, Equatable, Sendable {
         public let login: String
         public let avatarUrl: String?
         public let state: String
+        /// Present when this pending reviewer is a GitHub team: its slug for `reviewer_remove`.
+        public let teamSlug: String?
+
+        public init(login: String, avatarUrl: String?, state: String, teamSlug: String? = nil) {
+            self.login = login
+            self.avatarUrl = avatarUrl
+            self.state = state
+            self.teamSlug = teamSlug
+        }
+
+        public var isTeam: Bool {
+            teamSlug != nil
+        }
+
+        public var isPending: Bool {
+            state == "REQUESTED"
+        }
+
+        /// The identifier sent to GitHub's `requested_reviewers` API (team slug for a team, login for a user).
+        public var requestTarget: String {
+            teamSlug ?? login
+        }
 
         public var id: String {
-            login
+            teamSlug.map { "team:\($0.lowercased())" } ?? login.lowercased()
         }
     }
 

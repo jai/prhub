@@ -499,6 +499,9 @@ struct PRHubSample {
         let reviewer = { (login: String, state: String) in
             #"{"login": "\#(login)", "avatarUrl": null, "state": "\#(state)"}"#
         }
+        if repo == "acme/web", number == 412 {
+            return "[\(reviewer("ada-l", "COMMENTED")), \(reviewer("grace-h", "REQUESTED")), \(reviewer(PRSampleSet.prHubLogin, "REQUESTED"))]"
+        }
         let first = list == "mine" ? "mona" : PRSampleSet.prHubLogin
         switch review {
         case "none": return "[]"

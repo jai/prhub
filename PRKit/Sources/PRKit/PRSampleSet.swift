@@ -57,6 +57,8 @@ public struct PRSampleSet: Sendable {
     /// The labels every sample PR's repo has, and whether they can be put on a PR: what a sample answers the labels
     /// read with.
     public var repoLabels = PRRepoLabels(labels: PRSampleSet.sampleLabels, canEdit: true)
+    /// Suggested collaborators and teams every sample PR's repo has, and whether the viewer may edit reviewers.
+    public var repoReviewers = PRRepoReviewers(reviewers: PRSampleSet.sampleReviewers, canEdit: true)
     /// The files, by path, whose text can't be read, and why: a UI test's way to show a read that failed.
     public var failsFileReads: [String: PRFileProblem] = [:]
     /// Set, the list opens with these words in its "Not up to date" line: a UI test's way to picture that line.
@@ -84,6 +86,17 @@ public struct PRSampleSet: Sendable {
         .init(name: "question", color: "d876e3", description: nil),
         .init(name: "sample", color: "8250DF", description: "A PR that comes with the app"),
         .init(name: "wontfix", color: "ffffff", description: "This will not be worked on"),
+    ]
+
+    /// Generic suggested collaborators and teams for sample PRs.
+    public static let sampleReviewers: [PRRepoReviewers.Reviewer] = [
+        .init(login: "ada-l", name: "Ada Lovelace", avatarUrl: nil, team: false, recent: true),
+        .init(login: "alice", name: "Alice Nguyen", avatarUrl: nil, team: false, recent: true),
+        .init(login: "grace-h", name: "Grace Hopper", avatarUrl: nil, team: false, recent: true),
+        .init(login: "bob", name: "Bob Patel", avatarUrl: nil, team: false, recent: false),
+        .init(login: "carol", name: "Carol Chen", avatarUrl: nil, team: false, recent: false),
+        .init(login: "octocat", name: "Octocat", avatarUrl: nil, team: false, recent: false),
+        .init(login: "core-team", name: "Core Team", avatarUrl: nil, team: true, recent: false),
     ]
 
     /// Apart from the mirror's own directory, so samples never mix with a Worker's PRs.
@@ -165,13 +178,17 @@ public struct PRSampleSet: Sendable {
     /// GitHub would: comments are added to it, changed and removed, and its submit posts them with the review. A label
     /// is put on in its colour among `labels`, the repo's, or taken off. Other writes leave it as it was.
     public static func applying(
-        _ write: PRWrite, to detail: Data, login: String, now: Date = .now, labels: [PRRepoLabels.Label] = []
+        _ write: PRWrite, to detail: Data, login: String, now: Date = .now, labels: [PRRepoLabels.Label] = [],
+        reviewers: [PRRepoReviewers.Reviewer] = []
     ) -> Data {
         guard var object = (try? JSONSerialization.jsonObject(with: detail)) as? [String: Any] else {
             return detail
         }
         if let pending = applyingPending(write, to: object, login: login, now: now) {
             return (try? JSONSerialization.data(withJSONObject: pending)) ?? detail
+        }
+        if let updated = applyingMetadata(write, to: object, labels: labels, reviewers: reviewers) {
+            return (try? JSONSerialization.data(withJSONObject: updated)) ?? detail
         }
         let author: [String: Any] = ["login": login, "avatarUrl": NSNull()]
         let stamp = now.ISO8601Format()
@@ -211,6 +228,18 @@ public struct PRSampleSet: Sendable {
             object["body"] = body
         case .merge:
             object["state"] = "merged"
+        default:
+            return detail
+        }
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? detail
+    }
+
+    /// `detail` after a label or reviewer write; nil for any other write.
+    private static func applyingMetadata(
+        _ write: PRWrite, to detail: [String: Any], labels: [PRRepoLabels.Label], reviewers: [PRRepoReviewers.Reviewer]
+    ) -> [String: Any]? {
+        var object = detail
+        switch write {
         case let .labelAdd(name):
             let held = object["labels"] as? [[String: Any]] ?? []
             if !held.contains(where: { $0["name"] as? String == name }) {
@@ -219,10 +248,52 @@ public struct PRSampleSet: Sendable {
             }
         case let .labelRemove(name):
             object["labels"] = (object["labels"] as? [[String: Any]] ?? []).filter { $0["name"] as? String != name }
+        case let .reviewerAdd(reviewer, team):
+            object["reviewers"] = addingReviewer(reviewer, team: team, to: object["reviewers"], from: reviewers)
+        case let .reviewerRemove(reviewer, team):
+            object["reviewers"] = removingReviewer(reviewer, team: team, from: object["reviewers"])
         default:
-            return detail
+            return nil
         }
-        return (try? JSONSerialization.data(withJSONObject: object)) ?? detail
+        return object
+    }
+
+    private static func addingReviewer(
+        _ reviewer: String, team: Bool, to current: Any?, from pool: [PRRepoReviewers.Reviewer]
+    ) -> [[String: Any]] {
+        let key = reviewer.lowercased()
+        let candidate = pool.first { $0.team == team && $0.login.lowercased() == key }
+        var kept = (current as? [[String: Any]] ?? []).filter { existing in
+            if team {
+                return (existing["teamSlug"] as? String)?.lowercased() != key
+            }
+            return (existing["teamSlug"] as? String) != nil
+                || (existing["login"] as? String)?.lowercased() != key
+        }
+        var entry: [String: Any] = [
+            "login": team ? (candidate?.displayName ?? reviewer) : (candidate?.login ?? reviewer),
+            "avatarUrl": candidate?.avatarUrl ?? NSNull(),
+            "state": "REQUESTED",
+        ]
+        if team {
+            entry["teamSlug"] = candidate?.login ?? reviewer
+        }
+        kept.append(entry)
+        return kept
+    }
+
+    private static func removingReviewer(_ reviewer: String, team: Bool, from current: Any?) -> [[String: Any]] {
+        let key = reviewer.lowercased()
+        return (current as? [[String: Any]] ?? []).filter { existing in
+            guard (existing["state"] as? String) == "REQUESTED" else {
+                return true
+            }
+            if team {
+                return (existing["teamSlug"] as? String)?.lowercased() != key
+            }
+            return (existing["teamSlug"] as? String) != nil
+                || (existing["login"] as? String)?.lowercased() != key
+        }
     }
 
     /// `detail` after a write to its pending review; nil for any other write. A detail without the `pendingReview`
@@ -307,6 +378,25 @@ public struct PRSampleSet: Sendable {
             return "This repo has no label named \"\(name)\"."
         }
         return nil
+    }
+
+    /// Why a sample refuses to change a reviewer, in GitHub's words; nil when allowed.
+    public func reviewerRefusal(of write: PRWrite, login: String) -> String? {
+        switch write {
+        case .reviewerAdd:
+            guard repoReviewers.canEdit else {
+                return "You can't request reviewers on this PR."
+            }
+            return nil
+        case let .reviewerRemove(reviewer, team):
+            let isSelf = !team && reviewer.caseInsensitiveCompare(login) == .orderedSame
+            guard repoReviewers.canEdit || isSelf else {
+                return "You can't change reviewers on this PR."
+            }
+            return nil
+        default:
+            return nil
+        }
     }
 
     /// A sample's row after `write`, as the Worker's next list would have it: an approval or a change request is the

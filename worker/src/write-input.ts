@@ -28,6 +28,10 @@ export type Write =
   | { kind: "label_add"; name: string }
   /** A label taken off the PR; one that is not on it counts as done. */
   | { kind: "label_remove"; name: string }
+  /** Requests review from a GitHub user (or team slug when `team` is true). */
+  | { kind: "reviewer_add"; reviewer: string; team: boolean }
+  /** Removes a pending review request for a GitHub user (or team slug when `team` is true). */
+  | { kind: "reviewer_remove"; reviewer: string; team: boolean }
   | PendingWrite;
 
 /**

@@ -8,6 +8,9 @@ struct PRStatusCard: View {
     let detail: PullRequestDetail
     let folds: FoldSet
     @State private var isConfirmingMerge = false
+    #if !os(macOS)
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -32,6 +35,10 @@ struct PRStatusCard: View {
                 .overlay(alignment: .trailing) { mergeAction.padding(.trailing, PRStyle.inset) }
         }
         .prCard()
+        .sheet(isPresented: isCompactSheetBinding) {
+            PRReviewersPanel(session: session, detail: detail)
+                .presentationDetents([.medium, .large])
+        }
         .confirmationDialog("Merge this PR?", isPresented: $isConfirmingMerge, titleVisibility: .visible) {
             Button(mergeTitle) { Task { await session.merge() } }
             Button("Cancel", role: .cancel) {}
@@ -74,13 +81,54 @@ struct PRStatusCard: View {
         }
     }
 
+    private var isCompactSheetBinding: Binding<Bool> {
+        Binding(
+            get: { isCompactWidth && session.reviewerEditing.isShowing },
+            set: { isShowing in
+                if isShowing {
+                    session.openReviewers()
+                } else if isCompactWidth {
+                    session.closeReviewers()
+                }
+            }
+        )
+    }
+
+    private var isPopoverBinding: Binding<Bool> {
+        Binding(
+            get: { !isCompactWidth && session.reviewerEditing.isShowing },
+            set: { isShowing in
+                if isShowing {
+                    session.openReviewers()
+                } else if !isCompactWidth {
+                    session.closeReviewers()
+                }
+            }
+        )
+    }
+
+    private var isCompactWidth: Bool {
+        #if os(macOS)
+            false
+        #else
+            horizontalSizeClass == .compact
+        #endif
+    }
+
     /// Who is on the review, as GitHub shows it. Nothing here counts them: that is PolicyBot's job.
     @ViewBuilder private var reviewers: some View {
-        let people = detail.reviewers ?? []
-        if people.isEmpty {
+        let people = session.shownReviewers(in: detail)
+        let canAdd = session.offersAddReviewer(in: detail)
+        let isOpen = folds.isFlipped("reviewers")
+        if people.isEmpty, !isOpen {
             row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: nil)
+                .overlay(alignment: .trailing) {
+                    if canAdd {
+                        addReviewerButton(compact: true)
+                            .padding(.trailing, PRStyle.inset)
+                    }
+                }
         } else {
-            let isOpen = folds.isFlipped("reviewers")
             Button { folds.toggle("reviewers") } label: {
                 row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: !isOpen)
             }
@@ -88,10 +136,36 @@ struct PRStatusCard: View {
             .accessibilityIdentifier("reviewers-header")
             if isOpen {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(people) { reviewer($0) }
-                    if let url = detail.policy?.url.flatMap(URL.init(string:)) {
-                        Button("PolicyBot details") { PRPlatform.openExternally(url) }
-                            .buttonStyle(PRButtonStyle(.plain))
+                    if people.isEmpty {
+                        Text("No reviewers")
+                            .font(.appCaption)
+                            .foregroundStyle(Color.inkQuiet)
+                            .padding(.horizontal, PRStyle.inset)
+                            .padding(.vertical, PRStyle.listRowPadding)
+                            .accessibilityIdentifier("pr-reviewers-none")
+                    } else {
+                        ForEach(people) { reviewer($0) }
+                    }
+                    if !session.reviewerEditing.isShowing, let problem = session.reviewerEditing.problem {
+                        Text(problem)
+                            .font(.appCaption)
+                            .foregroundStyle(Color.toneBad)
+                            .padding(.horizontal, PRStyle.inset)
+                            .padding(.vertical, Space.xs)
+                            .accessibilityIdentifier("pr-reviewers-problem")
+                            .transition(.fold)
+                    }
+                    let policyURL = detail.policy?.url.flatMap(URL.init(string:))
+                    if canAdd || policyURL != nil {
+                        HStack(spacing: Space.sm) {
+                            if canAdd {
+                                addReviewerButton(compact: false)
+                            }
+                            if let url = policyURL {
+                                Button("PolicyBot details") { PRPlatform.openExternally(url) }
+                                    .buttonStyle(PRButtonStyle(.plain))
+                            }
+                        }
                     }
                 }
                 .padding(.bottom, Space.xs)
@@ -100,29 +174,102 @@ struct PRStatusCard: View {
         }
     }
 
-    private func reviewer(_ person: PullRequestDetail.Reviewer) -> some View {
-        let state = switch person.state {
-        case "APPROVED": Status(AppIcon.reviewApproved.symbol, Color.toneGood, "Approved")
-        case "CHANGES_REQUESTED": Status(AppIcon.reviewChangesRequested.symbol, Color.toneBad, "Changes requested")
-        case "COMMENTED": Status(AppIcon.reviewCommented.symbol, .secondary, "Commented")
-        case "DISMISSED": Status(AppIcon.reviewDismissed.symbol, .secondary, "Dismissed")
-        default: Status(AppIcon.reviewWaiting.symbol, Color.toneWaiting, "Waiting")
+    private func addReviewerButton(compact: Bool) -> some View {
+        Button {
+            if session.reviewerEditing.isShowing {
+                session.closeReviewers()
+            } else {
+                session.openReviewers()
+            }
+        } label: {
+            Label("Add reviewer", systemImage: AppIcon.addReviewer.symbol)
         }
+        .buttonStyle(PRButtonStyle(compact ? .secondary : .plain))
+        .tint(Color.accentColor)
+        .accessibilityLabel("Add reviewer")
+        .accessibilityIdentifier("pr-reviewers-add")
+        .popover(isPresented: isPopoverBinding, attachmentAnchor: .rect(.bounds)) {
+            PRReviewersPanel(session: session, detail: detail)
+                .frame(width: PanelStyle.reviewerPopoverWidth, height: PanelStyle.reviewerPopoverHeight)
+        }
+    }
+
+    private func reviewer(_ person: PullRequestDetail.Reviewer) -> some View {
+        let state = reviewerStatus(for: person.state)
+        let canRemove = session.canRemoveReviewer(person, in: detail)
+        let canReRequest = !person.isPending && !person.isTeam && session.offersAddReviewer(in: detail)
         return HStack(spacing: Space.sm) {
-            PRAvatar(author: .init(login: person.login, avatarUrl: person.avatarUrl))
+            if person.isTeam {
+                PRTeamAvatar()
+            } else {
+                PRAvatar(author: .init(login: person.login, avatarUrl: person.avatarUrl))
+            }
             Text(person.login)
                 .font(.appCaption)
                 .lineLimit(1)
-            Spacer(minLength: 4)
+            Spacer(minLength: Space.xs)
             Text(state.text)
                 .font(.appCaption)
                 .foregroundStyle(.secondary)
             Image(systemName: state.symbol)
                 .font(.appCaption)
                 .foregroundStyle(state.color)
+            if canRemove {
+                reviewerRemoveControl(person)
+            }
         }
         .padding(.horizontal, PRStyle.inset)
         .padding(.vertical, PRStyle.listRowPadding)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("reviewer-row-\(person.requestTarget)")
+        .contextMenu {
+            if canRemove {
+                Button(role: .destructive) {
+                    session.removeReviewer(person)
+                } label: {
+                    Label("Remove reviewer", systemImage: AppIcon.close.symbol)
+                }
+            } else if canReRequest {
+                Button {
+                    session.addReviewer(PRRepoReviewers.Reviewer(login: person.login, avatarUrl: person.avatarUrl))
+                } label: {
+                    Label("Request review again", systemImage: AppIcon.addReviewer.symbol)
+                }
+            }
+        }
+    }
+
+    private func reviewerStatus(for state: String) -> Status {
+        switch state {
+        case "APPROVED": Status(AppIcon.reviewApproved.symbol, Color.toneGood, "Approved")
+        case "CHANGES_REQUESTED": Status(AppIcon.reviewChangesRequested.symbol, Color.toneBad, "Changes requested")
+        case "COMMENTED": Status(AppIcon.reviewCommented.symbol, .secondary, "Commented")
+        case "DISMISSED": Status(AppIcon.reviewDismissed.symbol, .secondary, "Dismissed")
+        default: Status(AppIcon.reviewWaiting.symbol, Color.toneWaiting, "Waiting")
+        }
+    }
+
+    @ViewBuilder
+    private func reviewerRemoveControl(_ person: PullRequestDetail.Reviewer) -> some View {
+        if session.isSendingReviewer(person.id) {
+            ProgressView()
+                .controlSize(.mini)
+                .frame(width: Space.lg, height: Space.lg)
+        } else {
+            Button {
+                session.removeReviewer(person)
+            } label: {
+                Image(AppIcon.close)
+                    .font(.appCaption2.weight(.semibold))
+                    .foregroundStyle(Color.inkQuiet)
+                    .frame(width: Space.lg, height: Space.lg)
+                    .background(Color.groundFill, in: Circle())
+                    .contentShape(Circle().inset(by: -Space.sm))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(person.login)")
+            .accessibilityIdentifier("remove-reviewer-\(person.requestTarget)")
+        }
     }
 
     private var deciding: [PullRequestDetail.Check] {

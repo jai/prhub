@@ -46,6 +46,7 @@ import { DEFAULT_CONTEXT } from "./key-lines";
 import { type AiConfig, type AiFeature, resolveChoice } from "./models";
 import { fileRoute } from "./pr-file.ts";
 import { labelsRoute } from "./pr-labels.ts";
+import { reviewersRoute } from "./pr-reviewers.ts";
 import { detailKey, diffKey, PrIndex } from "./pr-index";
 import {
   codeHashOf,
@@ -65,7 +66,7 @@ import {
   REPOS_STALE_MS,
 } from "./repos";
 import { createAppPage, finishAppCreation } from "./setup";
-import { type LiveRead, serveVersioned } from "./versioned";
+import { type LiveRead, putVersioned, serveVersioned } from "./versioned";
 import { parseDelivery, verifySignature } from "./webhook";
 import { writeToGitHub } from "./write";
 import { carryRoute } from "./carry";
@@ -90,7 +91,7 @@ import { LimitName } from "./limits";
 export { AgentContainer, AiJobs, Installation, IpLimit, PrIndex, SignIn, UserAccount };
 
 const PULL_REQUEST_PATH =
-  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|detail|summary|write|key-lines-reviewed|key-lines|rewrite|change-request-check|ask|ask\/linear)$/;
+  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|reviewers|detail|summary|write|key-lines-reviewed|key-lines|rewrite|change-request-check|ask|ask\/linear)$/;
 /** GraphQL's `Int`: a bigger number is no PR, and GitHub would refuse the query for it. */
 const MAX_PR_NUMBER = 2_147_483_647;
 const VERSION = /^[\w.:-]{1,200}$/;
@@ -323,8 +324,46 @@ async function write(
   if (failure) {
     return failure;
   }
-  await prIndex(env).mark(repo, number, true, true);
-  return (await liveDetail(repo, number, env)).response;
+  const id = prId(repo, number);
+  const index = prIndex(env);
+  const wasAsked = await index.wasAsked(id);
+  const pr = (
+    await readPullRequests([{ id, repo, number }], env, wasAsked ? new Set([id]) : new Set())
+  ).get(id);
+  if (!pr) {
+    await index.applyWritten(id, null);
+    return new Response("not found\n", { status: 404 });
+  }
+  const detailVersion = await detailVersionOf(pr);
+  if (pr.status) {
+    await putVersioned(
+      env.DIFFS,
+      scopedKey(env, detailKey(pr.repo, pr.number, detailVersion)),
+      detailVersion,
+      JSON.stringify(pr.detail),
+      "application/json",
+    );
+  }
+  await index.applyWritten(id, {
+    repo: pr.repo,
+    number: pr.number,
+    title: pr.title,
+    head: pr.head,
+    revision: pr.revision,
+    updatedAt: pr.updatedAt,
+    version: pr.version,
+    detailVersion,
+    status: pr.status,
+  });
+  if (pr.status) {
+    await index.mark(repo, number, true, true);
+  }
+  return Response.json({
+    ...pr.detail,
+    title: pr.title,
+    revision: pr.revision,
+    version: pr.version,
+  });
 }
 
 /** The answer if it is there, and 202 while the job runs. A model call outlasts any one request. */
@@ -717,6 +756,7 @@ function pullRequestRoute(
     "diff",
     "file",
     "labels",
+    "reviewers",
     "key-lines",
     "rewrite",
     "change-request-check",
@@ -744,6 +784,11 @@ function pullRequestRead(
   if (kind === "labels") {
     return request.method === "GET" && pr >= 1 && pr <= MAX_PR_NUMBER
       ? labelsRoute(repo, pr, env)
+      : Promise.resolve(new Response("not found\n", { status: 404 }));
+  }
+  if (kind === "reviewers") {
+    return request.method === "GET" && pr >= 1 && pr <= MAX_PR_NUMBER
+      ? reviewersRoute(repo, pr, params, env)
       : Promise.resolve(new Response("not found\n", { status: 404 }));
   }
   if (kind === "write") {

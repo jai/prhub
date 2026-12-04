@@ -10,6 +10,7 @@ import {
 } from "./github";
 import { repoParts, type RepoFullName } from "./ids";
 import { addLabel, removeLabel } from "./pr-labels.ts";
+import { addReviewer, removeReviewer } from "./pr-reviewers.ts";
 import {
   gitHubReason,
   parseWrite,
@@ -410,6 +411,10 @@ async function sendRest(
       return addLabel(repo, number, write.name, env);
     case "label_remove":
       return removeLabel(repo, number, write.name, env);
+    case "reviewer_add":
+      return addReviewer(repo, number, write.reviewer, write.team, env);
+    case "reviewer_remove":
+      return removeReviewer(repo, number, write.reviewer, write.team, env);
     default:
       return Response.json({ message: "That goes through GraphQL." }, { status: 400 });
   }
@@ -423,11 +428,12 @@ export interface AskActResult {
 
 /** What an action did, in plain words for the chat. */
 export function actionWords(action: unknown): string {
-  const { kind, event, method, name, resolved } = (action ?? {}) as {
+  const { kind, event, method, name, reviewer, resolved } = (action ?? {}) as {
     kind?: unknown;
     event?: unknown;
     method?: unknown;
     name?: unknown;
+    reviewer?: unknown;
     resolved?: unknown;
   };
   switch (kind) {
@@ -458,6 +464,14 @@ export function actionWords(action: unknown): string {
       return typeof name === "string" && name.trim()
         ? `Removed label "${name.trim()}"`
         : "Removed label";
+    case "reviewer_add":
+      return typeof reviewer === "string" && reviewer.trim()
+        ? `Requested review from ${reviewer.trim().replace(/^@/, "")}`
+        : "Requested review";
+    case "reviewer_remove":
+      return typeof reviewer === "string" && reviewer.trim()
+        ? `Removed review request for ${reviewer.trim().replace(/^@/, "")}`
+        : "Removed review request";
     case "edit_body":
       return "Updated PR description";
     case "checkbox":

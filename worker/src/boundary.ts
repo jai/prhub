@@ -117,6 +117,22 @@ const LABEL_NAME = z
   .pipe(z.string().min(1).max(MAX_LABEL_NAME))
   .refine((name) => !hasControlCharacter(name));
 
+/** A GitHub user login (up to 39 chars, optional `[bot]`) or team slug (`slug` or `org/slug`), optional leading `@`. */
+const REVIEWER_USER = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?(?:\[bot\])?$/;
+const REVIEWER_TEAM = /^(?:[A-Za-z0-9][A-Za-z0-9-]{0,38}\/)?[A-Za-z0-9][A-Za-z0-9_.-]{0,99}$/;
+
+function parseReviewerWrite(kind: "reviewer_add" | "reviewer_remove") {
+  return z
+    .object({
+      kind: z.literal(kind),
+      reviewer: z.string().transform((value) => value.trim().replace(/^@/, "")),
+      team: z.boolean().default(false),
+    })
+    .refine(({ reviewer, team }) =>
+      team ? REVIEWER_TEAM.test(reviewer) : REVIEWER_USER.test(reviewer),
+    );
+}
+
 const WriteSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("comment"), body: TEXT }),
   z
@@ -167,6 +183,8 @@ const WriteSchema = z.discriminatedUnion("kind", [
   }),
   z.object({ kind: z.literal("label_add"), name: LABEL_NAME }),
   z.object({ kind: z.literal("label_remove"), name: LABEL_NAME }),
+  parseReviewerWrite("reviewer_add"),
+  parseReviewerWrite("reviewer_remove"),
   // A comment on a line names the line and its side; one on the whole file (`file`) names neither.
   z
     .object({

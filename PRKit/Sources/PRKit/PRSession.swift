@@ -186,6 +186,8 @@ final class PRSession: Hashable {
     var notice: PRNotice?
     /// The repo's labels as read for this PR, and what was put on or taken off here (`PRLabels.swift`).
     var labelEditing = PRLabelEditing()
+    /// Suggested reviewers as read for this PR, and optimistic adds/removals (`PRReviewers.swift`).
+    var reviewerEditing = PRReviewerEditing()
     private(set) var isUpdatingBranch = false
     private(set) var isMerged = false
     private(set) var isRewriting = false

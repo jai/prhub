@@ -21,6 +21,8 @@ public enum AppIcon: String {
     case reviewCommented = "person.bubble.fill"
     case reviewDismissed = "person.slash.fill"
     case reviewWaiting = "person.badge.clock.fill"
+    case addReviewer = "person.badge.plus"
+    case team = "person.2.fill"
 
     // A PR's state and merge.
     case merged = "arrow.triangle.merge"

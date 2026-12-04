@@ -274,7 +274,7 @@ checked on every run: [`row.json`](../PRKit/Tests/PRContractFixtures/Fixtures/ro
   `requestedAt` (when review was last asked of the user himself, null for a team's request) and `reviewDueAt` are on
   `review` rows alone, `mergedAt` on `merged` rows alone. A stored status that no longer parses is
   served as `status: null`.
-- `GET …/detail`, `…/diff`, `…/file`, `…/labels`, `…/key-lines` and `…/rewrite` answer with `Server-Timing: github;desc="github calls";dur=<n>`,
+- `GET …/detail`, `…/diff`, `…/file`, `…/labels`, `…/reviewers`, `…/key-lines` and `…/rewrite` answer with `Server-Timing: github;desc="github calls";dur=<n>`,
   the GitHub calls that request made (`0` when R2 answered), so a client can measure its share of the token's hour.
 - An open row's `status.requestedBy` is its detail's `requestedBy` (below), only on a bot's PR with someone behind
   it: the list leads with that person. With it, `status.agent` is `{name, avatarUrl}` of the agent Linear delegated
@@ -396,6 +396,30 @@ github_unavailable` when `canEdit` could not be asked. Any other answer of GitHu
 while its rate limit asks for a wait, a `5xx`) is passed on as the file route passes it. An older Worker answers `404`
 with no JSON body. The labels are changed with `label_add` and `label_remove` below.
 
+### `GET /prs/{owner}/{repo}/{n}/reviewers`
+
+Suggested people and teams that can be requested to review this PR, and whether the viewer may edit its reviewers:
+
+```json
+{
+  "reviewers": [
+    { "login": "alice", "name": "Alice Nguyen", "avatarUrl": "https://…", "team": false, "recent": true },
+    { "login": "core-team", "name": "Core Team", "avatarUrl": null, "team": true, "recent": false }
+  ],
+  "canEdit": true
+}
+```
+
+- Optional `?q=<query>` filters assignable users server-side via GraphQL `assignableUsers(first: 100, query: $query)`
+  and filters repo teams by name or slug. A leading `@` is stripped.
+- Recent reviewers from the repo's last 15 open/merged PRs are ranked first (`recent: true`), followed by other
+  assignable users alphabetically, then repo teams (`GET /repos/{repo}/teams?per_page=100`, best-effort: `403`/`404`
+  returns no teams). The PR author is excluded.
+- `canEdit` is `true` when the viewer authored the PR (`viewerDidAuthor`) or holds `TRIAGE`, `WRITE`, `MAINTAIN`, or
+  `ADMIN` permission on the repository.
+- Nothing is kept: answered with `Cache-Control: no-store`. `404 not_found` when GitHub has no such repo/PR;
+  `502 github_unavailable` when GraphQL fails. Reviewers are added and removed with `reviewer_add` and `reviewer_remove`.
+
 ### `POST /prs/{owner}/{repo}/{n}/write`
 
 One write as the person, with their own token: `{"kind": …, "client_ref"?: …}` and the kind's own fields. It answers
@@ -418,6 +442,8 @@ otherwise GitHub's status with `{"error": "…"}` in GitHub's own words where it
 | `merge` | `method` (`merge`, `squash`, `rebase`), `commit` | Merges, if the head is still `commit` |
 | `label_add` | `name` | Puts one of the repo's labels on the PR |
 | `label_remove` | `name` | Takes a label off the PR. One that is not on it counts as done |
+| `reviewer_add` | `reviewer`, `team?` | Requests review from a user login (or team slug when `team: true`), including re-requesting someone who already reviewed |
+| `reviewer_remove` | `reviewer`, `team?` | Removes a pending review request for a user login (or team slug when `team: true`) |
 | `pending_add` | `pullRequest` (the detail's `id`), `path`, `body`, and `line` with `side`, or `file: true` | Adds a comment to the unsent review, and starts that review when there is none |
 | `pending_reply` | `thread`, `body` | A reply to a posted thread that waits in the unsent review, started when there is none |
 | `pending_edit` | `comment`, `body` | Changes the words of a comment in the unsent review |
@@ -437,6 +463,17 @@ own limit is 50; the Worker takes more because an emoji may be sent by its short
 - Someone who may not label the PR (`canEdit` false on `GET …/labels`) is refused by GitHub with `403`, in its words.
 - The answer's detail carries the PR's `labels` after the write, up to 50 of them.
 - Ask's `github_act` supports both `label_add` and `label_remove`, using the reviewer's own GitHub permissions.
+
+**Reviewers.** `reviewer` is trimmed with any leading `@` stripped, and must be a valid GitHub login (or team slug /
+`org/slug` when `team: true`), else `400`.
+
+- `reviewer_add` calls `POST /repos/{repo}/pulls/{n}/requested_reviewers` with `{reviewers: [reviewer]}` or
+  `{team_reviewers: [slug]}`. Re-requesting someone who already reviewed works the same way.
+- `reviewer_remove` calls `DELETE /repos/{repo}/pulls/{n}/requested_reviewers` with `{reviewers: [reviewer]}` or
+  `{team_reviewers: [slug]}`.
+- After any write succeeds, the Worker updates or drops the PR's cached row in `PrIndex` immediately from the fresh
+  detail read (so removing yourself as reviewer immediately updates `GET /prs` without waiting for the background alarm).
+- Detail `reviewers[]` entries include `teamSlug` on pending team reviewers so the app can remove them via `team: true`.
 
 **The unsent review** (the detail's `pendingReview`) is GitHub's own pending review, one per person and PR, so the app,
 github.com and every device hold the same one. The `pending_` kinds are GraphQL mutations as the person:
