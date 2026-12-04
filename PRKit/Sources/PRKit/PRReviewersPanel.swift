@@ -75,6 +75,7 @@ struct PRAddReviewerButton: View {
                 .popover(isPresented: isShowingBinding, attachmentAnchor: .rect(.bounds)) {
                     PRReviewersPanel(session: session)
                         .frame(width: PanelStyle.reviewerPopoverWidth, height: PanelStyle.reviewerPopoverHeight)
+                        .presentationCompactAdaptation(.popover)
                 }
         #else
             button
@@ -279,10 +280,13 @@ struct PRReviewersPanel: View {
                        first.login.caseInsensitiveCompare(PRSession.normalizedHandle(query)) == .orderedSame
                     {
                         session.addReviewer(first)
+                        query = ""
                     } else if let directHandle {
                         session.addReviewer(handle: directHandle)
+                        query = ""
                     } else if suggestions.count == 1, let only = suggestions.first {
                         session.addReviewer(only)
+                        query = ""
                     }
                 }
                 .accessibilityIdentifier("pr-reviewers-search")
@@ -298,6 +302,7 @@ struct PRReviewersPanel: View {
         let isSending = session.isSendingReviewer(handle.lowercased())
         return Button {
             session.addReviewer(handle: handle)
+            query = ""
         } label: {
             HStack(spacing: Space.sm) {
                 Image(AppIcon.addReviewer)

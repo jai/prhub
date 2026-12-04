@@ -257,17 +257,12 @@ extension PRSession {
         guard !reviewerEditing.sending.contains(id) else {
             return nil
         }
-        let wasShowing = reviewerEditing.isShowing
         withAnimation(AppMotion.fold) {
             reviewerEditing.optimisticRemovals.remove(id)
             reviewerEditing.optimisticAdds.removeAll { $0.id == id }
             reviewerEditing.optimisticAdds.append(optimistic)
             reviewerEditing.sending.insert(id)
             reviewerEditing.problem = nil
-        }
-        if wasShowing {
-            PRPlatform.endEditing()
-            reviewerEditing.isShowing = false
         }
         if !folds.isFlipped("reviewers") {
             folds.toggle("reviewers")

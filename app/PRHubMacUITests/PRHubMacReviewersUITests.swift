@@ -63,6 +63,18 @@ final class PRHubMacReviewersUITests: XCTestCase {
         picture("mac-reviewers-picker")
         alice.click()
 
+        for _ in 0 ..< 50 {
+            if !alice.exists {
+                break
+            }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
+        }
+        XCTAssertFalse(alice.exists, "alice leaves suggestions once requested")
+        let close = element("pr-reviewers-close")
+        if close.exists {
+            close.click()
+        }
+
         let removeAlice = element("remove-reviewer-alice")
         XCTAssertTrue(removeAlice.waitForExistence(timeout: 5), "alice added as pending reviewer")
         picture("mac-reviewers-added")

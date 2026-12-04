@@ -47,16 +47,11 @@ final class PRKitReviewersUITests: PRHubUITestCase {
         XCTAssertTrue(element("pr-reviewer-option-ada-l").exists, "submitted reviewer can be re-requested")
         recordScreenshot("pr-reviewers-picker-light")
 
-        // Pick `alice`: picker closes and `alice` appears as a pending reviewer with a remove button.
+        // Pick `alice`: picker stays open for multi-add and removes `alice` from suggestions immediately.
         aliceOption.tap()
-        let removeAlice = app.buttons["remove-reviewer-alice"].firstMatch
-        XCTAssertTrue(removeAlice.waitForExistence(timeout: 5), "alice added as pending reviewer")
-        recordScreenshot("pr-reviewers-added-light")
+        XCTAssertTrue(waitFor { !aliceOption.exists }, "alice leaves suggestions once requested")
 
-        // Open Add reviewer again and type a handle not in suggestions (`@charlie`).
-        XCTAssertTrue(waitFor { addButton.isHittable }, "Add reviewer button is hittable again")
-        app.waitForStill(addButton)
-        addButton.tap()
+        // Type a handle not in suggestions (`@charlie`) in the same picker visit.
         let search = app.textFields["pr-reviewers-search"].firstMatch
         XCTAssertTrue(search.waitForExistence(timeout: 5), "reviewer search / handle field")
         XCTAssertTrue(waitFor { search.isHittable }, "search field is hittable")
@@ -69,10 +64,17 @@ final class PRKitReviewersUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { directCharlie.isHittable }, "direct handle row is hittable")
         app.waitForStill(directCharlie)
         directCharlie.tap()
+        XCTAssertTrue(waitFor { !directCharlie.exists }, "direct handle row clears after request")
 
+        let close = app.buttons["pr-reviewers-close"].firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 5), "Close button in picker")
+        close.tap()
+
+        let removeAlice = app.buttons["remove-reviewer-alice"].firstMatch
         let removeCharlie = app.buttons["remove-reviewer-charlie"].firstMatch
+        XCTAssertTrue(removeAlice.waitForExistence(timeout: 5), "alice added as pending reviewer")
         XCTAssertTrue(removeCharlie.waitForExistence(timeout: 5), "typed handle charlie added as pending reviewer")
-        recordScreenshot("pr-reviewers-direct-added-light")
+        recordScreenshot("pr-reviewers-added-light")
     }
 
     func testReviewersCardAndPickerInDarkMode() {
