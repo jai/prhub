@@ -103,6 +103,7 @@ struct PRPendingCard: View {
                         .accessibilityIdentifier("pending-delete")
                 }
             }
+            .frame(minHeight: PRStyle.controlHeight)
             .buttonStyle(PRButtonStyle(.plain))
             if text.wrappedValue != nil {
                 InlineComposer(text: text.whileOpen, placeholder: "Comment", buttonTitle: "Save", lines: 1 ... 6) { words in
