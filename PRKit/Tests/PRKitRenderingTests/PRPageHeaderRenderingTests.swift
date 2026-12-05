@@ -17,6 +17,7 @@ struct PRPageHeaderRenderingTests {
             PRDescriptionView(session: session, detail: detail, showDiff: {}, reviewChanges: {})
                 .navigationTitle(session.label)
                 .inlineNavigationTitle()
+                .scrollIndicators(.hidden)
         }
         .environment(\.loadsAuthorAvatars, false)
         return try DrawnWindow(view, size: Self.size, in: .light)

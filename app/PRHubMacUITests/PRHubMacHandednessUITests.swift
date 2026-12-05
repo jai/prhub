@@ -29,11 +29,11 @@ final class PRHubMacHandednessUITests: XCTestCase {
 
         let toggle = app.buttons["pr-handedness-toggle"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 10), "toolbar handedness toggle")
-        XCTAssertEqual(toggle.label, "Switch to Left-handed")
+        XCTAssertEqual(toggle.label, "Right")
 
         // Switch to Left-handed from the toolbar and open the PR.
         toggle.click()
-        XCTAssertEqual(toggle.label, "Switch to Right-handed")
+        XCTAssertEqual(toggle.label, "Left")
         card.click()
 
         let reviewTriage = app.buttons["pr-triage-review-changes"].firstMatch
