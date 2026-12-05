@@ -46,9 +46,6 @@
                     }
                 }
             }
-            .accessibilityElement(children: .contain)
-            .accessibilityValue("\(handedness.rawValue):\(layoutGeometry.rawValue)")
-            .accessibilityIdentifier("pr-split-view")
             .onChange(of: navigation.showsDiff, initial: true) { _, showsDiff in
                 withAnimation(AppMotion.fold) {
                     columns = showsDiff ? .detailOnly : .all
@@ -64,7 +61,6 @@
                 NavigationStack {
                     queuePane(dividerEdge: .trailing, dismissOverlayOnSelect: false)
                 }
-                .accessibilityIdentifier("pr-portrait-queue")
             } else {
                 detailPane(queueToggle: .overlay)
                     .sidePanel(
@@ -78,7 +74,6 @@
                                     dismissOverlayOnSelect: true
                                 )
                             }
-                            .accessibilityIdentifier("pr-portrait-queue-overlay")
                         }
                     )
             }
@@ -153,52 +148,13 @@
                     }
                 )
                 .sidebarSurface(dividerEdge: dividerEdge)
-                .accessibilityIdentifier("pr-split-queue-pane")
         }
 
         private func detailPane(queueToggle: QueueToggleMode) -> some View {
             NavigationStack(path: $navigation.detailRoutes) {
-                Group {
-                    if let session = navigation.selected {
-                        PRScreen(session: session)
-                    } else {
-                        ContentUnavailableView(
-                            "No PR open", systemImage: AppIcon.openPullRequest.symbol,
-                            description: Text("Pick one from the list.")
-                        )
-                    }
-                }
-                .toolbar {
-                    if queueToggle == .overlay {
-                        ToolbarItem(placement: handedness == .left ? .topBarTrailing : .topBarLeading) {
-                            Button {
-                                withAnimation(AppMotion.fold) { isShowingOverlayQueue.toggle() }
-                            } label: {
-                                Label(
-                                    isShowingOverlayQueue ? "Hide PR queue" : "Show PR queue",
-                                    systemImage: handedness == .left ? AppIcon.details.symbol : AppIcon.sidebarLeft.symbol
-                                )
-                            }
-                            .accessibilityIdentifier("pr-split-queue-toggle")
-                        }
-                        .duoHighPriority()
-                    } else if queueToggle == .trailingColumn {
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button {
-                                withAnimation(AppMotion.fold) { showsTrailingQueue.toggle() }
-                            } label: {
-                                Label(
-                                    showsTrailingQueue ? "Hide PR queue" : "Show PR queue",
-                                    systemImage: AppIcon.details.symbol
-                                )
-                            }
-                            .accessibilityIdentifier("pr-split-queue-toggle")
-                        }
-                        .duoLowPriority()
-                    }
-                }
-                .reviewToast(model)
-                .showsPullRequests()
+                detailRoot(queueToggle: queueToggle)
+                    .reviewToast(model)
+                    .showsPullRequests()
             }
             .readableContentWidth()
             .opensPullRequestLinks(
@@ -208,7 +164,53 @@
                     withAnimation(AppMotion.swap) { navigation.routes = routes }
                 }
             )
-            .accessibilityIdentifier("pr-split-detail-pane")
+        }
+
+        @ViewBuilder private func detailRoot(queueToggle: QueueToggleMode) -> some View {
+            let content = Group {
+                if let session = navigation.selected {
+                    PRScreen(session: session)
+                } else {
+                    ContentUnavailableView(
+                        "No PR open", systemImage: AppIcon.openPullRequest.symbol,
+                        description: Text("Pick one from the list.")
+                    )
+                }
+            }
+            switch queueToggle {
+            case .none:
+                content
+            case .overlay:
+                content.toolbar {
+                    ToolbarItem(placement: handedness == .left ? .topBarTrailing : .topBarLeading) {
+                        Button {
+                            withAnimation(AppMotion.fold) { isShowingOverlayQueue.toggle() }
+                        } label: {
+                            Label(
+                                isShowingOverlayQueue ? "Hide PR queue" : "Show PR queue",
+                                systemImage: handedness == .left ? AppIcon.details.symbol : AppIcon.sidebarLeft.symbol
+                            )
+                        }
+                        .accessibilityIdentifier("pr-split-queue-toggle")
+                    }
+                    .duoHighPriority()
+                }
+            case .trailingColumn:
+                content.toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            withAnimation(AppMotion.fold) { showsTrailingQueue.toggle() }
+                        } label: {
+                            Label(
+                                showsTrailingQueue ? "Hide PR queue" : "Show PR queue",
+                                systemImage: AppIcon.details.symbol
+                            )
+                        }
+                        .accessibilityIdentifier("pr-split-queue-toggle")
+                    }
+                    .duoLowPriority()
+                }
+            }
         }
     }
 #endif

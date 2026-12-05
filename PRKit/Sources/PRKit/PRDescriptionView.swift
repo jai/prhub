@@ -17,8 +17,10 @@ struct PRDescriptionView: View {
     /// Edit and Rewrite each ask first: a stray tap on either replaced the page with a box (Jai's feedback, build 300).
     @State private var isConfirmingEdit = false
     @State private var isConfirmingRewrite = false
-    @State private var scrollPosition = ScrollPosition(edge: .top)
-    @State private var hasRestoredScroll = false
+    #if os(iOS)
+        @State private var scrollPosition = ScrollPosition()
+        @State private var hasRestoredScroll = false
+    #endif
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
@@ -109,35 +111,39 @@ struct PRDescriptionView: View {
     private var page: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.md) {
-                header
-                // Before anything that can be long: the summary and the status pushed them off a phone's first screen
-                // (Jai's feedback, 2026-11-23).
-                PRChangesCard(detail: detail, showDiff: showDiff, reviewChanges: reviewChanges)
-                PRReviewActions(session: session, isAuthor: detail.isAuthor, showsNotice: false, action: $action)
-                composer
-                PRPendingList(session: session)
-                    .id(Self.pendingList)
-                if let changeRequest = session.changeRequestInfo {
-                    PRChangeRequestCard(
-                        info: changeRequest, checkState: session.changeRequestCheck,
-                        offersCheck: session.offersChangeRequestCheck
-                    ) {
-                        Task { await session.loadChangeRequestCheck(retry: true) }
+                // Keep the fixed PR sections non-lazy so cards near the fold (like Description) always lay out on the
+                // first pass, while long conversation threads below stay lazy.
+                VStack(alignment: .leading, spacing: Space.md) {
+                    header
+                    // Before anything that can be long: the summary and the status pushed them off a phone's first screen
+                    // (Jai's feedback, 2026-11-23).
+                    PRChangesCard(detail: detail, showDiff: showDiff, reviewChanges: reviewChanges)
+                    PRReviewActions(session: session, isAuthor: detail.isAuthor, showsNotice: false, action: $action)
+                    composer
+                    PRPendingList(session: session)
+                        .id(Self.pendingList)
+                    if let changeRequest = session.changeRequestInfo {
+                        PRChangeRequestCard(
+                            info: changeRequest, checkState: session.changeRequestCheck,
+                            offersCheck: session.offersChangeRequestCheck
+                        ) {
+                            Task { await session.loadChangeRequestCheck(retry: true) }
+                        }
                     }
-                }
-                if let summary = session.summary {
-                    // A bug's tap is its line in the diff, as in Key lines.
-                    PRKeyLinesSummaryCard(summary: summary, onPage: true) { bug in
-                        session.show(bug)
-                        showDiff()
+                    if let summary = session.summary {
+                        // A bug's tap is its line in the diff, as in Key lines.
+                        PRKeyLinesSummaryCard(summary: summary, onPage: true) { bug in
+                            session.show(bug)
+                            showDiff()
+                        }
                     }
+                    PRStatusCard(session: session, detail: detail, folds: folds)
+                    // By Merge and the description, whose writes it answers for: a review's own answer is its toast.
+                    if let notice = session.notice {
+                        PRNoticeText(notice: notice)
+                    }
+                    description
                 }
-                PRStatusCard(session: session, detail: detail, folds: folds)
-                // By Merge and the description, whose writes it answers for: a review's own answer is its toast.
-                if let notice = session.notice {
-                    PRNoticeText(notice: notice)
-                }
-                description
                 let entries = detail.conversation(newestFirst: newestFirst)
                 if !entries.isEmpty {
                     conversationHeading(count: entries.count)
@@ -146,6 +152,7 @@ struct PRDescriptionView: View {
             }
             .padding()
         }
+        #if os(iOS)
         .scrollPosition($scrollPosition)
         .onScrollGeometryChange(for: CGFloat.self) { geometry in
             max(0, geometry.contentOffset.y + geometry.contentInsets.top)
@@ -164,6 +171,7 @@ struct PRDescriptionView: View {
             }
             hasRestoredScroll = true
         }
+        #endif
         .background(Color.groundPage)
         .titleClearOfThePage()
         .task(id: session.changeRequestTaskKey) {

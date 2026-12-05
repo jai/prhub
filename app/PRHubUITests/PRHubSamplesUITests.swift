@@ -25,7 +25,7 @@ final class PRHubSamplesUITests: PRHubUITestCase {
 
         XCTAssertTrue(checkout.waitForExistence(timeout: 5))
         checkout.tap()
-        let approve = app.buttons["Approve"]
+        let approve = app.buttons["pr-review-approve"]
         XCTAssertTrue(approve.waitForExistence(timeout: 5))
 
         app.buttons["pr-review-changes"].tap()
