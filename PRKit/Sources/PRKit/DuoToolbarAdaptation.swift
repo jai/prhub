@@ -8,14 +8,18 @@ extension EnvironmentValues {
 }
 
 extension View {
-    /// Observes the system's `toolbarVerticalEdge` when running on iOS/macOS 27.1+ and publishes it into
-    /// `\.duoVerticalToolbarEdge`. On earlier OS versions the value stays `nil`.
+    /// Observes the system's `toolbarVerticalEdge` when running on iOS 27.1+ and publishes it into
+    /// `\.duoVerticalToolbarEdge`. On macOS and earlier iOS versions the value stays `nil`.
     @ViewBuilder func observingDuoVerticalToolbarEdge() -> some View {
-        if #available(iOS 27.1, macOS 27.1, *) {
-            modifier(DuoVerticalToolbarEdgeObserver())
-        } else {
+        #if os(iOS)
+            if #available(iOS 27.1, *) {
+                modifier(DuoVerticalToolbarEdgeObserver())
+            } else {
+                self
+            }
+        #else
             self
-        }
+        #endif
     }
 
     /// Tells iPhone Duo vertical rails to keep task-critical toolbar actions visible ahead of tab-bar items.
@@ -32,22 +36,24 @@ extension View {
     }
 }
 
-@available(iOS 27.1, macOS 27.1, *)
-private struct DuoVerticalToolbarEdgeObserver: ViewModifier {
-    @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
+#if os(iOS)
+    @available(iOS 27.1, *)
+    private struct DuoVerticalToolbarEdgeObserver: ViewModifier {
+        @Environment(\.toolbarVerticalEdge) private var toolbarVerticalEdge
 
-    private var mappedEdge: HandednessEdge? {
-        switch toolbarVerticalEdge {
-        case .leading: .leading
-        case .trailing: .trailing
-        case nil: nil
+        private var mappedEdge: HandednessEdge? {
+            switch toolbarVerticalEdge {
+            case .leading: .leading
+            case .trailing: .trailing
+            case nil: nil
+            }
+        }
+
+        func body(content: Content) -> some View {
+            content.environment(\.duoVerticalToolbarEdge, mappedEdge)
         }
     }
-
-    func body(content: Content) -> some View {
-        content.environment(\.duoVerticalToolbarEdge, mappedEdge)
-    }
-}
+#endif
 
 extension ToolbarContent {
     /// Marks high-frequency toolbar actions to collapse last when a compact or vertical rail runs low on space.
