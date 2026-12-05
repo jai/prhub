@@ -63,7 +63,14 @@ struct PRScreen: View {
         .navigationTitle(session.label)
         .inlineNavigationTitle()
         .macBackButton { opener?.stack.backFromPullRequest() }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                HandednessToggleButton(identifier: "pr-detail-handedness-toggle")
+            }
+            .duoLowPriority()
+        }
         .pullRequestActions(session, showsAsk: !session.isDiffOnScreen)
+        .duoPrefersToolbarItems()
         .onAppear { session.hasShownDescription = true }
         .task(id: ObjectIdentifier(session)) { await session.loadIfNeeded() }
     }
@@ -97,6 +104,7 @@ struct PRDiffScreen: View {
                 ToolbarItem(placement: .primaryAction) {
                     DiffDisplayButton(session: session)
                 }
+                .duoHighPriority()
                 #if os(macOS)
                     ToolbarItem(placement: .primaryAction) {
                         DiffPanelToggleButton(session: session)
@@ -105,6 +113,7 @@ struct PRDiffScreen: View {
             }
         }
         .pullRequestActions(session, showsAsk: session.isDiffOnScreen)
+        .duoPrefersToolbarItems()
         .phoneBarsHidden(session.barsHidden)
         .animation(AppMotion.fold, value: session.barsHidden)
         .onAppear { session.diffAppeared() }
@@ -188,6 +197,7 @@ private extension View {
                     ToolbarItem(placement: .primaryAction) {
                         PRAskToolbarButton(session: session)
                     }
+                    .duoHighPriority()
                 }
                 if let url = session.content.flatMap({ URL(string: $0.detail.url) }) {
                     ToolbarItem(placement: .primaryAction) {
@@ -237,9 +247,10 @@ private extension View {
         }
     }
 
-    /// Toggles the diff's trailing Files & Key lines sidebar from the macOS window toolbar.
+    /// Toggles the diff's Files & Key lines sidebar from the macOS window toolbar.
     private struct DiffPanelToggleButton: View {
         let session: PRSession
+        @Environment(\.handedness) private var handedness
 
         var body: some View {
             let isOpen = session.isPanelOpen
@@ -259,8 +270,9 @@ private extension View {
         }
 
         private func button(isOpen: Bool) -> some View {
-            Button { session.togglePanel() } label: {
-                Label(isOpen ? "Hide panel" : "Show panel", systemImage: AppIcon.details.symbol)
+            let symbol = handedness == .left ? AppIcon.sidebarLeft.symbol : AppIcon.details.symbol
+            return Button { session.togglePanel() } label: {
+                Label(isOpen ? "Hide panel" : "Show panel", systemImage: symbol)
             }
             .keyboardShortcut("s", modifiers: [.command, .option])
         }

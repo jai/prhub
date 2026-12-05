@@ -170,6 +170,7 @@ struct PRReviewComposer: View {
     let close: () -> Void
     /// Sent: the box is read-only while it closes.
     @State private var isSent = false
+    @Environment(\.handedness) private var handedness
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
@@ -185,7 +186,10 @@ struct PRReviewComposer: View {
             text: session.text(for: action.target),
             placeholder: action == .approve ? "Add a note, or just approve" : "Say something",
             buttonTitle: action.title, needsText: action != .approve && session.pendingGoing == 0,
-            sendAtLeading: action == .approve
+            sendAtLeading: HandednessPolicy.sendButtonAtLeading(
+                for: handedness,
+                isApproveAction: action == .approve
+            )
         ) { text in
             try session.submitReview(text, to: action.target(hasDrafts: session.pendingGoing > 0))
             isSent = true

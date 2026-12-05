@@ -435,4 +435,20 @@ public extension PullRequestDetail {
         let trimmed = kept.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? title : trimmed
     }
+
+    /// Whether GitHub and PolicyBot both allow merging this PR now.
+    var isReadyToMerge: Bool {
+        state != "merged" && state != "closed"
+            && ["CLEAN", "HAS_HOOKS"].contains(mergeState)
+            && (policy?.state ?? "approved") == "approved"
+    }
+
+    /// The button label matching this repo's configured merge method.
+    var mergeActionTitle: String {
+        switch mergeMethod {
+        case "SQUASH": "Squash and merge"
+        case "REBASE": "Rebase and merge"
+        default: "Merge"
+        }
+    }
 }

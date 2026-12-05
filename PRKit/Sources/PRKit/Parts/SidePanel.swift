@@ -2,28 +2,37 @@ import PRKitDesign
 import SwiftUI
 
 public extension View {
-    /// A panel that slides in from the right over the page, which dims under it; a tap on the dim closes it, and a
-    /// swipe to the right carries it with the finger, then lets it go or springs it back (DESIGN.md, Other parts). Where the screen has room, the diff puts its panel in a column instead (`PRPanelPlacement`).
+    /// A panel that slides in from `edge` over the page, which dims under it; a tap on the dim closes it, and a
+    /// swipe back toward `edge` carries it with the finger, then lets it go or springs it back (DESIGN.md, Other parts).
+    /// Where the screen has room, the diff puts its panel in a column instead (`PRPanelPlacement`).
     /// The panel draws its own ground.
     func sidePanel(
-        isPresented: Bool, close: @escaping () -> Void, @ViewBuilder panel: @escaping () -> some View
+        isPresented: Bool,
+        edge: Edge = .trailing,
+        close: @escaping () -> Void,
+        @ViewBuilder panel: @escaping () -> some View
     ) -> some View {
-        modifier(SidePanel(isPresented: isPresented, close: close, panel: panel))
+        modifier(SidePanel(isPresented: isPresented, edge: edge, close: close, panel: panel))
     }
 }
 
 private struct SidePanel<Panel: View>: ViewModifier {
     let isPresented: Bool
+    let edge: Edge
     let close: () -> Void
     let panel: () -> Panel
-    /// How far the finger has carried the panel to the right.
+    /// How far the finger has carried the panel toward its dismiss edge (always >= 0).
     @State private var dragged: CGFloat = 0
-    /// Whether the drag under way is a swipe to the right, decided by its first move; `nil` between drags. One that
-    /// starts as scrolling stays scrolling.
+    /// Whether the drag under way is a swipe toward the dismiss edge, decided by its first move; `nil` between drags.
+    /// One that starts as scrolling stays scrolling.
     @State private var isSwiping: Bool?
 
     private static var width: Double {
         PanelStyle.width
+    }
+
+    private var isLeading: Bool {
+        edge == .leading
     }
 
     func body(content: Content) -> some View {
@@ -35,34 +44,45 @@ private struct SidePanel<Panel: View>: ViewModifier {
                 GeometryReader { proxy in
                     let gap = max(proxy.size.width - Self.width, proxy.size.width * 0.14)
                     HStack(spacing: 0) {
-                        Color.clear
-                            .frame(width: gap)
-                            .contentShape(.rect)
-                            .onTapGesture(perform: close)
-                            .accessibilityLabel("Close")
-                            .accessibilityAddTraits(.isButton)
+                        if !isLeading {
+                            scrimGap(width: gap)
+                        }
                         panel()
-                            .offset(x: dragged)
+                            .offset(x: isLeading ? -dragged : dragged)
                             // Beside the panel's own scrolling and the rows' buttons, so a swipe that starts on a PR or
                             // ticket still carries it.
                             .simultaneousGesture(swipe(width: proxy.size.width - gap))
+                        if isLeading {
+                            scrimGap(width: gap)
+                        }
                     }
                 }
-                .transition(.move(edge: .trailing))
+                .transition(.move(edge: edge))
                 .onDisappear { dragged = 0 }
             }
         }
     }
 
-    /// Follows the finger to the right; let go past a third of the panel, or flung, it closes from where it is,
+    private func scrimGap(width: CGFloat) -> some View {
+        Color.clear
+            .frame(width: width)
+            .contentShape(.rect)
+            .onTapGesture(perform: close)
+            .accessibilityLabel("Close")
+            .accessibilityAddTraits(.isButton)
+            .accessibilityIdentifier("side-panel-scrim")
+    }
+
+    /// Follows the finger toward `edge`; let go past a third of the panel, or flung, it closes from where it is,
     /// else it springs back.
     private func swipe(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 24)
             .onChanged { drag in
-                let swiping = isSwiping ?? (drag.translation.width > abs(drag.translation.height))
+                let directional = isLeading ? -drag.translation.width : drag.translation.width
+                let swiping = isSwiping ?? (directional > abs(drag.translation.height))
                 isSwiping = swiping
                 if swiping {
-                    dragged = max(0, drag.translation.width)
+                    dragged = max(0, directional)
                 }
             }
             .onEnded { drag in
@@ -70,7 +90,8 @@ private struct SidePanel<Panel: View>: ViewModifier {
                 guard isSwiping == true else {
                     return
                 }
-                if dragged > width / 3 || drag.predictedEndTranslation.width > width / 2 {
+                let predicted = isLeading ? -drag.predictedEndTranslation.width : drag.predictedEndTranslation.width
+                if dragged > width / 3 || predicted > width / 2 {
                     close()
                 } else {
                     withAnimation(AppMotion.fold) { dragged = 0 }

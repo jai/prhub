@@ -87,11 +87,25 @@ extension PRStack {
     }
 }
 
-/// Opens PRs on the stack it belongs to: a PR link, a row's Review shortcut, and a PR's own Review changes.
+/// Opens PRs on the stack it belongs to: a PR link, a row's Review shortcut, a PR's own Review changes, and Next PR.
 @MainActor
 struct PullRequestOpener {
     let model: PRsModel
     let stack: PRStack
+    let nextInQueue: ((PullRequestRef) -> PullRequestRef?)?
+    let replaceWithPullRequest: (([PRRoute]) -> Void)?
+
+    init(
+        model: PRsModel,
+        stack: PRStack,
+        nextInQueue: ((PullRequestRef) -> PullRequestRef?)? = nil,
+        replaceWithPullRequest: (([PRRoute]) -> Void)? = nil
+    ) {
+        self.model = model
+        self.stack = stack
+        self.nextInQueue = nextInQueue
+        self.replaceWithPullRequest = replaceWithPullRequest
+    }
 
     func open(_ link: PRLink, source: PROpenReport.Source = .link) {
         stack.show(PRRoute.opening(model.session(for: link.ref, source: source), showsDiff: link.showsDiff))
@@ -114,6 +128,27 @@ struct PullRequestOpener {
         session.opensPanelOnArrival = true
         stack.show([.diff(session)])
     }
+
+    /// The next PR in the active queue after `ref`, if any.
+    func nextPullRequest(after ref: PullRequestRef) -> PullRequestRef? {
+        nextInQueue?(ref)
+    }
+
+    /// Moves directly from `ref` to the next PR in the queue, replacing the open PR route so Back still returns to the list.
+    @discardableResult
+    func openNext(after ref: PullRequestRef) -> Bool {
+        guard let nextRef = nextPullRequest(after: ref) else {
+            return false
+        }
+        let session = model.session(for: nextRef, source: .list)
+        let route = PRRoute.opening(session, showsDiff: false)
+        if let replaceWithPullRequest {
+            replaceWithPullRequest(route)
+        } else {
+            stack.show(route)
+        }
+        return true
+    }
 }
 
 extension EnvironmentValues {
@@ -126,9 +161,16 @@ struct PullRequestLinks: ViewModifier {
     @Environment(PRsModel.self) private var model
     @Environment(\.openURL) private var openURL
     let stack: PRStack
+    var nextInQueue: ((PullRequestRef) -> PullRequestRef?)?
+    var replaceWithPullRequest: (([PRRoute]) -> Void)?
 
     func body(content: Content) -> some View {
-        let opener = PullRequestOpener(model: model, stack: stack)
+        let opener = PullRequestOpener(
+            model: model,
+            stack: stack,
+            nextInQueue: nextInQueue,
+            replaceWithPullRequest: replaceWithPullRequest
+        )
         content
             .environment(\.openURL, OpenURLAction { url in
                 guard let link = PRLink(url: url) else {
@@ -164,7 +206,17 @@ struct PullRequestDestination: ViewModifier {
 
 extension View {
     /// On a `NavigationStack` with `PRRoute`s in it, which its PR links push onto.
-    func opensPullRequestLinks(on stack: PRStack) -> some View {
-        modifier(PullRequestLinks(stack: stack))
+    func opensPullRequestLinks(
+        on stack: PRStack,
+        nextInQueue: ((PullRequestRef) -> PullRequestRef?)? = nil,
+        replaceWithPullRequest: (([PRRoute]) -> Void)? = nil
+    ) -> some View {
+        modifier(
+            PullRequestLinks(
+                stack: stack,
+                nextInQueue: nextInQueue,
+                replaceWithPullRequest: replaceWithPullRequest
+            )
+        )
     }
 }

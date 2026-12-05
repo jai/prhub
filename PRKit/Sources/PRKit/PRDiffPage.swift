@@ -15,6 +15,7 @@ struct PRDiffPage: View {
     @State private var containerWidth: CGFloat = 0
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
+    @Environment(\.handedness) private var handedness
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -27,16 +28,18 @@ struct PRDiffPage: View {
     #endif
 
     var body: some View {
+        let panelAtLeading = HandednessPolicy.diffPanelEdge(for: handedness) == .leading
         HStack(spacing: 0) {
-            diff
-            if session.panelPlacement == .column, session.isPanelOpen {
+            if panelAtLeading, session.panelPlacement == .column, session.isPanelOpen {
+                navigatorColumn(edge: .leading)
                 Divider()
                     .ignoresSafeArea()
-                PRNavigator(session: session, document: document, files: rows.files) {
-                    session.closePanel()
-                }
-                .frame(width: PRPanelPlacement.columnWidth(in: containerWidth))
-                .transition(.move(edge: .trailing).combined(with: .opacity))
+            }
+            diff
+            if !panelAtLeading, session.panelPlacement == .column, session.isPanelOpen {
+                Divider()
+                    .ignoresSafeArea()
+                navigatorColumn(edge: .trailing)
             }
         }
         .onGeometryChange(for: PanelGeometry.self) { [isRegularWidth, prefersColumn] proxy in
@@ -55,6 +58,7 @@ struct PRDiffPage: View {
         #if os(iOS)
         .sidePanel(
             isPresented: session.panelPlacement == .overlay && session.isShowingNavigator,
+            edge: handedness.primaryEdge,
             close: session.closeNavigator
         ) {
             PRNavigator(session: session, document: document, files: rows.files)
@@ -241,7 +245,9 @@ struct PRDiffPage: View {
                 showAll: { session.showAll(of: $0) },
                 retry: { session.retry($0) },
                 setWholeFile: { session.setWholeFile($0, path: $1) }
-            )
+            ),
+            initialScrollAnchor: { session.diffScrollAnchor },
+            recordScrollAnchor: { session.diffScrollAnchor = $0 }
         )
     }
 
@@ -265,6 +271,7 @@ struct PRDiffPage: View {
                 buttonTitle: PRPendingWords.addTitle(
                     usesPendingReview: session.usesPendingReview, hasPending: !session.pending.isEmpty
                 ),
+                sendAtLeading: HandednessPolicy.sendButtonAtLeading(for: handedness, isApproveAction: false),
                 lines: 1 ... 6,
                 send: { words in
                     PRPlatform.endEditing()
@@ -366,20 +373,34 @@ struct PRDiffPage: View {
         )
         .bottomStrip()
     }
+}
 
+private extension PRDiffPage {
     /// The key line stepper (and on iOS, the panel button), floating cleanly over the bottom clearance above the
-    /// review bar inside one unified Liquid Glass container.
-    private var controls: some View {
-        GlassEffectContainer(spacing: Space.sm) {
+    /// review bar inside one unified Liquid Glass container, aligned to the user's chosen `Handedness` side.
+    var controls: some View {
+        let isLeftHanded = handedness == .left
+        return GlassEffectContainer(spacing: Space.sm) {
             HStack(spacing: Space.sm) {
-                Spacer(minLength: 0)
+                if !isLeftHanded {
+                    Spacer(minLength: 0)
+                }
+                #if os(iOS)
+                    if isLeftHanded {
+                        panelButton
+                    }
+                #endif
                 if !session.keyLineItems.isEmpty {
                     stepper
                 }
                 #if os(iOS)
-                    // Rightmost, where the panel it opens slides in from. On macOS the sidebar toggle lives in the toolbar.
-                    panelButton
+                    if !isLeftHanded {
+                        panelButton
+                    }
                 #endif
+                if isLeftHanded {
+                    Spacer(minLength: 0)
+                }
             }
         }
         .padding(.horizontal, Space.md)
@@ -387,12 +408,13 @@ struct PRDiffPage: View {
     }
 
     #if os(iOS)
-        private var panelButton: some View {
+        var panelButton: some View {
             let viewed = rows.files.filter { session.viewedFiles.contains($0.path) }.count
+            let symbol = handedness == .left ? AppIcon.sidebarLeft.symbol : AppIcon.details.symbol
             return Button {
                 session.togglePanel()
             } label: {
-                Image(systemName: AppIcon.details.symbol)
+                Image(systemName: symbol)
                     .frame(width: 44, height: 44)
                     .contentShape(.circle)
             }
@@ -403,7 +425,7 @@ struct PRDiffPage: View {
         }
     #endif
 
-    private var stepper: some View {
+    var stepper: some View {
         let items = session.keyLineItems
         let current = items.firstIndex { $0.id == session.selectedKeyLine?.id }
         return HStack(spacing: 0) {
@@ -424,7 +446,7 @@ struct PRDiffPage: View {
         .glassEffect(.regular.interactive(), in: .capsule)
     }
 
-    private func stepButton(_ label: String, symbol: String, id: String, step: Int) -> some View {
+    func stepButton(_ label: String, symbol: String, id: String, step: Int) -> some View {
         Button {
             session.stepKeyLine(by: step)
         } label: {
@@ -437,6 +459,14 @@ struct PRDiffPage: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .accessibilityIdentifier(id)
+    }
+
+    func navigatorColumn(edge: Edge) -> some View {
+        PRNavigator(session: session, document: document, files: rows.files) {
+            session.closePanel()
+        }
+        .frame(width: PRPanelPlacement.columnWidth(in: containerWidth))
+        .transition(.move(edge: edge).combined(with: .opacity))
     }
 }
 

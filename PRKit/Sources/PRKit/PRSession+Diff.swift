@@ -4,6 +4,16 @@ import SwiftUI
 
 /// What the diff page asks of its session: stepping through key lines, what it says about itself, and viewed marks.
 extension PRSession {
+    var descriptionScrollOffsetY: CGFloat {
+        get { scrollState.descriptionOffsetY }
+        set { scrollState.descriptionOffsetY = newValue }
+    }
+
+    var diffScrollAnchor: DiffScrollAnchor? {
+        get { scrollState.diffAnchor }
+        set { scrollState.diffAnchor = newValue }
+    }
+
     /// Key lines ordered deterministically top-to-bottom to match the diff's file order and line numbers. Both the Key
     /// lines sidebar list and the bottom prev/next stepper read from this single ordered list.
     var keyLineItems: [PRKeyLines.Item] {

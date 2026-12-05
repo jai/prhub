@@ -45,7 +45,10 @@ struct PRHubApp: App {
         // With no PRs window open, a link opens one: this scene, not Feedback or Settings.
         .handlesExternalEvents(matching: MacExternalEvents.all)
         .defaultSize(width: 1200, height: 800)
-        .commands { MacTextSizeCommands(store: Self.macTextSizeStore) }
+        .commands {
+            MacTextSizeCommands(store: Self.macTextSizeStore)
+            MacHandednessCommands(store: Self.macTextSizeStore)
+        }
         #endif
         #if os(macOS)
             Window("Feedback", id: PRHubMacFeedback.windowID) {

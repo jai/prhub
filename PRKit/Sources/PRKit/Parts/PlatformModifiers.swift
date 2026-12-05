@@ -175,8 +175,10 @@ public extension SearchFieldPlacement {
 
 #if os(iOS)
     private struct SheetContentWidth: ViewModifier {
+        @Environment(\.horizontalSizeClass) private var sizeClass
+
         func body(content: Content) -> some View {
-            if UIDevice.current.userInterfaceIdiom == .pad {
+            if sizeClass == .regular {
                 content.contentMargins(.horizontal, 20, for: .scrollContent)
             } else {
                 content
@@ -186,10 +188,11 @@ public extension SearchFieldPlacement {
 
     private struct ReadableContentWidth: ViewModifier {
         static let widest: CGFloat = 820
+        @Environment(\.horizontalSizeClass) private var sizeClass
         @State private var margin: CGFloat = 0
 
         func body(content: Content) -> some View {
-            if UIDevice.current.userInterfaceIdiom == .pad {
+            if sizeClass == .regular {
                 content
                     .contentMargins(.horizontal, margin > 0 ? margin : nil, for: .scrollContent)
                     .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in

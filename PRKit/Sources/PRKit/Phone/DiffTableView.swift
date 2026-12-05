@@ -30,7 +30,7 @@
         var lastScrollY: CGFloat = 0
         var isKeyboardUp = false
         var isSettlingBars = false
-        private var hasPlacedTop = false
+        var hasPlacedTop = false
         /// Wrapped rows' heights, by line and piece, at `wrapWidth`: measured once each.
         private var wrapHeights: [WrapKey: CGFloat] = [:]
         private var wrapWidth: CGFloat = 0
@@ -277,7 +277,21 @@
             // A table with no size yet can't hold an offset, so the first one waits for this.
             if !hasPlacedTop, bounds.height > 0 {
                 hasPlacedTop = true
-                table.contentOffset.y = -topInset
+                if let saved = actions.initialScrollAnchor(), saved.offsetY > 1 {
+                    if saved.section < table.numberOfSections,
+                       saved.row < table.numberOfRows(inSection: saved.section)
+                    {
+                        table.scrollToRow(
+                            at: IndexPath(row: saved.row, section: saved.section),
+                            at: .top,
+                            animated: false
+                        )
+                    } else {
+                        table.contentOffset.y = min(max(-topInset, saved.offsetY - topInset), maxOffsetY)
+                    }
+                } else {
+                    table.contentOffset.y = -topInset
+                }
                 lastScrollY = table.contentOffset.y
             }
             contentSize = CGSize(width: width, height: bounds.height)

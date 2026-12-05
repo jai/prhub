@@ -3,15 +3,20 @@ import PRKitDesign
 import SwiftUI
 
 extension View {
-    package func sidebarSurface() -> some View {
+    package func sidebarSurface(dividerEdge: Alignment = .trailing) -> some View {
         background {
             Color.groundPage
                 .ignoresSafeArea()
         }
-        .overlay(alignment: .trailing) {
+        .overlay(alignment: dividerEdge) {
             HStack(spacing: 0) {
-                Spacer(minLength: 0)
+                if dividerEdge == .trailing {
+                    Spacer(minLength: 0)
+                }
                 Divider()
+                if dividerEdge == .leading {
+                    Spacer(minLength: 0)
+                }
             }
             .ignoresSafeArea()
             .allowsHitTesting(false)

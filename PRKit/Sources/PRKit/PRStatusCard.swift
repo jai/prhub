@@ -48,15 +48,11 @@ struct PRStatusCard: View {
 
     /// PolicyBot's word decides, where the repo has it. GitHub's clean state alone is not an approval.
     private var isReadyToMerge: Bool {
-        ["CLEAN", "HAS_HOOKS"].contains(liveDetail.mergeState) && (liveDetail.policy?.state ?? "approved") == "approved"
+        liveDetail.isReadyToMerge
     }
 
     private var mergeTitle: String {
-        switch liveDetail.mergeMethod {
-        case "SQUASH": "Squash and merge"
-        case "REBASE": "Rebase and merge"
-        default: "Merge"
-        }
+        liveDetail.mergeActionTitle
     }
 
     /// Nothing for a PR that is merged or closed: its row says so.

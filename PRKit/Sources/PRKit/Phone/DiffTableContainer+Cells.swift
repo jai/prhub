@@ -153,11 +153,18 @@
             reportFileOnTop()
         }
 
-        /// The file whose header or lines are just under the bars.
+        /// The file whose header or lines are just under the bars, and the current scroll anchor for fold transitions.
         private func reportFileOnTop() {
             let top = CGPoint(x: 0, y: table.contentOffset.y + topInset + 1)
-            if let section = table.indexPathForRow(at: top)?.section ?? table.indexPathsForVisibleRows?.first?.section {
-                actions.showsFileOnTop(section)
+            let topPath = table.indexPathForRow(at: top) ?? table.indexPathsForVisibleRows?.first
+            if let topPath {
+                actions.showsFileOnTop(topPath.section)
+                if hasPlacedTop {
+                    let offsetY = max(0, table.contentOffset.y + topInset)
+                    actions.recordScrollAnchor(
+                        DiffScrollAnchor(section: topPath.section, row: topPath.row, offsetY: offsetY)
+                    )
+                }
             }
         }
 

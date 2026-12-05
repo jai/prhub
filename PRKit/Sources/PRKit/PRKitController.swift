@@ -194,6 +194,10 @@ final class PRNavigation {
     }
 
     @ObservationIgnored private var screens: [PRRoute] = []
+    /// Ordered PR refs currently visible in the PR Queue, used by Next PR triage and preserved across fold/unfold.
+    var queueRefs: [PullRequestRef] = []
+    /// Scroll offset in the PR Queue list, preserved across compact/regular fold transitions without driving redraws.
+    @ObservationIgnored var listScrollOffsetY: CGFloat = 0
     /// A PR opened from a link or an alert anywhere in the app: the PRs tab shows it, then sets this back to `nil`.
     var pending: PRPendingOpen?
     /// The live chat's bar was tapped: its PR opens with the Ask sheet over it (`openAskActivity`).
@@ -249,11 +253,40 @@ final class PRNavigation {
     var showsDiff: Bool {
         diffOnShow != nil
     }
+
+    /// The next PR after `ref` in the active queue (falling back to `fallbackRows` when opened before the list painted).
+    func nextPR(after ref: PullRequestRef, fallbackRows: [PullRequestRow] = []) -> PullRequestRef? {
+        adjacentPR(from: ref, offset: 1, fallbackRows: fallbackRows)
+    }
+
+    /// The previous PR before `ref` in the active queue.
+    func previousPR(before ref: PullRequestRef, fallbackRows: [PullRequestRow] = []) -> PullRequestRef? {
+        adjacentPR(from: ref, offset: -1, fallbackRows: fallbackRows)
+    }
+
+    private func adjacentPR(
+        from ref: PullRequestRef,
+        offset: Int,
+        fallbackRows: [PullRequestRow]
+    ) -> PullRequestRef? {
+        let ordered = queueRefs.isEmpty
+            ? fallbackRows.map { PullRequestRef(repo: $0.repo, number: $0.number) }
+            : queueRefs
+        guard let index = ordered.firstIndex(of: ref) else {
+            return ordered.first { $0 != ref }
+        }
+        let target = index + offset
+        guard ordered.indices.contains(target) else {
+            return nil
+        }
+        return ordered[target]
+    }
 }
 
 /// The PRs tab: the host puts it in a tab of its own.
 public struct PRKitRoot: View {
     let kit: PRKitController
+    @AppStorage(handednessIn: nil) private var handedness
     #if os(macOS)
         @Environment(\.openAskWindow) private var openAskWindow
     #endif
@@ -265,6 +298,8 @@ public struct PRKitRoot: View {
     public var body: some View {
         PRsView(model: kit.model, navigation: kit.navigation, launchOptions: kit.launchOptions)
             .environment(kit.model)
+            .environment(\.handedness, handedness)
+            .observingDuoVerticalToolbarEdge()
             .chatTheme(.prHub)
         #if os(macOS)
             .onAppear { kit.model.onOpenAskWindow = openAskWindow?.open }

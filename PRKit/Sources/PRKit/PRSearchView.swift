@@ -99,31 +99,48 @@ public struct PRSearchView: View {
     }
 
     private var statusLine: some View {
-        HStack(spacing: Space.sm) {
-            Text(statusSummary)
-                .font(.appCaption)
-                .foregroundStyle(model.rateLimitedUntil != nil ? Color.toneWaiting : Color.inkQuiet)
-                .accessibilityIdentifier("prhub-search-status")
-            Spacer()
-            Button {
-                Task { await model.syncIndex() }
-            } label: {
-                HStack(spacing: Space.xs) {
-                    if model.isSyncing {
-                        ProgressView()
-                            .controlSize(.small)
-                    } else {
-                        Image(AppIcon.refresh)
-                    }
-                    Text(model.isSyncing ? "Syncing…" : "Sync index")
-                }
-                .font(.appCaption.weight(.semibold))
-                .foregroundStyle(Color.accentColor)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.sm) {
+                statusLabel
+                Spacer(minLength: Space.sm)
+                syncButton
             }
-            .buttonStyle(.plain)
-            .disabled(model.isSyncing)
-            .accessibilityIdentifier("prhub-search-sync")
+            VStack(alignment: .leading, spacing: Space.xs) {
+                statusLabel
+                syncButton
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    private var statusLabel: some View {
+        Text(statusSummary)
+            .font(.appCaption)
+            .foregroundStyle(model.rateLimitedUntil != nil ? Color.toneWaiting : Color.inkQuiet)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("prhub-search-status")
+    }
+
+    private var syncButton: some View {
+        Button {
+            Task { await model.syncIndex() }
+        } label: {
+            HStack(spacing: Space.xs) {
+                if model.isSyncing {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Image(AppIcon.refresh)
+                }
+                Text(model.isSyncing ? "Syncing…" : "Sync index")
+                    .lineLimit(1)
+            }
+            .font(.appCaption.weight(.semibold))
+            .foregroundStyle(Color.accentColor)
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isSyncing)
+        .accessibilityIdentifier("prhub-search-sync")
     }
 
     private var statusSummary: String {

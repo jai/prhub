@@ -346,6 +346,10 @@ struct DiffActions {
     var keyLineDraft = PRKeyLineDraftActions()
     /// The lines the diff leaves out (`DiffGaps.swift`).
     var hidden = DiffHiddenActions()
+    /// Saved scroll anchor restored when a diff remounts across fold/unfold transitions.
+    var initialScrollAnchor: () -> DiffScrollAnchor? = { nil }
+    /// Records the live top visible row & offset as the reader scrolls.
+    var recordScrollAnchor: (DiffScrollAnchor) -> Void = { _ in }
 }
 
 /// What the rows of the lines a diff leaves out ask for, and a file's "Show whole file".

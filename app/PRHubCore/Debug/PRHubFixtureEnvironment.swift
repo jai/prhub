@@ -68,6 +68,7 @@
             )
             resources.isolateAlerts(in: environment)
             askStatus(arguments, in: environment)
+            seedHandedness(arguments, in: resources.defaults)
             seedQuickLabels(arguments, in: resources.defaults)
             seedTicketWarningLabels(arguments, in: resources.defaults)
             if arguments.contains("-PRHubActiveReviews") {
@@ -97,6 +98,17 @@
         private static func askStateArgument(_ arguments: [String]) -> String? {
             arguments.firstIndex(of: "-PRHubAskState")
                 .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
+        }
+
+        /// `-PRHubHandedness left|right`: seeds the handedness preference for fixture runs and screenshots.
+        private static func seedHandedness(_ arguments: [String], in defaults: UserDefaults) {
+            guard let index = arguments.firstIndex(of: "-PRHubHandedness"),
+                  arguments.indices.contains(index + 1)
+            else {
+                return
+            }
+            let handedness = Handedness.parse(arguments[index + 1])
+            defaults.set(handedness.rawValue, forKey: Handedness.storageKey)
         }
 
         /// `-PRHubQuickLabels auto-merge,bot:*,needs-qa`: seeds Quick Labels rules for fixture runs and screenshots.

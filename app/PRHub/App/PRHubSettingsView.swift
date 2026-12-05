@@ -64,6 +64,7 @@ struct PRHubSettingsView: View {
                     // Before a way in is chosen, which only the Mac's Settings window can show, neither.
                     workerBlocks
                 }
+                HandednessSection()
                 QuickLabelsSection()
                 TicketWarningLabelsSection()
                 DiffFontSection()

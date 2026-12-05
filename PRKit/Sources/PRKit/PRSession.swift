@@ -46,6 +46,19 @@ struct PRContent: Sendable {
     }
 }
 
+/// Saved scroll locations on a PR's description and diff, preserved across fold/unfold layout transitions.
+struct PRScrollState: Equatable, Sendable {
+    var descriptionOffsetY: CGFloat = 0
+    var diffAnchor: DiffScrollAnchor?
+}
+
+/// Saved scroll location inside a PR's diff table, preserved across fold/unfold layout transitions.
+struct DiffScrollAnchor: Equatable, Sendable {
+    let section: Int
+    let row: Int
+    let offsetY: CGFloat
+}
+
 /// Asks the diff to show a place: a file, or a line in it. Each ask is new, so a second tap still moves it.
 struct DiffJump: Equatable {
     let id = UUID()
@@ -129,6 +142,8 @@ final class PRSession: Hashable {
     var isPanelColumnHidden = false
     /// The file at the top of the diff's screen, as the reader scrolls: where Next file and Viewed start.
     var topFile: Int?
+    /// Scroll state across description and diff, preserved across fold/unfold transitions without driving redraws.
+    @ObservationIgnored var scrollState = PRScrollState()
     /// The key line being looked at: marked in the list and the diff, with its note under its line, until it's closed.
     private(set) var selectedKeyLine: PRKeyLines.Item?
     /// The key lines checked off, at the head they were checked at: one at another head shows none

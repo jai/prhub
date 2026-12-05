@@ -58,15 +58,27 @@ struct PRsView: View {
     private var stack: some View {
         #if os(macOS)
             TabStack(path: $navigation.macPath) { stackRoot }
-                .opensPullRequestLinks(on: .routes($navigation.routes))
+                .opensPullRequestLinks(
+                    on: .routes($navigation.routes),
+                    nextInQueue: { ref in navigation.nextPR(after: ref, fallbackRows: model.rows) },
+                    replaceWithPullRequest: { routes in
+                        withAnimation(AppMotion.swap) { navigation.routes = routes }
+                    }
+                )
         #else
             TabStack(path: $navigation.routes) { stackRoot }
-                .opensPullRequestLinks(on: .routes($navigation.routes))
+                .opensPullRequestLinks(
+                    on: .routes($navigation.routes),
+                    nextInQueue: { ref in navigation.nextPR(after: ref, fallbackRows: model.rows) },
+                    replaceWithPullRequest: { routes in
+                        withAnimation(AppMotion.swap) { navigation.routes = routes }
+                    }
+                )
         #endif
     }
 
     private var stackRoot: some View {
-        PRsList(model: model, selected: nil)
+        PRsList(model: model, navigation: navigation, selected: nil)
             .reviewToast(model)
             .returnedToOnMac(atRoot: navigation.routes.isEmpty)
             .showsPullRequests()
@@ -99,6 +111,7 @@ struct PRsView: View {
 /// The list of PRs: one row per PR, from the file on disk, and a tap opens it.
 struct PRsList: View {
     let model: PRsModel
+    let navigation: PRNavigation
     /// The PR open beside the list on a wide screen, marked in it.
     let selected: PullRequestRef?
     @Environment(\.pullRequestOpener) private var opener
@@ -117,6 +130,7 @@ struct PRsList: View {
     @State private var refreshWatch = PRListRefreshWatch()
     /// Puts a list a refresh left pulled down back at rest.
     @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var hasRestoredScroll = false
     @Environment(\.scenePhase) private var scenePhase
 
     private var orgFilter: PROrgFilter {
@@ -281,7 +295,16 @@ struct PRsList: View {
         .background(Color.groundList)
         .navigationTitle("PRs")
         .toolbar {
+            ToolbarItem(placement: .primaryAction) { HandednessToggleButton() }
+                .duoLowPriority()
             ToolbarItem(placement: .primaryAction) { filterButton }
+                .duoHighPriority()
+        }
+        .onChange(
+            of: rows(on: effectivePage).map { PullRequestRef(repo: $0.repo, number: $0.number) },
+            initial: true
+        ) { _, refs in
+            navigation.queueRefs = refs
         }
         .overlay {
             switch model.emptyState(
@@ -332,6 +355,19 @@ struct PRsList: View {
             PRListScrollRest(offsetY: geometry.contentOffset.y, insetTop: geometry.contentInsets.top)
         } action: { _, rest in
             refreshWatch.geometry = rest
+            if hasRestoredScroll {
+                navigation.listScrollOffsetY = max(0, rest.offsetY + rest.insetTop)
+            }
+        }
+        .onAppear {
+            guard !hasRestoredScroll else {
+                return
+            }
+            let saved = navigation.listScrollOffsetY
+            if saved > 1 {
+                scrollPosition.scrollTo(y: saved)
+            }
+            hasRestoredScroll = true
         }
         .onScrollPhaseChange { _, phase in
             refreshWatch.scrolled(to: PRRefreshScrollState(phase))

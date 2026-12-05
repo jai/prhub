@@ -17,6 +17,10 @@ struct PRDescriptionView: View {
     /// Edit and Rewrite each ask first: a stray tap on either replaced the page with a box (Jai's feedback, build 300).
     @State private var isConfirmingEdit = false
     @State private var isConfirmingRewrite = false
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    @State private var hasRestoredScroll = false
+    @Environment(\.pullRequestOpener) private var opener
+    @Environment(\.handedness) private var handedness
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
     private static let descriptionEditor = "description-editor"
     private static let pendingList = "pending-list"
@@ -25,9 +29,13 @@ struct PRDescriptionView: View {
         session.folds
     }
 
+    private var showsTriageBar: Bool {
+        action == nil && session.openText(for: .description).wrappedValue == nil
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
-            page
+            triageContainer
                 // A key line's comment that has no line in the diff is in the page's list: its press comes here.
                 .onChange(of: session.pendingListShows) {
                     withAnimation(AppMotion.fold) { proxy.scrollTo(Self.pendingList, anchor: .top) }
@@ -47,6 +55,44 @@ struct PRDescriptionView: View {
                 }
             #endif
         }
+        .animation(AppMotion.fold, value: showsTriageBar)
+    }
+
+    @ViewBuilder private var triageContainer: some View {
+        #if os(macOS)
+            VStack(spacing: 0) {
+                page
+                if showsTriageBar {
+                    thumbTriageBar
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        #else
+            page
+                .safeAreaBar(edge: .bottom) {
+                    if showsTriageBar {
+                        thumbTriageBar
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+        #endif
+    }
+
+    private var thumbTriageBar: some View {
+        let nextAction: (() -> Void)? = opener?.nextPullRequest(after: session.ref) != nil
+            ? { _ = opener?.openNext(after: session.ref) }
+            : nil
+        return PRThumbTriageBar(
+            session: session,
+            detail: detail,
+            onReviewChanges: reviewChanges,
+            onApprove: {
+                withAnimation(AppMotion.fold) {
+                    action = action == .approve ? nil : .approve
+                }
+            },
+            onNextPR: nextAction
+        )
     }
 
     /// The whole of the box that is open, its buttons included, above the keyboard.
@@ -99,6 +145,24 @@ struct PRDescriptionView: View {
                 ForEach(entries) { entry($0) }
             }
             .padding()
+        }
+        .scrollPosition($scrollPosition)
+        .onScrollGeometryChange(for: CGFloat.self) { geometry in
+            max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+        } action: { _, offsetY in
+            if hasRestoredScroll {
+                session.descriptionScrollOffsetY = offsetY
+            }
+        }
+        .onAppear {
+            guard !hasRestoredScroll else {
+                return
+            }
+            let saved = session.descriptionScrollOffsetY
+            if saved > 1 {
+                scrollPosition.scrollTo(y: saved)
+            }
+            hasRestoredScroll = true
         }
         .background(Color.groundPage)
         .titleClearOfThePage()
@@ -187,7 +251,8 @@ struct PRDescriptionView: View {
             let text = session.openText(for: .description)
             if text.wrappedValue != nil {
                 InlineComposer(
-                    text: text.whileOpen, placeholder: "Describe the change", buttonTitle: "Save", needsText: false
+                    text: text.whileOpen, placeholder: "Describe the change", buttonTitle: "Save", needsText: false,
+                    sendAtLeading: HandednessPolicy.sendButtonAtLeading(for: handedness, isApproveAction: false)
                 ) { try await session.send($0, to: .description) } cancel: {
                     session.discardText(for: .description)
                 }
