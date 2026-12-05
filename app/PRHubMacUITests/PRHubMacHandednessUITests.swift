@@ -1,6 +1,6 @@
 import XCTest
 
-/// macOS parity for switchable handedness: toolbar toggle, Settings picker, View menu command (⌥⌘H),
+/// macOS parity for switchable handedness: toolbar toggle, Settings picker, View menu command (⇧⌘H),
 /// thumb-zone triage bar alignment, and Files | Key lines diff column placement.
 @MainActor
 final class PRHubMacHandednessUITests: XCTestCase {
@@ -58,8 +58,8 @@ final class PRHubMacHandednessUITests: XCTestCase {
             "left-handed places Files | Key lines panel (\(panel.frame)) to the left of the diff (\(table.frame))"
         )
 
-        // Flip back to Right-handed using View → Switch Handedness (⌥⌘H) and confirm the panel moves to the right.
-        app.typeKey("h", modifierFlags: [.command, .option])
+        // Flip back to Right-handed using View → Switch Handedness (⇧⌘H) and confirm the panel moves to the right.
+        app.typeKey("h", modifierFlags: [.command, .shift])
         var movedRight = false
         for _ in 0 ..< 25 {
             if table.frame.maxX <= panel.frame.minX + 2 {

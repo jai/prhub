@@ -132,7 +132,7 @@ public struct HandednessToggleButton: View {
             Label(handedness.shortTitle, systemImage: handedness.icon.symbol)
         }
         #if os(macOS)
-        .help("\(handedness.switchTitle) (⌥⌘H)")
+        .help("\(handedness.switchTitle) (⇧⌘H)")
         #endif
         .accessibilityLabel(handedness.switchTitle)
         .accessibilityValue(handedness.title)
@@ -141,7 +141,7 @@ public struct HandednessToggleButton: View {
 }
 
 #if os(macOS)
-    /// View → Handedness commands (⌥⌘H) synchronized with Settings and the toolbar toggle.
+    /// View → Handedness commands (⇧⌘H) synchronized with Settings and the toolbar toggle.
     public struct MacHandednessCommands: Commands {
         @AppStorage private var handedness: Handedness
 
@@ -168,7 +168,7 @@ public struct HandednessToggleButton: View {
                 Button(handedness.switchTitle) {
                     handedness = handedness.toggled
                 }
-                .keyboardShortcut("h", modifiers: [.command, .option])
+                .keyboardShortcut("h", modifiers: [.command, .shift])
             }
         }
     }
