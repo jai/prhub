@@ -522,6 +522,7 @@ struct PRKeyLineNote: View {
             }
             Text(item.why)
                 .font(.appFootnote)
+                .lineSpacing(PRStyle.bodyLineSpacing)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(reviewed ? PRStyle.doneOpacity : 1)
                 .textSelection(.enabled)

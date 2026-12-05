@@ -51,8 +51,10 @@ public extension View {
 /// label leaves a wide gap between them on iOS 26.
 public struct PRButtonStyle: ButtonStyle {
     public enum Kind {
-        /// `chosen` is a standing choice, as your review in `PRReviewBar`: the tint's words on its own ground.
-        case primary, secondary, chosen, plain
+        /// `primary`: the one solid accent CTA. `tinted`: calm tinted surface with semantic hairline (Merge, Approve,
+        /// Request changes). `neutral`: quiet outlined surface with primary ink (Comment). `chosen`: standing choice
+        /// (your submitted review in `PRReviewBar`). `secondary`: muted control on `groundFill`. `plain`: quiet text.
+        case primary, secondary, tinted, neutral, chosen, plain
     }
 
     public let kind: Kind
@@ -60,16 +62,20 @@ public struct PRButtonStyle: ButtonStyle {
     public let inset: CGFloat
     /// The icon alone; its words stay the accessibility label.
     public let iconOnly: Bool
+    /// Full 44 pt HIG touch height for a screen's primary CTA (`Review changes`).
+    public let prominent: Bool
     @Environment(\.isEnabled) private var isEnabled
 
-    public init(_ kind: Kind, inset: CGFloat = PRStyle.inset, iconOnly: Bool = false) {
+    public init(_ kind: Kind, inset: CGFloat = PRStyle.inset, iconOnly: Bool = false, prominent: Bool = false) {
         self.kind = kind
         self.inset = inset
         self.iconOnly = iconOnly
+        self.prominent = prominent
     }
 
     public func makeBody(configuration: Configuration) -> some View {
-        Group {
+        let shape = RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
+        return Group {
             if iconOnly {
                 configuration.label.labelStyle(.iconOnly)
             } else {
@@ -79,8 +85,15 @@ public struct PRButtonStyle: ButtonStyle {
         .font(.appFootnote.weight(.semibold))
         .foregroundStyle(foreground)
         .padding(.horizontal, inset)
-        .frame(minHeight: PRStyle.controlHeight)
-        .background(background, in: .rect(cornerRadius: PRStyle.controlRadius, style: .continuous))
+        .frame(minHeight: prominent ? PRStyle.primaryControlHeight : PRStyle.controlHeight)
+        .background(background, in: shape)
+        .overlay {
+            if let border = borderStyle {
+                shape
+                    .strokeBorder(border.style, lineWidth: border.width)
+                    .allowsHitTesting(false)
+            }
+        }
         .contentShape(.rect.inset(by: -6))
         .opacity(isEnabled ? (configuration.isPressed ? PRStyle.pressedOpacity : 1) : PRStyle.disabledOpacity)
         .animation(AppMotion.press, value: configuration.isPressed)
@@ -89,7 +102,8 @@ public struct PRButtonStyle: ButtonStyle {
     private var foreground: AnyShapeStyle {
         switch kind {
         case .primary: AnyShapeStyle(Color.onAccent)
-        case .secondary, .chosen: AnyShapeStyle(.tint)
+        case .secondary, .tinted, .chosen: AnyShapeStyle(.tint)
+        case .neutral: AnyShapeStyle(Color.ink)
         case .plain: AnyShapeStyle(.secondary)
         }
     }
@@ -97,9 +111,18 @@ public struct PRButtonStyle: ButtonStyle {
     private var background: AnyShapeStyle {
         switch kind {
         case .primary: AnyShapeStyle(.tint)
-        case .secondary: AnyShapeStyle(Color.groundFill)
-        case .chosen: AnyShapeStyle(.tint.opacity(PRStyle.toneGroundOpacity))
+        case .secondary, .neutral: AnyShapeStyle(Color.groundFill)
+        case .tinted, .chosen: AnyShapeStyle(.tint.opacity(PRStyle.toneGroundOpacity))
         case .plain: AnyShapeStyle(.clear)
+        }
+    }
+
+    private var borderStyle: (style: AnyShapeStyle, width: CGFloat)? {
+        switch kind {
+        case .primary, .plain: nil
+        case .secondary, .neutral: (AnyShapeStyle(Color.line), PRStyle.hairline)
+        case .tinted: (AnyShapeStyle(.tint.opacity(PRStyle.tintBorderOpacity)), PRStyle.hairline)
+        case .chosen: (AnyShapeStyle(.tint.opacity(PRStyle.tintBorderOpacity)), PRStyle.focusRing)
         }
     }
 }

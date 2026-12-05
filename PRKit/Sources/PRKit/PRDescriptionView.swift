@@ -260,7 +260,7 @@ struct PRDescriptionView: View {
                     Text("It opens in a box. GitHub has your change only when you tap Save.")
                 }
         }
-        .buttonStyle(PRButtonStyle(.secondary, iconOnly: true))
+        .buttonStyle(PRButtonStyle(.neutral, iconOnly: true))
     }
 
     @ViewBuilder private func entry(_ entry: PullRequestDetail.Entry) -> some View {

@@ -542,7 +542,11 @@ private extension PRsList {
             ) { model.removeReviewRequest(row) } : nil
         ) {
             if asCard {
-                block.prListRow(isSelected: selected == ref)
+                block.prListRow(
+                    isSelected: selected == ref,
+                    accentTone: row.listPullRequest.triageAccentTone(now: .now)?.color,
+                    isFaded: row.isAnswered
+                )
             } else {
                 block
             }

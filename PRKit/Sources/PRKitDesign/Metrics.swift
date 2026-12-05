@@ -8,7 +8,9 @@ public enum PRStyle {
     public static let inset = Space.md
     public static let cardRadius = Radius.md
     public static let controlRadius = Radius.sm
-    public static let controlHeight: CGFloat = 32
+    public static let controlHeight: CGFloat = 36
+    /// Prominent full-width primary CTA height (Apple HIG 44 pt touch target).
+    public static let primaryControlHeight: CGFloat = 44
     /// Words from the sides of a button in a bar of equal buttons (`PRReviewBar`): as close as they come before the bar
     /// shows its icons instead.
     public static let barButtonInset = Space.xs
@@ -24,6 +26,8 @@ public enum PRStyle {
     public static let hairline: CGFloat = 0.5
     /// The subtle leading rail binding grouped stacked PR rows in the PR list.
     public static let stackRailWidth: CGFloat = 3
+    /// Leading semantic triage accent stripe on PR queue cards (`PRRowCard`).
+    public static let accentStripeWidth: CGFloat = Space.xs
     /// A focused field's ring.
     public static let focusRing: CGFloat = 1
     /// The outlined circular label menu button's diameter and stroke.
@@ -37,8 +41,12 @@ public enum PRStyle {
     public static let disabledOpacity = 0.4
     /// Something done with that stays to be read again: a key line checked off as reviewed.
     public static let doneOpacity = 0.45
-    /// A tone's strength behind the thing it colours: a chip's words, a PR's state icon.
+    /// A tone's strength behind the thing it colours: a chip's words, a PR's state icon, a tinted button.
     public static let toneGroundOpacity = 0.15
+    /// Subtle semantic border strength on calm tinted buttons and pills.
+    public static let tintBorderOpacity = 0.35
+    /// Soft border strength on status chips and label capsules.
+    public static let chipBorderOpacity = 0.25
 }
 
 /// The panel beside a diff (`sidePanel`, and its column on a wide screen).

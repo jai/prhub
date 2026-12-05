@@ -12,9 +12,6 @@ public struct TicketLine: View {
     public var awaitsLinear = true
     /// Whether an unanswered ticket says why and what to do: the person hasn't connected Linear (`connectLinear`).
     public var asksToConnectLinear = false
-    /// Internal: when drawn on `PrListBlock`'s rail, reports the top line's bounds so the rail points to `LinearMark`
-    /// even when warning chips expand the row downwards.
-    var reportsRailAnchor = false
     @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -22,13 +19,6 @@ public struct TicketLine: View {
         self.ticket = ticket
         self.awaitsLinear = awaitsLinear
         self.asksToConnectLinear = asksToConnectLinear
-    }
-
-    init(ticket: PRListTicket, awaitsLinear: Bool = true, asksToConnectLinear: Bool = false, reportsRailAnchor: Bool) {
-        self.ticket = ticket
-        self.awaitsLinear = awaitsLinear
-        self.asksToConnectLinear = asksToConnectLinear
-        self.reportsRailAnchor = reportsRailAnchor
     }
 
     public static let connectLinearWords = "Connect Linear to see this ticket"
@@ -87,7 +77,6 @@ public struct TicketLine: View {
                     }
                 }
             }
-            .anchorPreference(key: TicketLineBounds.self, value: .bounds) { reportsRailAnchor ? [$0] : [] }
             if !warnings.isEmpty {
                 TicketWarningChips(ticketKey: ticket.key, warnings: warnings)
                     .padding(.leading, LinearMark.defaultSize + Space.sm)

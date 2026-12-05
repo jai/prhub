@@ -155,13 +155,13 @@ struct PRHubSettingsView: View {
                     signingOut = false
                 }
             }
-            .buttonStyle(PRButtonStyle(.secondary))
+            .buttonStyle(PRButtonStyle(.neutral))
             .disabled(signingOut)
             .accessibilityIdentifier("prhub-sign-out")
             Button("Delete account", systemImage: AppIcon.delete.symbol, role: .destructive) {
                 confirmsDelete = true
             }
-            .buttonStyle(PRButtonStyle(.secondary))
+            .buttonStyle(PRButtonStyle(.tinted))
             .tint(Color.toneBad)
             .accessibilityIdentifier("prhub-delete-account")
         }
@@ -186,7 +186,7 @@ struct PRHubSettingsView: View {
         }
         PRPageBlock {
             Button("Disconnect from this pr-worker", role: .destructive) { confirmsDisconnect = true }
-                .buttonStyle(PRButtonStyle(.secondary))
+                .buttonStyle(PRButtonStyle(.tinted))
                 .tint(Color.toneBad)
                 .accessibilityIdentifier("disconnectWorker")
                 .confirmationDialog(
@@ -212,7 +212,7 @@ struct PRHubSettingsView: View {
             Button("Turn on review alerts", systemImage: AppIcon.alertsTurnOn.symbol) {
                 Task { await permission.ask() }
             }
-            .buttonStyle(PRButtonStyle(.secondary))
+            .buttonStyle(PRButtonStyle(.neutral))
             .accessibilityIdentifier("prhub-turn-on-alerts")
         case .denied:
             #if os(iOS)
@@ -221,7 +221,7 @@ struct PRHubSettingsView: View {
                         UIApplication.shared.open(url)
                     }
                 }
-                .buttonStyle(PRButtonStyle(.secondary))
+                .buttonStyle(PRButtonStyle(.neutral))
             #else
                 PRValueLine("Review alerts", value: "Off in System Settings")
             #endif

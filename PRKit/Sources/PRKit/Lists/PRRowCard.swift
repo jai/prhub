@@ -41,19 +41,29 @@ struct PRRowGround: View {
     }
 }
 
-/// One PR and its tickets on a card of their own, on the list's page (`Color.groundList`): the Mac's PR list (DESIGN.md,
-/// PR card). The Mac's window and a block on it are one colour, so the band of the page that divides blocks on the
-/// phone can't be seen there; a card has a corner, a hairline and a darker page around it.
+/// One PR and its tickets on a card of their own, on the list's page (`Color.groundList`), with a leading semantic
+/// triage stripe and clean rounded card chrome across iPhone, iPad, and macOS (DESIGN.md, PR card).
 ///
 /// What is on the card is not clipped to it: a keyboard focus ring around its PR or its ticket line is drawn whole.
 struct PRRowCard<Content: View>: View {
     /// Its PR is the one open beside the list.
     let isSelected: Bool
+    /// Leading semantic stripe colour (red/amber/green/merged); overridden by `Color.accentColor` while selected.
+    var accentTone: Color?
+    /// Fades the semantic stripe alongside an answered/decided PR row.
+    var isFaded = false
     @ViewBuilder let content: Content
     @State private var isHovered = false
 
     private var look: PRRowCardLook {
         PRRowCardLook(isHovered: isHovered, isSelected: isSelected)
+    }
+
+    private var stripeColor: Color? {
+        if look.showsMark {
+            return .accentColor
+        }
+        return accentTone?.opacity(isFaded ? PrListGrid.fadedOpacity : 1)
     }
 
     var body: some View {
@@ -63,9 +73,9 @@ struct PRRowCard<Content: View>: View {
             .background {
                 PRRowGround(look: look)
                     .overlay(alignment: .leading) {
-                        if look.showsMark {
-                            Color.accentColor
-                                .frame(width: Space.xs)
+                        if let stripeColor {
+                            stripeColor
+                                .frame(width: PRStyle.accentStripeWidth)
                         }
                     }
                     .clipShape(shape)
@@ -84,56 +94,38 @@ struct PRRowCard<Content: View>: View {
 }
 
 extension View {
-    /// A row of the PRs list, set apart as its platform does it. On the Mac it is a card of its own (`PRRowCard`). On
-    /// the phone and the iPad it is the block as it is, across the width, filled where it is the one open beside the
-    /// list (`selected`).
-    @ViewBuilder func prListRow(isSelected: Bool) -> some View {
-        #if os(macOS)
-            PRRowCard(isSelected: isSelected) { self }
-        #else
-            selected(isSelected)
-        #endif
+    /// A row of the PRs list, framed in a standardized `PRRowCard` with optional semantic leading accent stripe across
+    /// iPhone, iPad, and macOS.
+    func prListRow(isSelected: Bool, accentTone: Color? = nil, isFaded: Bool = false) -> some View {
+        PRRowCard(isSelected: isSelected, accentTone: accentTone, isFaded: isFaded) { self }
     }
 
-    /// A block's own ground, across its width: `groundCard`, or none on a card, which draws the ground itself.
+    /// A block's own ground: `groundCard` when standalone, or transparent inside a `PRRowCard`, which draws the ground.
     func blockGround() -> some View {
         modifier(PRBlockGround())
     }
 
-    /// Backs an avatar with the ground it is on, so the rail under it stops at its rim.
+    /// Backs an avatar with the ground it is on.
     func avatarGround() -> some View {
         modifier(PRAvatarGround())
     }
 }
 
-/// Off the Mac nothing is a card, and the block's ground is drawn exactly as it was before cards.
 private struct PRBlockGround: ViewModifier {
-    #if os(macOS)
-        @Environment(\.prRowCard) private var card
-    #endif
+    @Environment(\.prRowCard) private var card
 
     func body(content: Content) -> some View {
-        #if os(macOS)
-            content.background(card == nil ? Color.groundCard : Color.clear)
-        #else
-            content.background(Color.groundCard)
-        #endif
+        content.background(card == nil ? Color.groundCard : Color.clear)
     }
 }
 
 private struct PRAvatarGround: ViewModifier {
-    #if os(macOS)
-        @Environment(\.prRowCard) private var card
-    #endif
+    @Environment(\.prRowCard) private var card
 
     func body(content: Content) -> some View {
-        #if os(macOS)
-            content.background {
-                PRRowGround(look: card ?? PRRowCardLook())
-                    .clipShape(.circle)
-            }
-        #else
-            content.background(Color.groundCard, in: .circle)
-        #endif
+        content.background {
+            PRRowGround(look: card ?? PRRowCardLook())
+                .clipShape(.circle)
+        }
     }
 }

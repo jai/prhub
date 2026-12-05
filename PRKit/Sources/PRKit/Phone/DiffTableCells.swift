@@ -209,6 +209,7 @@
         static let identifier = "file"
         private static let fadeWidth: CGFloat = 18
         private let bar = UIView()
+        private let separator = UIView()
         private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
         /// The path's room: the header's button for accessibility, holding the scroll the path moves in. A scroll view
         /// is always a scroll view to XCUITest and VoiceOver, never a button, and a scrolled label's frame runs off the
@@ -234,6 +235,7 @@
             super.init(reuseIdentifier: reuseIdentifier)
             contentView.backgroundColor = .clear
             bar.backgroundColor = .secondarySystemBackground
+            separator.backgroundColor = .separator
             chevron.tintColor = .secondaryLabel
             // Drawn at its symbol size, never scaled to its box: turned, the box would hand it the row's height.
             chevron.contentMode = .center
@@ -247,7 +249,7 @@
             pathRoom.addSubview(pathScroll)
             change.textAlignment = .right
             viewed.addTarget(self, action: #selector(viewedTapped), for: .touchUpInside)
-            for view in [chevron, pathRoom, change, viewed] {
+            for view in [chevron, pathRoom, change, viewed, separator] {
                 bar.addSubview(view)
             }
             contentView.addSubview(bar)
@@ -278,7 +280,10 @@
             chevron.preferredSymbolConfiguration = .init(pointSize: metrics.chevronSymbolSize, weight: .semibold)
             path.font = metrics.headerPath
             change.font = metrics.headerChange
-            path.text = file.path
+            let regularFont = metrics.font.platformFont(points: metrics.headerPath.pointSize, isBold: false)
+            path.attributedText = DiffStyle.attributedHeaderPath(
+                file.path, regularFont: regularFont, boldFont: metrics.headerPath
+            )
             fittedWidth = nil
             let text = NSMutableAttributedString(
                 string: "+\(file.change.added)", attributes: [.foregroundColor: UIColor.systemGreen]
@@ -324,6 +329,7 @@
             }
             let height = metrics.fileHeaderHeight
             bar.frame = CGRect(x: offsetX, y: 0, width: width, height: height)
+            separator.frame = CGRect(x: 0, y: height - PRStyle.hairline, width: width, height: PRStyle.hairline)
             change.sizeToFit()
             let changeWidth = change.bounds.width
             // Bounds and center, not frame: the chevron is turned when folded, and a turned view's frame is undefined.
@@ -338,7 +344,8 @@
             pathScroll.frame = pathRoom.bounds
             if fittedWidth != room {
                 fittedWidth = room
-                path.font = metrics.headerPath(fitting: path.text ?? "", in: room)
+                let rawPath = file?.path ?? path.text ?? ""
+                path.attributedText = metrics.attributedHeaderPath(fitting: rawPath, in: room)
                 let width = max(room, ceil(path.sizeThatFits(CGSize(width: .greatestFiniteMagnitude, height: height)).width))
                 path.frame = CGRect(x: 0, y: 0, width: width, height: height)
                 pathScroll.contentSize = path.frame.size

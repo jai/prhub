@@ -74,8 +74,8 @@ public enum Space {
 
 /// Corners (DESIGN.md `rounded`).
 public enum Radius {
-    public static let sm: CGFloat = 6
-    public static let md: CGFloat = 8
+    public static let sm: CGFloat = 10
+    public static let md: CGFloat = 14
     public static let lg: CGFloat = 18
 }
 

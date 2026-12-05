@@ -248,8 +248,10 @@
     /// A file's header: it sticks to the top while its file scrolls, a click folds it, and the circle marks it viewed.
     final class DiffFileHeaderView: NSView, PinnedToWindow {
         private let bar = NSView()
+        private let separator = NSView()
         private let chevron = NSImageView()
         private let path = NSTextField(labelWithString: "")
+        private let rawPath: String
         private let change = NSTextField(labelWithString: "")
         private let viewed = NSButton()
         private var isViewed = false
@@ -264,17 +266,23 @@
 
         init(_ file: DiffRows.File, section: Int, isCollapsed: Bool, isViewed: Bool, metrics: DiffMetrics) {
             self.metrics = metrics
+            rawPath = file.path
             showsWhole = file.showsWhole
             super.init(frame: .zero)
             menu = Self.menu(for: file, target: self)
             bar.wantsLayer = true
             bar.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            separator.wantsLayer = true
+            separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
             chevron.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: metrics.chevronSymbolSize, weight: .semibold))
             chevron.contentTintColor = .secondaryLabelColor
             path.font = metrics.headerPath
             path.lineBreakMode = .byTruncatingHead
-            path.stringValue = file.path
+            let regularFont = metrics.font.platformFont(points: metrics.headerPath.pointSize, isBold: false)
+            path.attributedStringValue = DiffStyle.attributedHeaderPath(
+                file.path, regularFont: regularFont, boldFont: metrics.headerPath
+            )
             path.setAccessibilityIdentifier("file-header-\(section)")
             let text = NSMutableAttributedString(
                 string: "+\(file.change.added)", attributes: [.foregroundColor: NSColor.systemGreen]
@@ -292,7 +300,7 @@
             viewed.target = self
             viewed.action = #selector(viewedClicked)
             viewed.setAccessibilityIdentifier("file-viewed-\(section)")
-            for view in [chevron, path, change, viewed] {
+            for view in [chevron, path, change, viewed, separator] {
                 bar.addSubview(view)
             }
             addSubview(bar)
@@ -330,6 +338,7 @@
         func pin(offsetX: CGFloat, width: CGFloat) {
             let height = metrics.fileHeaderHeight
             bar.frame = NSRect(x: offsetX, y: 0, width: width, height: height)
+            separator.frame = NSRect(x: 0, y: 0, width: width, height: PRStyle.hairline)
             let inset = Space.sm
             let chevronWidth = metrics.chevronSymbolSize + Space.xs
             let changeWidth = change.fittingSize.width
@@ -349,7 +358,7 @@
             let pathWidth = change.frame.minX - pathX - Space.sm
             if fittedWidth != pathWidth {
                 fittedWidth = pathWidth
-                path.font = metrics.headerPath(fitting: path.stringValue, in: pathWidth)
+                path.attributedStringValue = metrics.attributedHeaderPath(fitting: rawPath, in: pathWidth)
             }
             let pathHeight = path.fittingSize.height
             path.frame = NSRect(x: pathX, y: (height - pathHeight) / 2, width: pathWidth, height: pathHeight)

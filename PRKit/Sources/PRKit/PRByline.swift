@@ -27,16 +27,50 @@ struct PRByline: View {
                 HStack(spacing: Space.xs) { who }
                 VStack(alignment: .leading, spacing: Space.xs) { who }
             }
-            Text("\(detail.headBranch) → \(detail.base)")
-                .font(.app(.caption2, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
+            branchLine
                 .padding(.leading, branchIndent)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(detail.byline) wants \(detail.headBranch) in \(detail.base)")
         .accessibilityIdentifier("pr-author")
+    }
+
+    private var branchLine: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.xs) {
+                branchPill(detail.headBranch)
+                Text("→")
+                    .font(.appCaption2)
+                    .foregroundStyle(Color.inkQuiet)
+                branchPill(detail.base)
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                branchPill(detail.headBranch)
+                HStack(spacing: Space.xs) {
+                    Text("→")
+                        .font(.appCaption2)
+                        .foregroundStyle(Color.inkQuiet)
+                    branchPill(detail.base)
+                }
+            }
+        }
+    }
+
+    private func branchPill(_ name: String) -> some View {
+        let shape = RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
+        return Text(name)
+            .font(.app(.caption2, design: .monospaced))
+            .foregroundStyle(Color.ink)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .padding(.horizontal, Space.sm)
+            .padding(.vertical, Space.xxs)
+            .background(Color.groundFill, in: shape)
+            .overlay {
+                shape
+                    .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
+                    .allowsHitTesting(false)
+            }
     }
 
     @ViewBuilder private var who: some View {

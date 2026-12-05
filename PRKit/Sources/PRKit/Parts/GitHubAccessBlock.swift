@@ -95,7 +95,7 @@ public struct GitHubAccessBlock: View {
             Label(installButtonTitle, systemImage: AppIcon.installApp.symbol)
                 .labelStyle(.iconText)
         }
-        .buttonStyle(PRButtonStyle(.secondary))
+        .buttonStyle(PRButtonStyle(.neutral))
         .accessibilityIdentifier("github-access-add-account")
     }
 
@@ -106,7 +106,7 @@ public struct GitHubAccessBlock: View {
             Label("Refresh", systemImage: AppIcon.refresh.symbol)
                 .labelStyle(.iconText)
         }
-        .buttonStyle(PRButtonStyle(.secondary))
+        .buttonStyle(PRButtonStyle(.neutral))
         .disabled(isChecking)
         .accessibilityIdentifier("github-access-refresh")
         .accessibilityLabel("Refresh GitHub access")

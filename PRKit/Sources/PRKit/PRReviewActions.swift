@@ -106,6 +106,13 @@ struct PRReviewBar: View {
 
     private func button(_ action: PRReviewAction, showsWords: Bool) -> some View {
         let isYours = action.isYours(yourReview)
+        let styleKind: PRButtonStyle.Kind = if isYours {
+            .chosen
+        } else if action.tone != nil {
+            .tinted
+        } else {
+            .neutral
+        }
         return Button { open(action) } label: {
             Group {
                 if showsWords, isYours, let done = action.doneTitle {
@@ -120,7 +127,7 @@ struct PRReviewBar: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(PRButtonStyle(isYours ? .chosen : .secondary, inset: PRStyle.barButtonInset))
+        .buttonStyle(PRButtonStyle(styleKind, inset: PRStyle.barButtonInset))
         .tint(action.tone)
         .accessibilityLabel(action.spokenTitle(yourReview: yourReview))
         .accessibilityAddTraits(isYours ? .isSelected : [])

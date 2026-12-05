@@ -74,7 +74,7 @@ struct PRStatusCard: View {
                 .accessibilityIdentifier("update-branch")
         } else if isReadyToMerge {
             Button("Merge") { isConfirmingMerge = true }
-                .buttonStyle(PRButtonStyle(.primary))
+                .buttonStyle(PRButtonStyle(.tinted))
                 .tint(Color.toneGood)
                 .accessibilityIdentifier("merge-pr")
         }
@@ -238,7 +238,7 @@ struct PRStatusCard: View {
         if deciding.isEmpty {
             return AppIcon.checksNone.symbol
         }
-        return (failing > 0 ? AppIcon.checksFail : pending > 0 ? AppIcon.checksRunning : AppIcon.checksPass).symbol
+        return (failing > 0 ? AppIcon.checksFail : pending > 0 ? AppIcon.checksRunning : AppIcon.ok).symbol
     }
 
     private var color: Color {

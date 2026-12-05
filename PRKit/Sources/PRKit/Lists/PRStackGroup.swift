@@ -81,21 +81,16 @@ struct PRStackGroup<RowContent: View>: View {
         }
         .accessibilityIdentifier("pr-stack-group-\(rows.first?.stack?.id ?? "")")
 
-        #if os(macOS)
-            let shape = RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
-            content
-                .background(Color.groundCard)
-                .clipShape(shape)
-                .overlay {
-                    shape
-                        .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
-                        .allowsHitTesting(false)
-                }
-                .padding(.horizontal, Space.lg)
-        #else
-            content
-                .background(Color.groundCard)
-        #endif
+        let shape = RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
+        content
+            .background(Color.groundCard)
+            .clipShape(shape)
+            .overlay {
+                shape
+                    .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
+                    .allowsHitTesting(false)
+            }
+            .padding(.horizontal, Space.lg)
     }
 
     private var header: some View {

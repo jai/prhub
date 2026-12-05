@@ -17,9 +17,17 @@ public struct DiffFontSection: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
+            let previewShape = RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
             PRSectionTitle("Diff display")
             DiffFontPreview(font: diffFont, lineNumbers: diffLineNumbers, wraps: !scrollsLongLines)
                 .background(Color.groundCard)
+                .clipShape(previewShape)
+                .overlay {
+                    previewShape
+                        .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
+                        .allowsHitTesting(false)
+                }
+                .padding(.horizontal, Space.lg)
             PRPageBlock(note: "Code in diffs and comments. It grows with your text size; a file's name is a step bigger.") {
                 wrapLine
                 lineNumbersLine

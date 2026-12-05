@@ -15,7 +15,8 @@ public struct PRPageBlock<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
+        let shape = RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: Space.sm) {
             if let title {
                 PRSectionTitle(title)
             }
@@ -25,6 +26,13 @@ public struct PRPageBlock<Content: View>: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Space.lg)
             .background(Color.groundCard)
+            .clipShape(shape)
+            .overlay {
+                shape
+                    .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
+                    .allowsHitTesting(false)
+            }
+            .padding(.horizontal, Space.lg)
             if let note {
                 PRBlockNote(note)
             }

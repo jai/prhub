@@ -1,3 +1,4 @@
+import Foundation
 import PRKitCore
 import PRKitDesign
 
@@ -66,5 +67,34 @@ public extension PullRequestStatus.Merge {
         case .conflicting: PrStatusMark(symbol: AppIcon.conflicts.symbol, text: "Conflicts", tone: .bad)
         case .unstable, .unknown: nil
         }
+    }
+}
+
+public extension PRListPullRequest {
+    /// Semantic leading stripe tone for PR queue cards, making triage state scannable in under a second:
+    /// red for failing checks, requested changes, conflicts, viewer blocking or past SLA;
+    /// amber for pending checks, out-of-date branches or re-requested reviews;
+    /// green for ready-to-merge or approved open PRs; purple for merged PRs.
+    func triageAccentTone(now: Date = .now) -> PrStatusMark.Tone? {
+        switch status.state {
+        case .merged:
+            return .merged
+        case .closed, .draft, nil:
+            return nil
+        case .open:
+            break
+        }
+        if status.checks == .failing || status.review == .changesRequested || status.merge == .conflicting
+            || isBlockedByJai || pastSLA(now: now) != nil
+        {
+            return .bad
+        }
+        if status.checks == .pending || status.merge == .behind || (jaiReview != nil && jaiReviewRequested == true) {
+            return .waiting
+        }
+        if status.merge == .clean || status.review == .approved {
+            return .good
+        }
+        return nil
     }
 }

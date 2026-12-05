@@ -140,12 +140,16 @@ struct PRFileList: View {
 
     private func row(_ file: DiffRows.File) -> some View {
         let isViewed = viewed.contains(file.path)
+        let parts = DiffStyle.splitPath(file.path)
         return HStack(spacing: Space.sm) {
             PRCheckCircle(isOn: isViewed)
-            Text(file.path)
-                .font(.appCaption.monospaced())
-                .lineLimit(2)
-                .truncationMode(.head)
+            Text(
+                "\(Text(parts.directory).foregroundStyle(Color.inkQuiet))"
+                    + "\(Text(parts.fileName).foregroundStyle(Color.ink).fontWeight(.semibold))"
+            )
+            .font(.app(.caption, design: .monospaced))
+            .lineLimit(2)
+            .truncationMode(.head)
             Spacer(minLength: 4)
             Text("+\(file.change.added)")
                 .font(.appCaption.monospacedDigit())

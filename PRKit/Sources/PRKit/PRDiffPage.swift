@@ -367,20 +367,23 @@ struct PRDiffPage: View {
         .bottomStrip()
     }
 
-    /// The key line stepper (and on iOS, the panel button), floating over the code above the review bar.
+    /// The key line stepper (and on iOS, the panel button), floating cleanly over the bottom clearance above the
+    /// review bar inside one unified Liquid Glass container.
     private var controls: some View {
-        HStack(spacing: Space.sm) {
-            Spacer(minLength: 0)
-            if !session.keyLineItems.isEmpty {
-                stepper
+        GlassEffectContainer(spacing: Space.sm) {
+            HStack(spacing: Space.sm) {
+                Spacer(minLength: 0)
+                if !session.keyLineItems.isEmpty {
+                    stepper
+                }
+                #if os(iOS)
+                    // Rightmost, where the panel it opens slides in from. On macOS the sidebar toggle lives in the toolbar.
+                    panelButton
+                #endif
             }
-            #if os(iOS)
-                // Rightmost, where the panel it opens slides in from. On macOS the sidebar toggle lives in the toolbar.
-                panelButton
-            #endif
         }
         .padding(.horizontal, Space.md)
-        .padding(.bottom, Space.sm)
+        .padding(.bottom, Space.md)
     }
 
     #if os(iOS)
@@ -448,9 +451,12 @@ private struct PanelGeometry: Equatable {
 }
 
 private extension View {
-    /// What sits under the code: the review bar, the review box or a line's comment box, on the block's ground.
+    /// What sits under the code: the review bar, the review box or a line's comment box, cleanly separated from code
+    /// lines with generous breathing room above the floating Liquid Glass tab bar.
     func bottomStrip() -> some View {
-        padding(Space.sm)
+        padding(.horizontal, Space.md)
+            .padding(.top, Space.sm)
+            .padding(.bottom, Space.md)
             .background(Color.groundCard)
             .overlay(alignment: .top) { Divider() }
     }

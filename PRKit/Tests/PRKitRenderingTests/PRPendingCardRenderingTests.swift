@@ -140,7 +140,9 @@ struct PRPendingCardRenderingTests {
         let grown = refused.height - taken.height
         #expect(grown >= pixel(PRStyle.controlHeight + Space.sm * 2 + 10), "the reason and its buttons: \(grown) px")
 
-        let buttons = runs(inked(refused, rows: foot(refused), columns: inside(refused)))
+        // Outlined `.secondary` buttons sit `Space.sm` (8 pt) apart, so split runs at a gap smaller than `Space.sm`
+        // (and larger than an inter-word space).
+        let buttons = runs(inked(refused, rows: foot(refused), columns: inside(refused)), gap: Space.sm - Space.xxs)
         #expect(buttons.count == 2, "Try again, and Add to the file instead: \(buttons)")
 
         // One already on its file has no file left to go to.
@@ -148,14 +150,17 @@ struct PRPendingCardRenderingTests {
             "refused-on-file",
             PRPendingCard(comment: SamplePR.device(failure: refusal, isFile: true), actions: .none), in: scheme
         )
-        #expect(runs(inked(onFile, rows: foot(onFile), columns: inside(onFile))).count == 1, "Try again alone")
+        #expect(
+            runs(inked(onFile, rows: foot(onFile), columns: inside(onFile)), gap: Space.sm - Space.xxs).count == 1,
+            "Try again alone"
+        )
 
         // GitHub's own comment whose change was refused: no file to go to either.
         let github = try render(
             "refused-change", PRPendingCard(comment: SamplePR.onLine(sync: .failed(refusal)), actions: .none),
             in: scheme
         )
-        #expect(runs(inked(github, rows: foot(github), columns: inside(github))).count == 1)
+        #expect(runs(inked(github, rows: foot(github), columns: inside(github)), gap: Space.sm - Space.xxs).count == 1)
     }
 
     // MARK: - The PR's page

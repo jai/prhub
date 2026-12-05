@@ -128,8 +128,8 @@ struct PRRowCardRenderingTests {
             let token = scheme == .dark ? ColorTokens.groundListMacDark : ColorTokens.groundListMac
             #expect(page.isNear(Pixel(token)), "beside a card is the list's page, \(page)")
 
-            // Down a card's inset, past its corner and short of its avatar: a card, the page, a card.
-            let column = (0 ..< bitmap.height).map { bitmap[pixel(Space.lg + Radius.md + Space.xxs), $0] }
+            // Down a card's inset, past its corner and short of its avatar (at Space.lg * 2): a card, the page, a card.
+            let column = (0 ..< bitmap.height).map { bitmap[pixel(Space.lg + Radius.md), $0] }
             let card = column[middle]
             #expect(card.distance(to: page) >= 24, "a card's ground \(card) is a step off the page \(page)")
             let bands = Self.runs(in: column) { $0.isNear(page) }
@@ -153,7 +153,7 @@ struct PRRowCardRenderingTests {
             let open = try render(Self.block(1).prListRow(isSelected: true).background(Color.groundList), in: scheme)
             #expect(open.height == rest.height, "being open moves nothing")
             let middle = rest.height / 2
-            let inset = pixel(Space.lg + Radius.md + Space.xxs)
+            let inset = pixel(Space.lg + Radius.md)
             let mark = pixel(Space.lg + Space.xxs)
 
             #expect(open[inset, middle].distance(to: rest[inset, middle]) >= 3, "the open card's ground is lifted")
@@ -248,16 +248,17 @@ struct PRRowCardRenderingTests {
             return runs
         }
     #else
-        /// Cards are the Mac's. On the phone and the iPad a row of the list draws pixel for pixel what the block alone
-        /// draws, and the list's page is the page.
+        /// Standardized `PRRowCard` wraps PR rows across iPhone and iPad too, with rounded card chrome, semantic
+        /// leading triage stripes, and the page ground between cards.
         @Test(arguments: [ColorScheme.light, .dark])
-        func offTheMacARowIsTheBlockAsItWas(_ scheme: ColorScheme) throws {
+        func offTheMacARowIsFramedInPRRowCard(_ scheme: ColorScheme) throws {
             let block = try render(Self.block(1), in: scheme)
-            let row = try render(Self.block(1).prListRow(isSelected: false), in: scheme)
-            #expect(row.width == block.width && row.height == block.height)
-            // Compared here, not in the expectation: a failure would print every byte of both pictures.
-            let isTheBlock = row.bytes == block.bytes
-            #expect(isTheBlock, "a row on the phone is its block, with no card around it")
+            let row = try render(
+                Self.block(1).prListRow(isSelected: false, accentTone: Color.toneBad),
+                in: scheme
+            )
+            #expect(row.width == block.width)
+            #expect(row.bytes != block.bytes, "a row on iOS/iPadOS is framed in PRRowCard with a leading stripe")
 
             var environment = EnvironmentValues()
             environment.colorScheme = scheme

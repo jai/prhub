@@ -79,28 +79,23 @@ public struct PrListBlock: View {
                     .opacity(opacity)
             }
             if hasFoot {
-                ForEach(askActivities, id: \.ref) { activity in
-                    askLine(activity)
-                        .transition(.fold)
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    ForEach(askActivities, id: \.ref) { activity in
+                        askLine(activity)
+                            .transition(.fold)
+                    }
+                    ForEach(Array(item.tickets.enumerated()), id: \.offset) { _, ticket in
+                        ticketLine(ticket)
+                            .opacity(opacity)
+                    }
                 }
-                ForEach(Array(item.tickets.enumerated()), id: \.offset) { _, ticket in
-                    ticketLine(ticket)
-                        .opacity(opacity)
-                }
+                .padding(.leading, textColumn)
+                .padding(.top, Space.sm)
             }
         }
         .animation(AppMotion.fold, value: askActivities.map(\.ref))
         .padding(.horizontal, Space.lg)
-        .padding(.top, Space.md)
-        .padding(.bottom, hasFoot ? 0 : Space.md)
-        .backgroundPreferenceValue(TicketLineBounds.self) { bounds in
-            GeometryReader { proxy in
-                if !bounds.isEmpty {
-                    TicketRail(leading: 16 + avatarSize / 2, top: 12 + avatarSize / 2, ends: bounds.map { proxy[$0] })
-                        .stroke(.separator, lineWidth: 1)
-                }
-            }
-        }
+        .padding(.vertical, Space.md)
         .blockGround()
     }
 
@@ -112,10 +107,15 @@ public struct PrListBlock: View {
         } else {
             nil
         }
-        return pullRequestLink(pullRequest, leavesStateColumn: review != nil)
+        let showsStateIcon = pullRequest.listState != .open || review == nil
+        return pullRequestLink(pullRequest, showsStateIcon: showsStateIcon, leavesReviewSlot: review != nil)
             .overlay(alignment: .topTrailing) {
                 if let review, let ref {
-                    reviewButton(id: "pr-row-review-\(ref.repo)#\(ref.number)", review)
+                    reviewButton(
+                        id: "pr-row-review-\(ref.repo)#\(ref.number)",
+                        belowState: showsStateIcon,
+                        review
+                    )
                 }
             }
             .contextMenu {
@@ -125,20 +125,26 @@ public struct PrListBlock: View {
             }
     }
 
-    /// The Review shortcut, in the state column under the state: the PR with its diff on top and its key lines open.
-    private func reviewButton(id: String, _ review: @escaping () -> Void) -> some View {
+    /// Calm muted circular `+/-` diff shortcut chip: sits cleanly at top-trailing on open PRs without competing with
+    /// semantic triage stripes, keeping a full 44 pt HIG tap target.
+    private func reviewButton(id: String, belowState: Bool, _ review: @escaping () -> Void) -> some View {
         Button(action: review) {
             Image(systemName: AppIcon.reviewChanges.symbol)
                 .font(.appCaption2.weight(.semibold))
-                .foregroundStyle(.tint)
-                .frame(width: PrListGrid.state, height: PrListGrid.state)
-                .background(Color.accentColor.opacity(PRStyle.toneGroundOpacity), in: .circle)
+                .foregroundStyle(Color.inkQuiet)
+                .frame(width: PRStyle.labelActionSize, height: PRStyle.labelActionSize)
+                .background(Color.groundFill, in: .circle)
+                .overlay {
+                    Circle()
+                        .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
+                        .allowsHitTesting(false)
+                }
                 .frame(width: PRStyle.rowHeight, height: PRStyle.rowHeight)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .padding(.top, PrListGrid.state)
-        .padding(.trailing, (PrListGrid.state - PRStyle.rowHeight) / 2)
+        .padding(.top, belowState ? PrListGrid.state : (PRStyle.labelActionSize - PRStyle.rowHeight) / 2)
+        .padding(.trailing, (PRStyle.labelActionSize - PRStyle.rowHeight) / 2)
         .accessibilityLabel("Review changes")
         .accessibilityIdentifier(id)
     }
@@ -166,9 +172,12 @@ public struct PrListBlock: View {
         }
     }
 
-    private func pullRequestLink(_ pullRequest: PRListPullRequest, leavesStateColumn: Bool) -> some View {
+    private func pullRequestLink(
+        _ pullRequest: PRListPullRequest, showsStateIcon: Bool, leavesReviewSlot: Bool
+    ) -> some View {
         let opacity = pullRequest.isDecidedByJai(since: sentAt) ? PrListGrid.fadedOpacity : 1
-        let underTitle = leavesStateColumn ? PrListGrid.state + Space.sm : 0
+        let titleTrailing = (!showsStateIcon && leavesReviewSlot) ? PRStyle.labelActionSize + Space.sm : 0
+        let underTitle = (showsStateIcon && leavesReviewSlot) ? PRStyle.labelActionSize + Space.sm : 0
         return PrListLink(url: pullRequest.url, onOpen: { onOpen(pullRequest) }, content: {
             HStack(alignment: .top, spacing: PrListGrid.gutter) {
                 VStack(spacing: Space.xs) {
@@ -182,9 +191,12 @@ public struct PrListBlock: View {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     HStack(alignment: .top, spacing: Space.sm) {
                         title(item.title(of: pullRequest))
-                        PrStateIcon(state: pullRequest.listState)
-                            .padding(.vertical, -Space.xxs)
+                        if showsStateIcon {
+                            PrStateIcon(state: pullRequest.listState)
+                                .padding(.vertical, -Space.xxs)
+                        }
                     }
+                    .padding(.trailing, titleTrailing)
                     .opacity(opacity)
                     metaRow(pullRequest)
                         .opacity(opacity)
@@ -309,53 +321,40 @@ public struct PrListBlock: View {
         .contentShape(.rect)
     }
 
-    /// The PR's chat at work or answered, on the rail as a ticket is: the whole line opens the PR with its chat.
+    /// The PR's chat at work or answered, in a clean nested pill inside the PR card.
     private func askLine(_ activity: PRAskActivity) -> some View {
-        PRAskLine(activity: activity, now: now) { askLines.open(activity.ref) }
-            .anchorPreference(key: TicketLineBounds.self, value: .bounds) { [$0] }
-            .padding(.leading, textColumn + PrListGrid.ticketStep)
+        let shape = RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
+        return PRAskLine(activity: activity, now: now) { askLines.open(activity.ref) }
+            .padding(.horizontal, Space.sm)
+            .background(Color.groundFill, in: shape)
+            .overlay {
+                shape
+                    .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
+                    .allowsHitTesting(false)
+            }
     }
 
-    /// The key, the title in what room is left, and where the ticket stands. The whole line opens the ticket.
+    /// Clean nested Linear issue pill inside the PR card without connector wires; keeps a 44 pt minimum tap target.
     private func ticketLine(_ ticket: PRListTicket) -> some View {
-        TicketLink(ticket: ticket) {
-            TicketLine(ticket: ticket, reportsRailAnchor: true)
+        let shape = RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
+        let warnings = ticket.matchingWarningLabels(using: warningLabels)
+        return TicketLink(ticket: ticket, isInCard: true) {
+            TicketLine(ticket: ticket)
+                .padding(.horizontal, Space.sm)
                 .padding(.vertical, Space.sm)
                 .frame(minHeight: PRStyle.rowHeight)
                 .contentShape(.rect)
         }
-        .padding(.leading, textColumn + PrListGrid.ticketStep)
-    }
-}
-
-/// Each ticket line's bounds, top to bottom.
-struct TicketLineBounds: PreferenceKey {
-    static let defaultValue: [Anchor<CGRect>] = []
-
-    static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) {
-        value += nextValue()
-    }
-}
-
-/// The line from the first avatar down to the last ticket, turning right to stop just short of each ticket's mark.
-private struct TicketRail: Shape {
-    let leading: CGFloat
-    let top: CGFloat
-    let ends: [CGRect]
-    private static let gap: CGFloat = 4
-
-    func path(in _: CGRect) -> Path {
-        var path = Path()
-        guard let last = ends.map(\.midY).max() else {
-            return path
+        .background(Color.groundFill)
+        .clipShape(shape)
+        .overlay {
+            shape
+                .strokeBorder(
+                    warnings.isEmpty ? Color.line : Color.toneBad.opacity(PRStyle.disabledOpacity),
+                    lineWidth: PRStyle.hairline
+                )
+                .allowsHitTesting(false)
         }
-        path.move(to: CGPoint(x: leading, y: top))
-        path.addLine(to: CGPoint(x: leading, y: last))
-        for end in ends {
-            path.move(to: CGPoint(x: leading, y: end.midY))
-            path.addLine(to: CGPoint(x: end.minX - Self.gap, y: end.midY))
-        }
-        return path
     }
 }
 

@@ -1,8 +1,9 @@
 @testable import PRKit
+import PRKitCore
 import SwiftUI
 import Testing
 
-/// The Mac's PR card (DESIGN.md, PR card): what its states do to it, and the page it lifts off. On the main actor: a
+/// The PR queue card (`PRRowCard`), semantic triage stripes, and diff path spotlighting. On the main actor: a
 /// system colour resolved off it waits on the main thread for good.
 @MainActor
 struct PRRowCardTests {
@@ -23,6 +24,55 @@ struct PRRowCardTests {
         let look = PRRowCardLook(isHovered: isHovered, isSelected: true)
         #expect(look.isLifted)
         #expect(look.showsMark)
+    }
+
+    @Test func triageAccentToneSignalsFailingPendingAndReadyStates() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let failing = PRListPullRequest(
+            status: PullRequestStatus(
+                repo: "acme/api", number: 88, url: "https://github.com/acme/api/pull/88",
+                state: .open, checks: .failing, merge: .behind, review: .required
+            ),
+            found: true
+        )
+        #expect(failing.triageAccentTone(now: now) == .bad)
+
+        let pending = PRListPullRequest(
+            status: PullRequestStatus(
+                repo: "acme/web", number: 415, url: "https://github.com/acme/web/pull/415",
+                state: .open, checks: .pending, merge: .behind, review: .required
+            ),
+            found: true
+        )
+        #expect(pending.triageAccentTone(now: now) == .waiting)
+
+        let ready = PRListPullRequest(
+            status: PullRequestStatus(
+                repo: "acme/web", number: 412, url: "https://github.com/acme/web/pull/412",
+                state: .open, checks: .passing, merge: .clean, review: .required
+            ),
+            found: true
+        )
+        #expect(ready.triageAccentTone(now: now) == .good)
+
+        let draft = PRListPullRequest(
+            status: PullRequestStatus(
+                repo: "acme/web", number: 420, url: "https://github.com/acme/web/pull/420",
+                state: .draft, checks: .passing, merge: .clean, review: .required
+            ),
+            found: true
+        )
+        #expect(draft.triageAccentTone(now: now) == nil)
+    }
+
+    @Test func diffPathSplitSpotlightsFilenameOverDirectoryPrefix() {
+        let nested = DiffStyle.splitPath("src/checkout/CheckoutError.tsx")
+        #expect(nested.directory == "src/checkout/")
+        #expect(nested.fileName == "CheckoutError.tsx")
+
+        let root = DiffStyle.splitPath("README.md")
+        #expect(root.directory.isEmpty)
+        #expect(root.fileName == "README.md")
     }
 
     #if os(macOS)

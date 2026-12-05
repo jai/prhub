@@ -59,7 +59,7 @@ struct PRChangesCard: View {
                     .labelStyle(.iconText)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PRButtonStyle(.primary))
+            .buttonStyle(PRButtonStyle(.primary, prominent: true))
             .padding(PRStyle.inset)
             .accessibilityIdentifier("pr-review-changes")
         }

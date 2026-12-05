@@ -28,5 +28,10 @@ public struct StatusChip: View {
         .padding(.vertical, ChipStyle.vertical)
         .foregroundStyle(tint)
         .background(tint.opacity(PRStyle.toneGroundOpacity), in: Capsule())
+        .overlay {
+            Capsule()
+                .strokeBorder(tint.opacity(PRStyle.chipBorderOpacity), lineWidth: PRStyle.hairline)
+                .allowsHitTesting(false)
+        }
     }
 }

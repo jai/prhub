@@ -11,14 +11,14 @@ import SwiftUI
 /// the font is `DiffMetrics`.
 enum DiffStyle {
     static let threadInset: CGFloat = 8
-    /// Under the diff's last row, and under a card brought into view: room for the key line stepper and the panel
-    /// button that float over the code's foot.
-    static let controlsClearance: CGFloat = 60
+    /// Under the diff's last row, and under a card brought into view: generous room for the floating key-line stepper
+    /// and panel button so controls never crowd or obscure the final lines of code.
+    static let controlsClearance: CGFloat = 88
     static let lineInset: CGFloat = 4
     static let lineNumberInnerGap: CGFloat = Space.xs
     static let lineNumberGap: CGFloat = 6
     static let signGap: CGFloat = Space.xxs
-    static let selectedLine = PlatformColor.systemYellow.withAlphaComponent(0.32)
+    static let selectedLine = PlatformColor.systemOrange.withAlphaComponent(0.22)
 
     static func signColor(_ kind: DiffDocument.Kind) -> PlatformColor {
         switch kind {
@@ -35,11 +35,47 @@ enum DiffStyle {
 
     static func background(_ kind: DiffDocument.Kind) -> PlatformColor {
         switch kind {
-        case .added: .systemGreen.withAlphaComponent(0.18)
-        case .removed: .systemRed.withAlphaComponent(0.18)
-        case .hunk: .systemBlue.withAlphaComponent(0.14)
+        case .added: .systemGreen.withAlphaComponent(0.15)
+        case .removed: .systemRed.withAlphaComponent(0.15)
+        case .hunk: .systemBlue.withAlphaComponent(0.10)
         case .file, .meta, .context: .clear
         }
+    }
+
+    /// Splits a repository-relative file path into a dimmed directory prefix (including trailing `/`) and spotlighted
+    /// filename, e.g. `"src/checkout/CheckoutError.tsx"` → `("src/checkout/", "CheckoutError.tsx")`.
+    static func splitPath(_ path: String) -> (directory: String, fileName: String) {
+        guard let slash = path.lastIndex(of: "/") else {
+            return ("", path)
+        }
+        let after = path.index(after: slash)
+        return (String(path[..<after]), String(path[after...]))
+    }
+
+    /// Styled file path with a dimmed directory prefix and crisp primary filename for UIKit/AppKit diff headers.
+    static func attributedHeaderPath(
+        _ path: String, regularFont: PlatformFont, boldFont: PlatformFont
+    ) -> NSAttributedString {
+        let parts = splitPath(path)
+        let result = NSMutableAttributedString()
+        #if os(iOS)
+            let dimColor = UIColor.secondaryLabel
+            let brightColor = UIColor.label
+        #else
+            let dimColor = NSColor.secondaryLabelColor
+            let brightColor = NSColor.labelColor
+        #endif
+        if !parts.directory.isEmpty {
+            result.append(NSAttributedString(
+                string: parts.directory,
+                attributes: [.font: regularFont, .foregroundColor: dimColor]
+            ))
+        }
+        result.append(NSAttributedString(
+            string: parts.fileName,
+            attributes: [.font: boldFont, .foregroundColor: brightColor]
+        ))
+        return result
     }
 }
 
@@ -134,6 +170,13 @@ struct DiffMetrics {
             fitted = font.platformFont(points: max(fitted.pointSize - 1, code.pointSize), isBold: true)
         }
         return fitted
+    }
+
+    /// Styled file header path fitted to `width`, dimming the directory prefix while spotlighting the filename.
+    func attributedHeaderPath(fitting text: String, in width: CGFloat) -> NSAttributedString {
+        let boldFont = headerPath(fitting: text, in: width)
+        let regularFont = font.platformFont(points: boldFont.pointSize, isBold: false)
+        return DiffStyle.attributedHeaderPath(text, regularFont: regularFont, boldFont: boldFont)
     }
 
     #if os(iOS)

@@ -73,9 +73,9 @@ x-mac-typography:
   caption2: 11px
   code: 12px
 rounded:
-  # Inside a block (buttons, fields), a box of its own, and a chat bubble or the chat field.
-  sm: 6px
-  md: 8px
+  # Inside a block (buttons, fields, nested issue pills), a card of its own, and a chat bubble or the chat field.
+  sm: 10px
+  md: 14px
   lg: 18px
 spacing:
   xxs: 2px
@@ -484,33 +484,25 @@ antiPatterns:
 
 ```text
 name: PRRowCard
-purpose: One PR and its tickets set apart in the Mac's PR list. The Mac's window and a block on it are one colour
-  (#1E1E1E in dark, white in light), so the band of the page that divides blocks on the phone can't be seen there.
-  The Mac's PRs list only: on the phone and the iPad a row is its block across the width (Layout).
+purpose: One PR and its tickets set apart in the PR list across iPhone, iPad, and macOS, with a leading semantic triage
+  stripe (red/amber/green/merged) and nested Linear issue pills without connector wires.
 parts:
-  page:  { holds: "Color.groundList under the whole list: #141414 in dark, #F2F2F7 in light (ground-list-mac)" }
-  card:  { holds: "a PrListBlock: the PR row, its Ask AI line and its ticket lines on the rail", ground: groundCard, radius: "Radius.md, continuous", edge: "Color.line, a hairline", place: "Space.lg from the window's sides, Space.sm from the next card" }
-  mark:  { holds: "the accent, Space.xs wide, down the leading edge, cut to the card's corners", only: selected }
-states: [rest, hovered, selected]
+  page:   { holds: "Color.groundList under the whole list: #141414 in dark on Mac, systemGroupedBackground on iOS" }
+  card:   { holds: "a PrListBlock: the PR row, its Ask AI pill and nested Linear issue pills", ground: groundCard, radius: "Radius.md (14 pt), continuous", edge: "Color.line, a hairline", place: "Space.lg from the screen's sides, Space.sm from the next card" }
+  stripe: { holds: "PRStyle.accentStripeWidth (Space.xs) down the leading edge, clipped to the card's corners: semantic triage tone at rest (toneBad/toneWaiting/toneGood/toneMerged), Color.accentColor while selected" }
+states: [rest, hovered, selected, faded]
 rules:
-  - Hovered: the ground lifts by groundHover (AppMotion.press). Selected: the same lift and the mark (AppMotion.swap),
-    and VoiceOver's selected trait.
-  - Selected is the PR open beside the list. The Mac opens a PR over its list, so no card is selected there yet; the
-    look is ready for a list beside the PR.
-  - The page goes darker; a card's ground never goes lighter. A tone's words keep 4.5:1 on a card at rest and under
-    the pointer, in light and dark: toneBad is 5.0:1 on #1E1E1E and 4.6:1 on the lifted #242424, and would drop under
-    4.5:1 on a ground lighter than #262626.
-  - What is on a card is not clipped to it, so a keyboard focus ring around its PR or a ticket line is drawn whole.
-    The card is not a stop for the keyboard: focus goes to what is on it, as on a block.
-  - Every measure is a token, and the card has no height of its own: what is on it grows with the text (MacTextSize)
-    and the card grows around it.
-  - A host's own lists (Agent Pager's) draw PrListBlock on their page, with no card.
-  - PRRowCardTests and PRRowCardRenderingTests hold these: the tokens, the band between two cards, the corner, the
-    hairline, the selected look, the tones' contrast, and that a row off the Mac is its block pixel for pixel.
+  - Hovered: the ground lifts by groundHover (AppMotion.press). Selected: the same lift and Color.accentColor stripe
+    (AppMotion.swap), and VoiceOver's selected trait.
+  - Open PR rows replace competing dual right-hand circles with one calm muted circular `+/-` diff shortcut chip;
+    non-open states (Draft, Merged, Closed) keep `PrStateIcon`.
+  - Linked Linear tickets render as clean nested inner pills (`groundFill`, `Radius.sm`, hairline) inside the card with
+    no tree connector wires, preserving a 44 pt minimum tap height.
+  - What is on a card is not clipped to it, so a keyboard focus ring around its PR or a ticket pill is drawn whole.
+  - Every measure is a token, and the card has no fixed height: it grows cleanly with Dynamic Type and MacTextSize.
 antiPatterns:
-  - A card on the phone or the iPad.
-  - A shadow, a second border or a lighter ground to lift a card further.
-  - The accent on a card that is not the open PR's.
+  - Noisy tree connector wires between avatar and tickets.
+  - Competing loud solid circles on the right edge of open PR queue cards.
 ```
 
 ### Ticket line
@@ -675,15 +667,22 @@ antiPatterns:
 
 ```text
 name: PRButtonStyle
-purpose: Every button on a row or screen.
+purpose: Every button on a row or screen, with a calm CTA hierarchy.
 rules:
-  - Primary for the one action a place asks (Connect, Save), secondary for the rest, plain for Cancel, chosen for a
-    standing choice (your review in PRReviewBar): the tint's words on the tint at PRStyle.toneGroundOpacity.
-  - Corner Radius.sm, height PRStyle.controlHeight, words appFootnote semibold.
+  - Primary for the one dominant action on a screen (Review changes at PRStyle.primaryControlHeight, Save, Sign in).
+  - Tinted for semantic non-primary actions (Merge in toneGood, Approve in toneGood, Request changes in toneBad,
+    destructive Settings buttons in toneBad): tint fill at PRStyle.toneGroundOpacity + semantic hairline border.
+  - Neutral for quiet utility controls (Comment, description actions, Refresh, Sign out): groundFill + Color.line
+    hairline + Color.ink text.
+  - Secondary for accent-tinted supporting controls (Key line Explain / Add to review / Reviewed): groundFill + hairline.
+  - Chosen for a standing choice (your review in PRReviewBar): tint fill + focusRing semantic border.
+  - Plain for Cancel and inline text actions.
+  - Corner Radius.sm (10 pt), height PRStyle.controlHeight (36 pt) or PRStyle.primaryControlHeight (44 pt), words appFootnote semibold.
   - The style lays out an icon and its words as `.iconText` does; a caller never sets a label style. Icon alone is
     `PRButtonStyle(_, iconOnly: true)`.
 antiPatterns:
   - .bordered, .borderedProminent or .glassProminent on content. Glass only over the diff.
+  - Multiple solid primary buttons competing on the same screen.
 ---
 name: PRReviewBar
 purpose: Approve, Request changes and Comment, wherever a review is sent: a PR's page and under its diff.
@@ -693,8 +692,8 @@ parts:
 rules:
   - One bar across the width of the content it sits in (the page's cards; the diff's column), each button the same width.
   - When one button's words don't fit its share, every button shows its icon instead, together.
-  - Each is secondary: Approve's words in toneGood, Request changes' in toneBad, Comment's in the accent. None is solid:
-    a solid one reads as already chosen. The author sees Comment alone.
+  - Approve and Request changes use PRButtonStyle(.tinted) (toneGood / toneBad); Comment uses PRButtonStyle(.neutral)
+    so none shouts over the primary coral Review changes CTA. The author sees Comment alone.
   - Your standing review (Approved, Changes requested) is chosen: its icon and what you did ("Approved"), with
     `.isSelected`. It shows the moment you send it, ahead of the Worker. A tap opens its box again.
   - What a button opens (PRReviewComposer) opens in place: under the bar on the page, in the bar's place under the diff.
@@ -707,7 +706,7 @@ antiPatterns:
 ---
 name: StatusChip
 purpose: State words outside lists (a review's state on its comment, a label, Outdated, Pending) and ticket warning chips.
-parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold, ground: "its tone at PRStyle.toneGroundOpacity", shape: capsule }
+parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold, ground: "its tone at PRStyle.toneGroundOpacity", border: "its tone at PRStyle.chipBorderOpacity, hairline", shape: capsule }
 ```
 
 ### Other parts
