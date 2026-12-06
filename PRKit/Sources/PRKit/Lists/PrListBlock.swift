@@ -22,6 +22,7 @@ public struct PrListBlock: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.askLines) private var askLines
     @Environment(\.prInStackGroup) private var inStackGroup
+    @Environment(\.compactViewport) private var compactViewport
     @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
 
     public init(
@@ -46,9 +47,17 @@ public struct PrListBlock: View {
         @ScaledMetric(relativeTo: .subheadline) private var avatarSize = PrListGrid.avatar
     #endif
 
+    private var gutter: CGFloat {
+        compactViewport.usesTightHorizontalChrome ? Space.sm : PrListGrid.gutter
+    }
+
     /// Where text starts: past the avatar, which grows with the text.
     private var textColumn: CGFloat {
-        avatarSize + PrListGrid.gutter
+        avatarSize + gutter
+    }
+
+    private var footIndent: CGFloat {
+        compactViewport.usesTightHorizontalChrome ? 0 : textColumn
     }
 
     private var hasFoot: Bool {
@@ -74,7 +83,7 @@ public struct PrListBlock: View {
             }
             if let note = item.note {
                 PrListNote(text: note, id: id, folds: folds)
-                    .padding(.leading, textColumn)
+                    .padding(.leading, footIndent)
                     .padding(.top, Space.sm)
                     .opacity(opacity)
             }
@@ -89,13 +98,13 @@ public struct PrListBlock: View {
                             .opacity(opacity)
                     }
                 }
-                .padding(.leading, textColumn)
-                .padding(.top, Space.sm)
+                .padding(.leading, footIndent)
+                .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
             }
         }
         .animation(AppMotion.fold, value: askActivities.map(\.ref))
-        .padding(.horizontal, Space.lg)
-        .padding(.vertical, Space.md)
+        .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.md : Space.lg)
+        .padding(.vertical, compactViewport.isShortVertical ? Space.sm : Space.md)
         .blockGround()
     }
 
@@ -179,7 +188,7 @@ public struct PrListBlock: View {
         let titleTrailing = (!showsStateIcon && leavesReviewSlot) ? PRStyle.labelActionSize + Space.sm : 0
         let underTitle = (showsStateIcon && leavesReviewSlot) ? PRStyle.labelActionSize + Space.sm : 0
         return PrListLink(url: pullRequest.url, onOpen: { onOpen(pullRequest) }, content: {
-            HStack(alignment: .top, spacing: PrListGrid.gutter) {
+            HStack(alignment: .top, spacing: gutter) {
                 VStack(spacing: Space.xs) {
                     PrAuthorAvatar(pullRequest: pullRequest)
                         .avatarGround()
@@ -286,7 +295,7 @@ public struct PrListBlock: View {
     }
 
     private var ticketRowParts: some View {
-        HStack(alignment: .top, spacing: PrListGrid.gutter) {
+        HStack(alignment: .top, spacing: gutter) {
             LinearMark(size: 22)
                 .frame(width: avatarSize, height: avatarSize)
             VStack(alignment: .leading, spacing: Space.xs) {

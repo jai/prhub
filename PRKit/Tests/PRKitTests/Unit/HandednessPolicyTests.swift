@@ -81,10 +81,77 @@ struct HandednessPolicyTests {
         #expect(HandednessPolicy.verticalRailMatchesThumb(handedness: .left, verticalToolbarEdge: .leading))
         #expect(!HandednessPolicy.verticalRailMatchesThumb(handedness: .left, verticalToolbarEdge: nil))
 
+        #expect(HandednessPolicy.usesExtraRailClearance(edge: .leading, verticalToolbarEdge: .leading))
+        #expect(!HandednessPolicy.usesExtraRailClearance(edge: .trailing, verticalToolbarEdge: .leading))
+        #expect(HandednessPolicy.usesExtraRailClearance(edge: .trailing, verticalToolbarEdge: .trailing))
+        #expect(!HandednessPolicy.usesExtraRailClearance(edge: .leading, verticalToolbarEdge: nil))
+
         #expect(HandednessPolicy.splitSidebarWidth(in: 0) == 320)
         #expect(HandednessPolicy.splitSidebarWidth(in: 700) == 280)
         #expect(HandednessPolicy.splitSidebarWidth(in: 900) == 324)
         #expect(HandednessPolicy.splitSidebarWidth(in: 1200) == 360)
+    }
+
+    @Test func outerScreenGeometryCalibrationGuardsCompactWithoutFalseTriggeringPhonesOrIPad() {
+        // Real-device iPhone Duo outer display (1078x1568 @3x = 359.3x522.7pt) and ~300pt safe canvas beside a ~60pt rail.
+        #expect(PRLayoutGeometry.isCompactOuterDisplay(width: 359.3, height: 522.7))
+        #expect(PRLayoutGeometry.isCompactOuterDisplay(width: 300, height: 522.7))
+        #expect(PRLayoutGeometry.isCompactOuterDisplay(width: 522.7, height: 359.3))
+        #expect(PRLayoutGeometry.classify(isRegularWidth: false, width: 359.3, height: 522.7) == .compact)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: true, width: 359.3, height: 522.7) == .compact)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: false, width: 300, height: 522.7) == .compact)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: true, width: 300, height: 522.7) == .compact)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: true, width: 522.7, height: 359.3) == .compact)
+
+        // Unsettled zero/negative geometry must NEVER default to unfoldedLandscape.
+        #expect(PRLayoutGeometry.classify(isRegularWidth: true, width: 0, height: 0) == .compact)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: true, width: -1, height: 522.7) == .compact)
+        #expect(!PRLayoutGeometry.classify(isRegularWidth: true, width: 0, height: 0).keepsPermanentSplit)
+
+        // Exact calibrated guard boundaries (<= 370x600 outer compact, <= 340 tight horizontal).
+        #expect(PRLayoutGeometry.isCompactOuterDisplay(width: 370, height: 600))
+        #expect(!PRLayoutGeometry.isCompactOuterDisplay(width: 371, height: 600))
+        #expect(!PRLayoutGeometry.isCompactOuterDisplay(width: 370, height: 601))
+        #expect(PRLayoutGeometry.isTightHorizontalWidth(300))
+        #expect(PRLayoutGeometry.isTightHorizontalWidth(340))
+        #expect(!PRLayoutGeometry.isTightHorizontalWidth(341))
+
+        // Tall iPhones (375x667..440x956pt) stay standard compact phones without triggering outer-compact compression.
+        for (width, height) in [(375.0, 667.0), (375.0, 812.0), (393.0, 852.0), (402.0, 874.0), (440.0, 956.0)] {
+            #expect(!PRLayoutGeometry.isCompactOuterDisplay(width: width, height: height))
+            #expect(!PRLayoutGeometry.isTightHorizontalWidth(width))
+            #expect(PRLayoutGeometry.classify(isRegularWidth: false, width: width, height: height) == .compact)
+            #expect(PRCompactViewport.measure(width: width, height: height) == .standard)
+        }
+
+        // Outer screen viewport flags: both full outer window and ~300pt safe canvas enable tight & short adaptation.
+        let outerWindow = PRCompactViewport.measure(width: 359.3, height: 522.7, verticalToolbarEdge: .trailing)
+        #expect(outerWindow.isOuterCompact)
+        #expect(outerWindow.isTightHorizontal)
+        #expect(outerWindow.isShortVertical)
+        #expect(outerWindow.usesTightHorizontalChrome)
+
+        let outerCanvas = PRCompactViewport.measure(width: 300, height: 522.7, verticalToolbarEdge: nil)
+        #expect(outerCanvas.isOuterCompact)
+        #expect(outerCanvas.isTightHorizontal)
+        #expect(outerCanvas.isShortVertical)
+        #expect(outerCanvas.usesTightHorizontalChrome)
+
+        // iPad Split View: 320x1024 narrow column gets tight horizontal protection without false-triggering outer-compact
+        // short vertical chrome; 678x1024 regular Split View half stays unfoldedPortrait with standard viewport.
+        let ipadNarrowSplit = PRCompactViewport.measure(width: 320, height: 1024)
+        #expect(!ipadNarrowSplit.isOuterCompact)
+        #expect(!ipadNarrowSplit.isShortVertical)
+        #expect(ipadNarrowSplit.isTightHorizontal)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: false, width: 320, height: 1024) == .compact)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: true, width: 678, height: 1024) == .unfoldedPortrait)
+        #expect(PRCompactViewport.measure(width: 678, height: 1024) == .standard)
+
+        // Unfolded Duo & full iPad canvases stay standard and classify into unfoldedPortrait / unfoldedLandscape.
+        #expect(PRCompactViewport.measure(width: 780, height: 1020) == .standard)
+        #expect(PRCompactViewport.measure(width: 1020, height: 780) == .standard)
+        #expect(PRCompactViewport.measure(width: 1032, height: 1376) == .standard)
+        #expect(PRLayoutGeometry.classify(isRegularWidth: true, width: 1376, height: 1032) == .unfoldedLandscape)
     }
 
     @Test func threeGeometryClassifierDistinguishesCompactUnfoldedPortraitAndUnfoldedLandscape() {

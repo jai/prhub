@@ -7,6 +7,7 @@ import SwiftUI
 /// that opened the PR.
 struct PRByline: View {
     let detail: PullRequestDetail
+    @Environment(\.compactViewport) private var compactViewport
     // Under the person's name: past their face, scaling with `PRAvatar`.
     #if os(macOS)
         private var avatarWidth: CGFloat {
@@ -17,7 +18,7 @@ struct PRByline: View {
     #endif
 
     private var branchIndent: CGFloat {
-        avatarWidth + Space.xs
+        compactViewport.usesTightHorizontalChrome ? 0 : avatarWidth + Space.xs
     }
 
     var body: some View {

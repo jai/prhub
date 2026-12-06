@@ -14,6 +14,7 @@ public struct TicketLine: View {
     public var asksToConnectLinear = false
     @AppStorage(ticketWarningLabelsIn: nil) private var warningLabels
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.compactViewport) private var compactViewport
 
     public init(ticket: PRListTicket, awaitsLinear: Bool = true, asksToConnectLinear: Bool = false) {
         self.ticket = ticket
@@ -55,8 +56,10 @@ public struct TicketLine: View {
                     }
                     Spacer(minLength: 0)
                     // The owner by first name, so the title keeps its room; it gives way after the title, and goes with it
-                    // at xxLarge and up.
-                    if let assignee = ticket.assignee, ticket.found == true, dynamicTypeSize < .xxLarge {
+                    // at xxLarge and up or on tight outer-display widths.
+                    if let assignee = ticket.assignee, ticket.found == true,
+                       dynamicTypeSize < .xxLarge, !compactViewport.usesTightHorizontalChrome
+                    {
                         Text(ticket.ownerShortName ?? assignee)
                             .lineLimit(1)
                             .layoutPriority(1)
@@ -64,10 +67,16 @@ public struct TicketLine: View {
                     }
                     if awaitsLinear || ticket.found != nil {
                         HStack(spacing: Space.xs) {
-                            Text(ticket.stateText)
-                                .fixedSize()
+                            if compactViewport.usesTightHorizontalChrome {
+                                Text(ticket.stateText)
+                                    .lineLimit(1)
+                            } else {
+                                Text(ticket.stateText)
+                                    .fixedSize()
+                            }
                             LinearStateCircle(ticket: ticket, compact: isOpenable)
                         }
+                        .layoutPriority(1)
                     }
                     if isOpenable {
                         Image(AppIcon.openExternally)

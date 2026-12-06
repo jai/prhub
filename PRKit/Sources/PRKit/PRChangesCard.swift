@@ -8,12 +8,14 @@ struct PRChangesCard: View {
     let detail: PullRequestDetail
     let showDiff: () -> Void
     let reviewChanges: () -> Void
+    @Environment(\.compactViewport) private var compactViewport
 
     private var filesLabel: some View {
         Label("Files changed · \(detail.changedFiles)", systemImage: AppIcon.reviewChanges.symbol)
             .labelStyle(.iconText)
             .font(.appFootnote.weight(.semibold))
             .foregroundStyle(Color.primary)
+            .lineLimit(1)
     }
 
     /// The lines added and removed, and the chevron into the diff.
@@ -27,6 +29,7 @@ struct PRChangesCard: View {
     }
 
     var body: some View {
+        let cardInset = compactViewport.usesTightHorizontalChrome ? Space.sm : PRStyle.inset
         VStack(alignment: .leading, spacing: 0) {
             Button(action: showDiff) {
                 // On one line while it fits; in the largest text the counts go under the words, which squeezed beside
@@ -34,6 +37,7 @@ struct PRChangesCard: View {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Space.sm) {
                         filesLabel
+                            .fixedSize(horizontal: true, vertical: false)
                         Spacer(minLength: Space.sm)
                         counts
                     }
@@ -46,8 +50,9 @@ struct PRChangesCard: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .font(.appCaption.weight(.semibold).monospacedDigit())
-                .padding(.horizontal, PRStyle.inset)
-                .frame(minHeight: PRStyle.rowHeight)
+                .padding(.horizontal, cardInset)
+                .padding(.vertical, compactViewport.isShortVertical ? Space.xs : 0)
+                .frame(minHeight: compactViewport.isShortVertical ? PRStyle.controlHeight : PRStyle.rowHeight)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -59,8 +64,8 @@ struct PRChangesCard: View {
                     .labelStyle(.iconText)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(PRButtonStyle(.primary, prominent: true))
-            .padding(PRStyle.inset)
+            .buttonStyle(PRButtonStyle(.primary, prominent: !compactViewport.isShortVertical))
+            .padding(compactViewport.isShortVertical ? Space.sm : PRStyle.inset)
             .accessibilityIdentifier("pr-review-changes")
         }
         .prCard()

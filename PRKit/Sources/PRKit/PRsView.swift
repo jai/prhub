@@ -131,7 +131,10 @@ struct PRsList: View {
     /// Puts a list a refresh left pulled down back at rest.
     @State private var scrollPosition = ScrollPosition(edge: .top)
     @State private var hasRestoredScroll = false
+    @State private var viewportSize: CGSize = .zero
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.duoVerticalToolbarEdge) private var verticalToolbarEdge
+    @Environment(\.compactViewport) private var inheritedViewport
 
     private var orgFilter: PROrgFilter {
         savedOrgFilter ?? model.orgDefault.filter(owners: model.orgs)
@@ -252,8 +255,8 @@ struct PRsList: View {
                         .foregroundStyle(Color.toneBad)
                     }
                     .buttonStyle(.plain)
-                    .padding(.horizontal, Space.lg)
-                    .padding(.top, Space.sm)
+                    .padding(.horizontal, listHorizontalMargin)
+                    .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
                     .accessibilityHint("Dismisses this")
                     .transition(.fold)
                 }
@@ -276,7 +279,7 @@ struct PRsList: View {
                     }
                 }
             }
-            .padding(.bottom, Space.lg)
+            .padding(.bottom, compactViewport.isShortVertical ? Space.md : Space.lg)
             .animation(AppMotion.fold, value: model.rows)
             .animation(AppMotion.fold, value: model.errorMessage)
             .animation(AppMotion.fold, value: model.network.isOnline)
@@ -293,7 +296,14 @@ struct PRsList: View {
             .animation(AppMotion.fold, value: model.isSyncing)
         }
         .background(Color.groundList)
+        .environment(\.compactViewport, compactViewport)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { nextSize in
+            if viewportSize != nextSize {
+                viewportSize = nextSize
+            }
+        }
         .navigationTitle("PRs")
+        .shortVerticalNavigationTitle(compactViewport.isShortVertical)
         .toolbar {
             ToolbarItem(placement: .primaryAction) { HandednessToggleButton() }
                 .duoLowPriority()
@@ -411,15 +421,23 @@ struct PRsList: View {
     /// In the list, not the bar: it scrolls away with the first rows, so it costs no room while reading.
     /// The counts change in place: the list's fold animation would slide the segments' labels, so they take none.
     private var pagePicker: some View {
-        Picker("List", selection: pageBinding) {
-            Text(
-                showsReviewedMerged ? "Reviewed merged\(count(rows(on: .review).count))"
-                    : "For review\(count(rows(on: .review).filter(\.isReviewRequest).count))"
-            )
-            .monospacedDigit()
-            .tag(PRListPage.review)
-            Text("\(showsMyMerged ? "My merged" : "My PRs")\(count(rows(on: .mine).count))")
+        let isTight = compactViewport.usesTightHorizontalChrome
+        let reviewCount = count(
+            showsReviewedMerged ? rows(on: .review).count : rows(on: .review).filter(\.isReviewRequest).count
+        )
+        let reviewFull = "\(showsReviewedMerged ? "Reviewed merged" : "For review")\(reviewCount)"
+        let reviewTitle = isTight ? "\(showsReviewedMerged ? "Reviewed" : "Review")\(reviewCount)" : reviewFull
+        let mineCount = count(rows(on: .mine).count)
+        let mineFull = "\(showsMyMerged ? "My merged" : "My PRs")\(mineCount)"
+        let mineTitle = isTight ? "\(showsMyMerged ? "Merged" : "Mine")\(mineCount)" : mineFull
+        return Picker("List", selection: pageBinding) {
+            Text(reviewTitle)
                 .monospacedDigit()
+                .accessibilityLabel(reviewFull)
+                .tag(PRListPage.review)
+            Text(mineTitle)
+                .monospacedDigit()
+                .accessibilityLabel(mineFull)
                 .tag(PRListPage.mine)
             if showsActiveReviewsPage {
                 let activeCount = count(rows(on: .active).count)
@@ -437,8 +455,8 @@ struct PRsList: View {
         }
         .pickerStyle(.segmented)
         .transaction { $0.animation = nil }
-        .padding(.horizontal, Space.lg)
-        .padding(.top, Space.sm)
+        .padding(.horizontal, listHorizontalMargin)
+        .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
         .accessibilityIdentifier("pr-list-page")
     }
 
@@ -456,8 +474,8 @@ struct PRsList: View {
                 .font(.appCaption)
                 .foregroundStyle(Color.secondary)
         }
-        .padding(.horizontal, Space.lg)
-        .padding(.top, Space.sm)
+        .padding(.horizontal, listHorizontalMargin)
+        .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
         .transition(.fold)
         .accessibilityIdentifier("pr-list-arriving")
     }
@@ -471,7 +489,7 @@ struct PRsList: View {
             Text("\(count) repo\(count == 1 ? "" : "s") · Clear")
                 .font(.appCaption)
                 .foregroundStyle(Color.secondary)
-                .padding(.horizontal, Space.lg)
+                .padding(.horizontal, listHorizontalMargin)
                 .frame(minHeight: 28)
                 .contentShape(.rect)
         }
@@ -492,13 +510,31 @@ struct PRsList: View {
                 showsMerged: showsMergedBinding, order: effectivePage == .review && !showsMergedHere ? $order : nil,
                 grouping: $grouping
             )
+            .environment(\.compactViewport, compactViewport)
             .presentationCompactAdaptation(.popover)
         }
+    }
+}
+
+private extension PRsList {
+    var compactViewport: PRCompactViewport {
+        guard viewportSize.width > 0, viewportSize.height > 0 else {
+            return inheritedViewport
+        }
+        return PRCompactViewport.measure(
+            width: viewportSize.width,
+            height: viewportSize.height,
+            verticalToolbarEdge: verticalToolbarEdge
+        )
+    }
+
+    var listHorizontalMargin: CGFloat {
+        compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg
     }
 
     /// The host's words for a list GitHub left empty, and its link (`PRKitConfiguration.emptyHint`), or a spinner while
     /// the host checks them.
-    private func emptyHint(_ hint: PREmptyHint) -> some View {
+    func emptyHint(_ hint: PREmptyHint) -> some View {
         ContentUnavailableView {
             Label(hint.title, systemImage: "arrow.triangle.pull")
         } description: {
@@ -520,16 +556,14 @@ struct PRsList: View {
         }
     }
 
-    private func banner(_ text: String) -> some View {
+    func banner(_ text: String) -> some View {
         Text(text)
             .font(.appCaption)
             .foregroundStyle(Color.toneWaiting)
-            .padding(.horizontal, Space.lg)
-            .padding(.top, Space.sm)
+            .padding(.horizontal, listHorizontalMargin)
+            .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
     }
-}
 
-private extension PRsList {
     /// Rows are `PrListBlock`s, as in Agents → Lists: a tap is a PR link, which `opensPullRequestLinks` pushes here.
     /// One `ForEach` across both sections, so a PR Jai has just reviewed slides down to Recently Reviewed.
     func list(_ rows: [PullRequestRow], on page: PRListPage) -> some View {
@@ -602,6 +636,7 @@ struct PRFilterPanel: View {
     /// On the open review list only: the other lists have no request times to order by.
     var order: Binding<PRListOrder>?
     @Binding var grouping: PRListGrouping
+    @Environment(\.compactViewport) private var compactViewport
 
     private var repos: [String] {
         repoCounts.keys.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
@@ -658,7 +693,10 @@ struct PRFilterPanel: View {
         }
         .presentedScrollMargins()
         .prKitMacTextScaled()
-        .frame(width: 300, height: 440)
+        .frame(
+            width: compactViewport.usesTightHorizontalChrome ? 276 : 300,
+            height: compactViewport.isShortVertical ? 360 : 440
+        )
     }
 
     /// A short name, unless two orgs are on and it could be either.

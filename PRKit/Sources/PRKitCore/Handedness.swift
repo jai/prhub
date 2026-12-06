@@ -86,16 +86,44 @@ public enum PRLayoutGeometry: String, Equatable, Sendable {
     /// Minimum width for a landscape regular canvas (wider than tall) to expand the permanent side-by-side split.
     public static let landscapeSplitMinWidth: Double = 840
 
+    /// Maximum physical width of a compact outer display (e.g. folded iPhone Duo `359.3×522.7pt`), kept below
+    /// standard tall iPhones (`375×667pt`..`440×956pt`).
+    public static let outerCompactMaxWidth: Double = 370
+
+    /// Maximum physical height of a compact outer display (`522.7pt`), kept below standard tall iPhones (`>= 667pt`)
+    /// and iPad Split View columns (`>= 744pt`).
+    public static let outerCompactMaxHeight: Double = 600
+
+    /// Maximum horizontal width considered tight (e.g. `~300pt` outer safe canvas beside a `~60pt` vertical side rail,
+    /// or an ultra-narrow `320pt` column), kept below standard tall iPhones (`>= 375pt`).
+    public static let tightCompactMaxWidth: Double = 340
+
+    /// Whether the physical dimensions match a compact short outer display (portrait or landscape) without
+    /// false-triggering on tall iPhones (`375×667`..`440×956pt`) or iPad Split View.
+    public static func isCompactOuterDisplay(width: Double, height: Double) -> Bool {
+        guard width > 0, height > 0 else {
+            return false
+        }
+        let shortSide = min(width, height)
+        let longSide = max(width, height)
+        return shortSide <= outerCompactMaxWidth && longSide <= outerCompactMaxHeight
+    }
+
+    /// Whether the effective horizontal canvas is tight enough to need lean horizontal chrome (`<= 340pt`).
+    public static func isTightHorizontalWidth(_ width: Double) -> Bool {
+        width > 0 && width <= tightCompactMaxWidth
+    }
+
     public static func classify(
         isRegularWidth: Bool,
         width: Double,
         height: Double
     ) -> PRLayoutGeometry {
-        guard isRegularWidth else {
+        guard isRegularWidth, width > 0, height > 0 else {
             return .compact
         }
-        guard width > 0, height > 0 else {
-            return .unfoldedLandscape
+        if isCompactOuterDisplay(width: width, height: height) || isTightHorizontalWidth(width) {
+            return .compact
         }
         if width >= wideSplitMinWidth || (width > height && width >= landscapeSplitMinWidth) {
             return .unfoldedLandscape
@@ -111,6 +139,57 @@ public enum PRLayoutGeometry: String, Equatable, Sendable {
     /// Whether an open PR stays focused as a single spacious reading/diff view with a collapsible overlay Queue.
     public var focusesOpenPRWithOverlayQueue: Bool {
         self == .unfoldedPortrait
+    }
+}
+
+/// Physical outer-display calibration flags for short/narrow viewports such as the folded iPhone Duo outer screen
+/// (`359.3×522.7pt` window, `~300×522.7pt` safe canvas beside a `~60pt` vertical side rail).
+public struct PRCompactViewport: Equatable, Sendable {
+    /// Both dimensions fall inside the compact outer-display envelope (`<= 370pt` short side, `<= 600pt` long side).
+    public let isOuterCompact: Bool
+    /// Effective horizontal width is tight (`<= 340pt`) or compressed by a vertical side rail on an outer display.
+    public let isTightHorizontal: Bool
+    /// Viewport height is short (`<= 600pt`) so vertical chrome should stay lean.
+    public let isShortVertical: Bool
+
+    public init(isOuterCompact: Bool, isTightHorizontal: Bool, isShortVertical: Bool) {
+        self.isOuterCompact = isOuterCompact
+        self.isTightHorizontal = isTightHorizontal
+        self.isShortVertical = isShortVertical
+    }
+
+    public static let standard = PRCompactViewport(
+        isOuterCompact: false,
+        isTightHorizontal: false,
+        isShortVertical: false
+    )
+
+    public static func measure(
+        width: Double,
+        height: Double,
+        verticalToolbarEdge: HandednessEdge? = nil
+    ) -> PRCompactViewport {
+        guard width > 0, height > 0 else {
+            return PRCompactViewport(
+                isOuterCompact: false,
+                isTightHorizontal: verticalToolbarEdge != nil,
+                isShortVertical: false
+            )
+        }
+        let isOuter = PRLayoutGeometry.isCompactOuterDisplay(width: width, height: height)
+        let isTight = PRLayoutGeometry.isTightHorizontalWidth(width) || (isOuter && verticalToolbarEdge != nil)
+        let isShort = height <= PRLayoutGeometry.outerCompactMaxHeight
+        return PRCompactViewport(
+            isOuterCompact: isOuter,
+            isTightHorizontal: isTight,
+            isShortVertical: isShort
+        )
+    }
+
+    /// True when cards, headers, and action bars should use lean horizontal insets to prevent clipping on `~300pt`
+    /// outer canvases while leaving standard tall iPhones (`>= 375pt`) untouched.
+    public var usesTightHorizontalChrome: Bool {
+        isTightHorizontal || isOuterCompact
     }
 }
 
@@ -211,6 +290,14 @@ public enum HandednessPolicy {
             return false
         }
         return verticalToolbarEdge == thumbEdge(for: handedness)
+    }
+
+    /// Whether the given horizontal edge borders the system vertical side rail and should keep extra edge clearance.
+    public static func usesExtraRailClearance(
+        edge: HandednessEdge,
+        verticalToolbarEdge: HandednessEdge?
+    ) -> Bool {
+        verticalToolbarEdge == edge
     }
 
     /// Responsive PR Queue sidebar width for split-pane PR review on unfolded Duo and iPad regular widths.

@@ -54,6 +54,7 @@ struct PRRowCard<Content: View>: View {
     var isFaded = false
     @ViewBuilder let content: Content
     @State private var isHovered = false
+    @Environment(\.compactViewport) private var compactViewport
 
     private var look: PRRowCardLook {
         PRRowCardLook(isHovered: isHovered, isSelected: isSelected)
@@ -89,7 +90,7 @@ struct PRRowCard<Content: View>: View {
             .accessibilityAddTraits(isSelected ? .isSelected : [])
             .animation(AppMotion.press, value: isHovered)
             .animation(AppMotion.swap, value: isSelected)
-            .padding(.horizontal, Space.lg)
+            .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg)
     }
 }
 

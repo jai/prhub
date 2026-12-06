@@ -8,6 +8,7 @@ struct PRStatusCard: View {
     let detail: PullRequestDetail
     let folds: FoldSet
     @State private var isConfirmingMerge = false
+    @Environment(\.compactViewport) private var compactViewport
 
     /// Reads the session's live detail directly via `@Observable` so status and reviewer updates always redraw
     /// immediately even when `LazyVStack` defers pushing a new `detail` value while a popover or sheet is presented.
@@ -34,8 +35,9 @@ struct PRStatusCard: View {
             }
             reviewers
             Divider()
-            row(symbol: merge.symbol, color: merge.color, text: merge.text, isCollapsed: nil)
-                .overlay(alignment: .trailing) { mergeAction.padding(.trailing, PRStyle.inset) }
+            actionRow(symbol: merge.symbol, color: merge.color, text: merge.text) {
+                mergeAction
+            }
         }
         .prCard()
         .confirmationDialog("Merge this PR?", isPresented: $isConfirmingMerge, titleVisibility: .visible) {
@@ -83,13 +85,11 @@ struct PRStatusCard: View {
         let canAdd = session.offersAddReviewer(in: current)
         let isOpen = folds.isFlipped("reviewers")
         if people.isEmpty, !isOpen {
-            row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: nil)
-                .overlay(alignment: .trailing) {
-                    if canAdd {
-                        PRAddReviewerButton(session: session, compact: true)
-                            .padding(.trailing, PRStyle.inset)
-                    }
+            actionRow(symbol: review.symbol, color: review.color, text: review.text) {
+                if canAdd {
+                    PRAddReviewerButton(session: session, compact: true)
                 }
+            }
         } else {
             Button { folds.toggle("reviewers") } label: {
                 row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: !isOpen)
@@ -296,18 +296,57 @@ struct PRStatusCard: View {
     #endif
 
     private func row(symbol: String, color: Color, text: String, isCollapsed: Bool?) -> some View {
-        HStack(spacing: Space.sm) {
+        let inset = compactViewport.usesTightHorizontalChrome ? Space.sm : PRStyle.inset
+        return HStack(spacing: Space.sm) {
             Image(systemName: symbol)
                 .font(.appFootnote)
                 .foregroundStyle(color)
                 .frame(width: statusIconWidth)
             Text(text).font(.appFootnote)
-            Spacer()
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: Space.xs)
             if let isCollapsed {
                 PRChevron(isCollapsed: isCollapsed)
             }
         }
-        .padding(PRStyle.inset)
+        .padding(.horizontal, inset)
+        .padding(.vertical, compactViewport.isShortVertical ? Space.sm : PRStyle.inset)
+        .contentShape(.rect)
+    }
+
+    private func actionRow(
+        symbol: String,
+        color: Color,
+        text: String,
+        @ViewBuilder trailing: () -> some View
+    ) -> some View {
+        let inset = compactViewport.usesTightHorizontalChrome ? Space.sm : PRStyle.inset
+        let label = HStack(spacing: Space.sm) {
+            Image(systemName: symbol)
+                .font(.appFootnote)
+                .foregroundStyle(color)
+                .frame(width: statusIconWidth)
+            Text(text)
+                .font(.appFootnote)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        let action = trailing()
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.sm) {
+                label
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: Space.xs)
+                action
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                label
+                action
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, inset)
+        .padding(.vertical, compactViewport.isShortVertical ? Space.sm : PRStyle.inset)
         .contentShape(.rect)
     }
 }

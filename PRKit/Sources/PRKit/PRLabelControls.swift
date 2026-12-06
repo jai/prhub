@@ -10,6 +10,7 @@ struct PRHeaderLabels: View {
     let detail: PullRequestDetail
     @AppStorage(quickLabelsIn: nil) private var quickLabels
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.compactViewport) private var compactViewport
 
     var body: some View {
         let isSlop = session.summary?.isSlop == true
@@ -20,7 +21,7 @@ struct PRHeaderLabels: View {
 
         Group {
             if showsAnything {
-                VStack(alignment: .leading, spacing: Space.sm) {
+                VStack(alignment: .leading, spacing: compactViewport.isShortVertical ? Space.xs : Space.sm) {
                     if hasRegularChips {
                         FlowLayout(spacing: Space.xs) {
                             if isSlop {

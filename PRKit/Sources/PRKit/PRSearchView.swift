@@ -7,10 +7,64 @@ import SwiftUI
 public struct PRSearchView: View {
     @Bindable private var model: PRSearchModel
     private let onOpen: (PullRequestRef) -> Void
+    @Environment(\.duoVerticalToolbarEdge) private var verticalToolbarEdge
+    @Environment(\.compactViewport) private var inheritedViewport
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+    @State private var viewportSize: CGSize = .zero
 
     public init(model: PRSearchModel, onOpen: @escaping (PullRequestRef) -> Void) {
         self.model = model
         self.onOpen = onOpen
+    }
+
+    private var compactViewport: PRCompactViewport {
+        guard viewportSize.width > 0, viewportSize.height > 0 else {
+            return PRCompactViewport(
+                isOuterCompact: inheritedViewport.isOuterCompact,
+                isTightHorizontal: inheritedViewport.isTightHorizontal || verticalToolbarEdge != nil,
+                isShortVertical: inheritedViewport.isShortVertical
+            )
+        }
+        return PRCompactViewport.measure(
+            width: viewportSize.width,
+            height: viewportSize.height,
+            verticalToolbarEdge: verticalToolbarEdge
+        )
+    }
+
+    private var isCompactRail: Bool {
+        #if os(iOS)
+            HandednessPolicy.usesCompactRailLayout(
+                isCompactWidth: sizeClass == .compact,
+                verticalToolbarEdge: verticalToolbarEdge
+            )
+        #else
+            false
+        #endif
+    }
+
+    private var usesTightHorizontal: Bool {
+        compactViewport.usesTightHorizontalChrome || verticalToolbarEdge != nil
+    }
+
+    private var leadingContentPadding: CGFloat {
+        guard usesTightHorizontal else {
+            return Space.md
+        }
+        return HandednessPolicy.usesExtraRailClearance(edge: .leading, verticalToolbarEdge: verticalToolbarEdge)
+            ? Space.md
+            : Space.sm
+    }
+
+    private var trailingContentPadding: CGFloat {
+        guard usesTightHorizontal else {
+            return Space.md
+        }
+        return HandednessPolicy.usesExtraRailClearance(edge: .trailing, verticalToolbarEdge: verticalToolbarEdge)
+            ? Space.md
+            : Space.sm
     }
 
     public var body: some View {
@@ -20,30 +74,41 @@ public struct PRSearchView: View {
             resultsArea
         }
         .background(Color.groundPage)
+        .environment(\.compactViewport, compactViewport)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { nextSize in
+            if viewportSize != nextSize {
+                viewportSize = nextSize
+            }
+        }
         .navigationTitle("Search")
+        .shortVerticalNavigationTitle(compactViewport.isShortVertical)
+        .duoPrefersToolbarItems()
         .task { await model.loadIfNeeded() }
         .onChange(of: model.query) { _, _ in model.scheduleSearch() }
         .onChange(of: model.filter) { _, _ in model.scheduleSearch() }
     }
 
     private var headerControls: some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
+        let isShort = compactViewport.isShortVertical || verticalToolbarEdge != nil
+        return VStack(alignment: .leading, spacing: isShort ? Space.xs : Space.sm) {
             searchField
             filterRow
             statusLine
         }
-        .padding(.horizontal, Space.md)
-        .padding(.vertical, Space.sm)
+        .padding(.leading, leadingContentPadding)
+        .padding(.trailing, trailingContentPadding)
+        .padding(.vertical, isShort ? Space.xs : Space.sm)
         .background(Color.groundCard)
     }
 
     private var searchField: some View {
-        HStack(spacing: Space.sm) {
+        let placeholder = usesTightHorizontal ? "Search PRs, repos, #number" : "Search title, repo, author, or #number"
+        return HStack(spacing: Space.sm) {
             Image(AppIcon.search)
                 .font(.appFootnote)
                 .foregroundStyle(Color.inkQuiet)
                 .accessibilityHidden(true)
-            TextField("Search title, repo, author, or #number", text: $model.query)
+            TextField(placeholder, text: $model.query)
                 .font(.appFootnote)
                 .foregroundStyle(Color.ink)
                 .textFieldStyle(.plain)
@@ -68,7 +133,7 @@ public struct PRSearchView: View {
             }
         }
         .padding(.horizontal, Space.sm)
-        .padding(.vertical, Space.sm)
+        .padding(.vertical, compactViewport.isShortVertical ? Space.xs : Space.sm)
         .background(Color.groundFill, in: RoundedRectangle(cornerRadius: PRStyle.controlRadius))
     }
 
@@ -100,10 +165,22 @@ public struct PRSearchView: View {
 
     private var statusLine: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: Space.sm) {
-                statusLabel
-                Spacer(minLength: Space.sm)
-                syncButton
+            if !isCompactRail || verticalToolbarEdge == nil {
+                HStack(spacing: Space.sm) {
+                    statusLabel
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: Space.sm)
+                    syncButton
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            } else {
+                HStack(spacing: Space.xs) {
+                    statusLabel
+                        .fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: Space.xs)
+                    syncButton
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 statusLabel
@@ -195,8 +272,9 @@ public struct PRSearchView: View {
                         }
                     }
                 }
-                .padding(.horizontal, Space.md)
-                .padding(.vertical, Space.md)
+                .padding(.leading, leadingContentPadding)
+                .padding(.trailing, trailingContentPadding)
+                .padding(.vertical, compactViewport.isShortVertical ? Space.sm : Space.md)
             }
             .accessibilityIdentifier("prhub-search-results")
         }
@@ -232,8 +310,10 @@ public struct PRSearchView: View {
 private struct PRSearchRow: View {
     let item: PRSearchItem
     let onTap: () -> Void
+    @Environment(\.compactViewport) private var compactViewport
 
     var body: some View {
+        let inset = compactViewport.usesTightHorizontalChrome ? Space.sm : PRStyle.inset
         Button(action: onTap) {
             HStack(alignment: .top, spacing: Space.sm) {
                 Image(stateIcon)
@@ -247,7 +327,8 @@ private struct PRSearchRow: View {
                             .font(.app(.caption, design: .monospaced))
                             .foregroundStyle(Color.inkQuiet)
                             .lineLimit(1)
-                        Spacer()
+                            .truncationMode(.middle)
+                        Spacer(minLength: Space.xs)
                         Text(item.state.title)
                             .font(.appCaption2.weight(.semibold))
                             .foregroundStyle(stateTone)
@@ -257,6 +338,7 @@ private struct PRSearchRow: View {
                                 stateTone.opacity(PRStyle.toneGroundOpacity),
                                 in: RoundedRectangle(cornerRadius: PRStyle.controlRadius)
                             )
+                            .fixedSize(horizontal: true, vertical: false)
                     }
                     Text(item.title)
                         .font(.appSubheadline.weight(.semibold))
@@ -267,6 +349,7 @@ private struct PRSearchRow: View {
                         Text(item.author)
                             .font(.appCaption)
                             .foregroundStyle(Color.inkQuiet)
+                            .lineLimit(1)
                         if let date = item.updatedDate {
                             Text("·")
                                 .font(.appCaption)
@@ -274,11 +357,12 @@ private struct PRSearchRow: View {
                             Text(date, style: .relative)
                                 .font(.appCaption)
                                 .foregroundStyle(Color.inkQuiet)
+                                .lineLimit(1)
                         }
                     }
                 }
             }
-            .padding(PRStyle.inset)
+            .padding(inset)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.groundCard, in: RoundedRectangle(cornerRadius: PRStyle.cardRadius))
             .overlay(

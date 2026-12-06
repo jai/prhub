@@ -14,10 +14,19 @@ struct PRThumbTriageBar: View {
     let onNextPR: (() -> Void)?
     @Environment(\.handedness) private var handedness
     @Environment(\.duoVerticalToolbarEdge) private var verticalToolbarEdge
+    @Environment(\.compactViewport) private var compactViewport
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
     @State private var isConfirmingMerge = false
+    @State private var barWidth: CGFloat = 0
+
+    private enum LabelMode {
+        case all
+        case primaryOnly
+        case reviewOnly
+        case iconsOnly
+    }
 
     private var liveDetail: PullRequestDetail {
         session.content?.detail ?? detail
@@ -36,6 +45,15 @@ struct PRThumbTriageBar: View {
         #else
             false
         #endif
+    }
+
+    private var isTightHorizontal: Bool {
+        compactViewport.usesTightHorizontalChrome
+            || (barWidth > 0 && PRLayoutGeometry.isTightHorizontalWidth(barWidth))
+    }
+
+    private var isShortVertical: Bool {
+        compactViewport.isShortVertical
     }
 
     private var availableActions: [PRTriageActionKind] {
@@ -58,16 +76,23 @@ struct PRThumbTriageBar: View {
     var body: some View {
         let ordered = HandednessPolicy.triageActionOrder(for: handedness, available: availableActions)
         ViewThatFits(in: .horizontal) {
-            if !isCompactRail {
-                alignedRow(ordered, primaryWords: true, secondaryWords: true)
+            if !isCompactRail, !isTightHorizontal {
+                alignedRow(ordered, labelMode: .all, compactInset: false)
             }
-            alignedRow(ordered, primaryWords: true, secondaryWords: false)
-            alignedRow(ordered, primaryWords: false, secondaryWords: false)
+            alignedRow(ordered, labelMode: .primaryOnly, compactInset: isTightHorizontal)
+            alignedRow(ordered, labelMode: .reviewOnly, compactInset: isTightHorizontal)
+            alignedRow(ordered, labelMode: .iconsOnly, compactInset: false)
+            alignedRow(ordered, labelMode: .iconsOnly, compactInset: true)
         }
-        .padding(.horizontal, Space.md)
-        .padding(.vertical, Space.sm)
+        .padding(.horizontal, isTightHorizontal ? Space.sm : Space.md)
+        .padding(.vertical, isShortVertical ? Space.xs : Space.sm)
         .background(Color.groundCard)
         .overlay(alignment: .top) { Divider() }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
+            if barWidth != width {
+                barWidth = width
+            }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Quick PR triage")
         .accessibilityValue(handedness.rawValue)
@@ -84,18 +109,18 @@ struct PRThumbTriageBar: View {
     /// closure off the main actor during horizontal fitting.
     private func alignedRow(
         _ actions: [PRTriageActionKind],
-        primaryWords: Bool,
-        secondaryWords: Bool
+        labelMode: LabelMode,
+        compactInset: Bool
     ) -> some View {
-        HStack(spacing: Space.sm) {
+        HStack(spacing: isTightHorizontal || compactInset ? Space.xs : Space.sm) {
             if handedness == .right {
                 Spacer(minLength: 0)
             }
-            slot(actions, at: 0, primaryWords: primaryWords, secondaryWords: secondaryWords)
-            slot(actions, at: 1, primaryWords: primaryWords, secondaryWords: secondaryWords)
-            slot(actions, at: 2, primaryWords: primaryWords, secondaryWords: secondaryWords)
-            slot(actions, at: 3, primaryWords: primaryWords, secondaryWords: secondaryWords)
-            slot(actions, at: 4, primaryWords: primaryWords, secondaryWords: secondaryWords)
+            slot(actions, at: 0, labelMode: labelMode, compactInset: compactInset)
+            slot(actions, at: 1, labelMode: labelMode, compactInset: compactInset)
+            slot(actions, at: 2, labelMode: labelMode, compactInset: compactInset)
+            slot(actions, at: 3, labelMode: labelMode, compactInset: compactInset)
+            slot(actions, at: 4, labelMode: labelMode, compactInset: compactInset)
             if handedness == .left {
                 Spacer(minLength: 0)
             }
@@ -107,27 +132,46 @@ struct PRThumbTriageBar: View {
     private func slot(
         _ actions: [PRTriageActionKind],
         at index: Int,
-        primaryWords: Bool,
-        secondaryWords: Bool
+        labelMode: LabelMode,
+        compactInset: Bool
     ) -> some View {
         if actions.indices.contains(index) {
-            triageButton(actions[index], primaryWords: primaryWords, secondaryWords: secondaryWords)
+            triageButton(actions[index], labelMode: labelMode, compactInset: compactInset)
+                .fixedSize(horizontal: true, vertical: false)
         }
+    }
+
+    private func showsWords(for kind: PRTriageActionKind, in labelMode: LabelMode) -> Bool {
+        switch labelMode {
+        case .all: true
+        case .primaryOnly: kind == .reviewChanges || kind == .merge || kind == .approve
+        case .reviewOnly: kind == .reviewChanges
+        case .iconsOnly: false
+        }
+    }
+
+    private func buttonInset(for showsWords: Bool, compactInset: Bool) -> CGFloat {
+        if compactInset {
+            return showsWords ? Space.sm : PRStyle.barButtonInset
+        }
+        return isTightHorizontal ? Space.sm : PRStyle.inset
     }
 
     @ViewBuilder
     private func triageButton(
         _ kind: PRTriageActionKind,
-        primaryWords: Bool,
-        secondaryWords: Bool
+        labelMode: LabelMode,
+        compactInset: Bool
     ) -> some View {
+        let words = showsWords(for: kind, in: labelMode)
+        let inset = buttonInset(for: words, compactInset: compactInset)
         switch kind {
         case .reviewChanges:
             Button(action: onReviewChanges) {
                 Label("Review", systemImage: AppIcon.reviewChanges.symbol)
                     .lineLimit(1)
             }
-            .buttonStyle(PRButtonStyle(.primary, inset: PRStyle.inset, iconOnly: !primaryWords))
+            .buttonStyle(PRButtonStyle(.primary, inset: inset, iconOnly: !words))
             .accessibilityLabel("Review changes")
             .accessibilityIdentifier("pr-triage-review-changes")
         case .merge:
@@ -137,7 +181,7 @@ struct PRThumbTriageBar: View {
                 Label("Merge", systemImage: AppIcon.merged.symbol)
                     .lineLimit(1)
             }
-            .buttonStyle(PRButtonStyle(.tinted, inset: PRStyle.inset, iconOnly: !primaryWords))
+            .buttonStyle(PRButtonStyle(.tinted, inset: inset, iconOnly: !words))
             .tint(Color.toneGood)
             .accessibilityLabel(liveDetail.mergeActionTitle)
             .accessibilityIdentifier("pr-triage-merge")
@@ -147,7 +191,7 @@ struct PRThumbTriageBar: View {
                 Label(isApproved ? "Approved" : "Approve", systemImage: AppIcon.reviewApproved.symbol)
                     .lineLimit(1)
             }
-            .buttonStyle(PRButtonStyle(isApproved ? .chosen : .tinted, inset: PRStyle.inset, iconOnly: !primaryWords))
+            .buttonStyle(PRButtonStyle(isApproved ? .chosen : .tinted, inset: inset, iconOnly: !words))
             .tint(Color.toneGood)
             .accessibilityLabel(isApproved ? "Approved" : "Approve")
             .accessibilityAddTraits(isApproved ? .isSelected : [])
@@ -159,7 +203,7 @@ struct PRThumbTriageBar: View {
                 Label("Ask AI", systemImage: AppIcon.awaitingReply.symbol)
                     .lineLimit(1)
             }
-            .buttonStyle(PRButtonStyle(.neutral, inset: PRStyle.inset, iconOnly: !secondaryWords))
+            .buttonStyle(PRButtonStyle(.neutral, inset: inset, iconOnly: !words))
             .accessibilityLabel("Ask AI")
             .accessibilityIdentifier("pr-triage-ask")
         case .nextPR:
@@ -169,7 +213,7 @@ struct PRThumbTriageBar: View {
                 Label("Next PR", systemImage: AppIcon.nextPullRequest.symbol)
                     .lineLimit(1)
             }
-            .buttonStyle(PRButtonStyle(.neutral, inset: PRStyle.inset, iconOnly: !secondaryWords))
+            .buttonStyle(PRButtonStyle(.neutral, inset: inset, iconOnly: !words))
             .accessibilityLabel("Next PR")
             .accessibilityIdentifier("pr-triage-next-pr")
         }

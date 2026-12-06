@@ -198,6 +198,7 @@ private struct PRHubTabs: View {
                                 environment.navigation.showPullRequest(ref)
                             }
                         }
+                        .observingDuoVerticalToolbarEdge()
                         .prKitOfflineBanner(environment.prs)
                     }
                     .accessibilityIdentifier(PRHubTab.search.identifier)

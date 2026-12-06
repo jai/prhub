@@ -14,36 +14,48 @@
         let model: PRsModel
         @Bindable var navigation: PRNavigation
         @Environment(\.handedness) private var handedness
-        @State private var layoutGeometry: PRLayoutGeometry = .unfoldedLandscape
+        @Environment(\.horizontalSizeClass) private var sizeClass
+        @State private var layoutGeometry: PRLayoutGeometry = .compact
+        @State private var hasSettledGeometry = false
         @State private var columns = NavigationSplitViewVisibility.all
         @State private var showsTrailingQueue = true
         @State private var isShowingOverlayQueue = false
 
         var body: some View {
             Group {
-                if layoutGeometry.focusesOpenPRWithOverlayQueue {
-                    unfoldedPortraitLayout
-                } else {
+                if layoutGeometry.keepsPermanentSplit {
                     unfoldedLandscapeSplit
+                } else {
+                    unfoldedPortraitLayout
                 }
             }
             .onGeometryChange(for: PRLayoutGeometry.self) { proxy in
                 PRLayoutGeometry.classify(
-                    isRegularWidth: true,
+                    isRegularWidth: sizeClass == .regular,
                     width: proxy.size.width,
                     height: proxy.size.height
                 )
             } action: { nextGeometry in
-                guard layoutGeometry != nextGeometry else {
-                    return
-                }
-                withAnimation(AppMotion.fold) {
+                let apply = {
                     layoutGeometry = nextGeometry
                     if nextGeometry.keepsPermanentSplit {
                         isShowingOverlayQueue = false
                         columns = navigation.showsDiff ? .detailOnly : .all
                         showsTrailingQueue = !navigation.showsDiff
                     }
+                }
+                guard hasSettledGeometry else {
+                    hasSettledGeometry = true
+                    if layoutGeometry != nextGeometry {
+                        apply()
+                    }
+                    return
+                }
+                guard layoutGeometry != nextGeometry else {
+                    return
+                }
+                withAnimation(AppMotion.fold) {
+                    apply()
                 }
             }
             .onChange(of: navigation.showsDiff, initial: true) { _, showsDiff in

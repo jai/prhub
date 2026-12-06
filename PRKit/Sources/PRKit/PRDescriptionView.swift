@@ -21,11 +21,25 @@ struct PRDescriptionView: View {
         @State private var scrollPosition = ScrollPosition()
         @State private var hasRestoredScroll = false
     #endif
+    @State private var viewportSize: CGSize = .zero
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
+    @Environment(\.duoVerticalToolbarEdge) private var verticalToolbarEdge
+    @Environment(\.compactViewport) private var inheritedViewport
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
     private static let descriptionEditor = "description-editor"
     private static let pendingList = "pending-list"
+
+    private var compactViewport: PRCompactViewport {
+        guard viewportSize.width > 0, viewportSize.height > 0 else {
+            return inheritedViewport
+        }
+        return PRCompactViewport.measure(
+            width: viewportSize.width,
+            height: viewportSize.height,
+            verticalToolbarEdge: verticalToolbarEdge
+        )
+    }
 
     private var folds: FoldSet {
         session.folds
@@ -58,6 +72,12 @@ struct PRDescriptionView: View {
             #endif
         }
         .animation(AppMotion.fold, value: showsTriageBar)
+        .environment(\.compactViewport, compactViewport)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { nextSize in
+            if viewportSize != nextSize {
+                viewportSize = nextSize
+            }
+        }
     }
 
     @ViewBuilder private var triageContainer: some View {
@@ -109,11 +129,12 @@ struct PRDescriptionView: View {
     }
 
     private var page: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: Space.md) {
+        let sectionSpacing = compactViewport.isShortVertical ? Space.sm : Space.md
+        return ScrollView {
+            LazyVStack(alignment: .leading, spacing: sectionSpacing) {
                 // Keep the fixed PR sections non-lazy so cards near the fold (like Description) always lay out on the
                 // first pass, while long conversation threads below stay lazy.
-                VStack(alignment: .leading, spacing: Space.md) {
+                VStack(alignment: .leading, spacing: sectionSpacing) {
                     header
                     // Before anything that can be long: the summary and the status pushed them off a phone's first screen
                     // (Jai's feedback, 2026-11-23).
@@ -150,7 +171,8 @@ struct PRDescriptionView: View {
                 }
                 ForEach(entries) { entry($0) }
             }
-            .padding()
+            .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg)
+            .padding(.vertical, compactViewport.isShortVertical ? Space.sm : Space.lg)
         }
         #if os(iOS)
         .scrollPosition($scrollPosition)
@@ -181,30 +203,43 @@ struct PRDescriptionView: View {
 
     /// "Conversation" and its count, with the order it is in: a tap flips it, and the phone keeps the choice.
     private func conversationHeading(count: Int) -> some View {
-        HStack(spacing: Space.sm) {
-            Text("Conversation · \(count)")
-                .font(.appSubheadline.weight(.semibold))
-            Spacer(minLength: Space.sm)
-            Button {
-                withAnimation(AppMotion.fold) { newestFirst.toggle() }
-            } label: {
-                IconText(newestFirst ? "Newest first" : "Oldest first", icon: .commentOrder)
-                    .font(.appCaption)
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: PRStyle.rowHeight)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("pr-conversation-order")
+        let title = Text("Conversation · \(count)")
+            .font(.appSubheadline.weight(.semibold))
+        let orderButton = Button {
+            withAnimation(AppMotion.fold) { newestFirst.toggle() }
+        } label: {
+            IconText(newestFirst ? "Newest first" : "Oldest first", icon: .commentOrder)
+                .font(.appCaption)
+                .foregroundStyle(.secondary)
+                .frame(minHeight: PRStyle.rowHeight)
+                .contentShape(.rect)
         }
-        .padding(.top, Space.sm)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("pr-conversation-order")
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: Space.sm) {
+                title
+                    .fixedSize(horizontal: true, vertical: false)
+                Spacer(minLength: Space.sm)
+                orderButton
+                    .fixedSize(horizontal: true, vertical: false)
+            }
+            VStack(alignment: .leading, spacing: Space.xs) {
+                title
+                orderButton
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: Space.sm) {
+        VStack(alignment: .leading, spacing: compactViewport.isShortVertical ? Space.xs : Space.sm) {
             HStack(alignment: .top, spacing: Space.sm) {
                 Text(detail.title(session.title))
-                    .font(.appTitle3.weight(.semibold))
+                    .font(compactViewport.usesTightHorizontalChrome ? .appSubheadline.weight(.semibold) : .appTitle3.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 PrStateIcon(state: detail.listState)
             }
@@ -222,6 +257,7 @@ struct PRDescriptionView: View {
         return Text(verbatim: opened.map { "\(session.label) · \($0)" } ?? session.label)
             .font(.appCaption)
             .foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityValue(Text(verbatim: detail.openedInFull ?? ""))
             .accessibilityIdentifier("pr-reference")
     }
@@ -292,7 +328,7 @@ struct PRDescriptionView: View {
     /// text never lands on one. A description that opens on a heading has it at the row's start, where the row's empty
     /// room was (Jai's feedback, build 305). Rewrite and Edit ask first.
     private func descriptionActions(heading: String?) -> some View {
-        HStack(spacing: Space.lg) {
+        HStack(spacing: compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg) {
             if let heading {
                 Text((try? AttributedString(markdown: heading)) ?? AttributedString(heading))
                     .font(.appFootnote.weight(.semibold))

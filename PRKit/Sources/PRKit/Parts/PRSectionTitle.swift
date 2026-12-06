@@ -5,6 +5,7 @@ import SwiftUI
 /// "Or paste the setup link". The one look for every section title (DESIGN.md, Typography).
 public struct PRSectionTitle: View {
     let title: String
+    @Environment(\.compactViewport) private var compactViewport
 
     public init(_ title: String) {
         self.title = title
@@ -15,7 +16,7 @@ public struct PRSectionTitle: View {
             .font(.appFootnote.weight(.semibold))
             .foregroundStyle(Color.inkQuiet)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, Space.lg)
+            .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg)
             .accessibilityAddTraits(.isHeader)
     }
 }

@@ -46,6 +46,7 @@ struct PRStackGroup<RowContent: View>: View {
     let rows: [PullRequestRow]
     let selected: PullRequestRef?
     @ViewBuilder let rowContent: (PullRequestRow) -> RowContent
+    @Environment(\.compactViewport) private var compactViewport
 
     private var total: Int {
         rows.compactMap(\.stack?.total).max() ?? rows.count
@@ -90,7 +91,7 @@ struct PRStackGroup<RowContent: View>: View {
                     .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
                     .allowsHitTesting(false)
             }
-            .padding(.horizontal, Space.lg)
+            .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg)
     }
 
     private var header: some View {
@@ -102,7 +103,7 @@ struct PRStackGroup<RowContent: View>: View {
                 .font(.appCaption.monospacedDigit())
         }
         .foregroundStyle(Color.inkQuiet)
-        .padding(.horizontal, Space.lg)
+        .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.md : Space.lg)
         .padding(.vertical, Space.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
