@@ -149,3 +149,16 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment]
     message: 'An SF Symbol''s name: use its meaning from AppIcon (PRKitDesign/AppIcon.swift), DESIGN.md.'
     severity: error
+  # Static SwiftUI energy/CPU guards (mirrored with structural View/@MainActor checks in app/Tools/energy/energy-check.mjs):
+  energy_no_relative_or_timer_text:
+    included: '.*/(PRKit/Sources|app/PRHub|app/PRHubCore)/.*\.swift'
+    regex: '\bText\s*\([^)]*\bstyle:\s*\.(?:relative|timer)\b'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: 'Text(..., style: .relative/.timer) redraws at 1 Hz: use a minute-granularity elapsed helper instead.'
+    severity: error
+  energy_no_raw_timeline_view:
+    included: '.*/(PRKit/Sources|app/PRHub|app/PRHubCore)/.*\.swift'
+    regex: '\bTimelineView\s*\(\s*(?:\.(?:everyMinute|periodic)\b|(?:EveryMinute|Periodic)TimelineSchedule\b)'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: 'Raw TimelineView(.everyMinute/.periodic) ticks even while hidden or away: use a visibility/away-gated helper instead.'
+    severity: error

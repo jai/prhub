@@ -309,6 +309,8 @@ public struct PRSearchView: View {
 
 private struct PRSearchRow: View {
     let item: PRSearchItem
+    var now = Date.now
+    var format = ThreadTimeFormat()
     let onTap: () -> Void
     @Environment(\.compactViewport) private var compactViewport
 
@@ -354,7 +356,7 @@ private struct PRSearchRow: View {
                             Text("·")
                                 .font(.appCaption)
                                 .foregroundStyle(Color.inkQuiet)
-                            Text(date, style: .relative)
+                            Text(format.ago(date, now: now))
                                 .font(.appCaption)
                                 .foregroundStyle(Color.inkQuiet)
                                 .lineLimit(1)

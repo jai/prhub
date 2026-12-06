@@ -1,9 +1,9 @@
 # PRHub's make targets: the ones docs/workflow.md lists, and no others. Each CI workflow runs the target of its name.
 #
 #   make fix FILES="<files>"      each lint tool's own fixes on those files (the pre-commit hook passes the staged ones)
-#   make lint-ios                 SwiftFormat, SwiftLint with the DESIGN.md token rules, the design-token check,
+#   make lint-ios                 SwiftFormat, SwiftLint with the DESIGN.md token rules, the design-token and energy checks,
 #                                 shellcheck, gitleaks
-#   make lint-prkit               SwiftFormat, SwiftLint with the DESIGN.md token rules, gitleaks
+#   make lint-prkit               SwiftFormat, SwiftLint with the DESIGN.md token rules, typography and energy checks, gitleaks
 #   make lint-worker              oxfmt, oxlint, tsc, shellcheck, gitleaks (needs `npm ci` in worker/ and agent/)
 #   make lint-workflows           actionlint
 #   make build-ios                compiles the app for the iOS Simulator and the Mac (lint-ios.yml's build job)
@@ -59,6 +59,8 @@ lint-ios:
 	$(SWIFTLINT) lint --strict --quiet app/PRHub app/PRHubCore app/PRHubTests app/PRHubUITests app/PRHubMacUITests \
 		app/PRHubRenderingTests app/PRHubE2ETests app/PRHubPerformanceTests
 	$(MAKE) -C app design-check
+	node app/Tools/energy/energy-check.mjs --scope ios
+	node --test app/Tools/energy/energy-check.test.mjs
 	$(SHELLCHECK) app/ci_scripts/ci_post_clone.sh
 	$(GITLEAKS) app
 	$(GITLEAKS) DESIGN.md
@@ -68,6 +70,8 @@ lint-prkit:
 	$(SWIFTLINT) lint --strict --quiet PRKit
 	node app/Tools/design/type-check.mjs --scope prkit
 	node --test app/Tools/design/type-check.test.mjs
+	node app/Tools/energy/energy-check.mjs --scope prkit
+	node --test app/Tools/energy/energy-check.test.mjs
 	$(GITLEAKS) PRKit
 
 lint-worker:
