@@ -6,8 +6,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jai/agentchatkit",
       "state" : {
-        "revision" : "27bcdaf512b5d1a019bab32037c868880ba925b1",
-        "version" : "0.14.0"
+        "revision" : "cd86c80f43b471c5c45bdb786b3722cf1cdcf4b4",
+        "version" : "0.14.1"
       }
     },
     {
