@@ -205,4 +205,56 @@ struct PRNavigationTests {
         session.setViewed(false, path: "a")
         #expect(!session.viewedFiles.contains("a"))
     }
+
+    @Test func compactPopToRootClearsRoutesAndScrollsToTopWhenAlreadyAtRoot() {
+        let navigation = kit.navigation
+        navigation.keepsPermanentSplit = false
+        let session = kit.model.session(for: ref)
+        navigation.routes = PRRoute.opening(session, showsDiff: true)
+
+        kit.popToRoot()
+        #expect(navigation.routes.isEmpty)
+        #expect(navigation.reselectionToken == 1)
+        #expect(navigation.scrollToTopToken == 0, "popping routes does not jump scroll to top")
+
+        kit.popToRoot()
+        #expect(navigation.routes.isEmpty)
+        #expect(navigation.reselectionToken == 2)
+        #expect(navigation.scrollToTopToken == 1, "re-tap at root scrolls the PR list to top")
+    }
+
+    @Test func permanentSplitPopToRootClearsDetailStackWithoutBlankingSelection() {
+        let navigation = kit.navigation
+        navigation.keepsPermanentSplit = true
+        let session = kit.model.session(for: ref)
+        navigation.routes = PRRoute.opening(session, showsDiff: true)
+        #expect(navigation.selected === session && navigation.showsDiff)
+
+        kit.popToRoot()
+        #expect(navigation.selected === session, "detail pane keeps the selected PR")
+        #expect(navigation.detailRoutes.isEmpty && !navigation.showsDiff, "pushed diff is popped")
+        #expect(navigation.scrollToTopToken == 0)
+
+        kit.popToRoot()
+        #expect(navigation.selected === session, "re-tap at selected PR root still does not blank detail pane")
+        #expect(navigation.scrollToTopToken == 1, "re-tap at selected PR root scrolls queue to top")
+    }
+
+    @Test func compactToRegularToCompactTransitionAdaptsPopToRootRule() {
+        let navigation = kit.navigation
+        let session = kit.model.session(for: ref)
+        navigation.keepsPermanentSplit = false
+        navigation.routes = [.pullRequest(session)]
+
+        // Unfold into permanent split and push the diff.
+        navigation.keepsPermanentSplit = true
+        navigation.detailRoutes = [.diff(session)]
+        kit.popToRoot()
+        #expect(navigation.routes == [.pullRequest(session)], "regular split pops back to selected PR")
+
+        // Fold back to compact: re-tap now pops back to the PR list.
+        navigation.keepsPermanentSplit = false
+        kit.popToRoot()
+        #expect(navigation.routes.isEmpty, "compact pops back to the PR list")
+    }
 }

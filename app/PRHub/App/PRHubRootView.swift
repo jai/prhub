@@ -184,7 +184,7 @@ private struct PRHubTabs: View {
         private var tabBar: some View {
             @Bindable var navigation = environment.navigation
             let tabs = tabs
-            return TabView(selection: $navigation.selectedTab) {
+            return TabView(selection: navigation.tabSelection) {
                 Tab("PRs", systemImage: "arrow.triangle.pull", value: PRHubTab.prs) {
                     PRKitRoot(environment.prs)
                         .compactWidthForUITests()
@@ -193,10 +193,11 @@ private struct PRHubTabs: View {
                 .accessibilityIdentifier(PRHubTab.prs.identifier)
                 if tabs.contains(.search) {
                     Tab("Search", systemImage: AppIcon.search.symbol, value: PRHubTab.search) {
-                        NavigationStack {
+                        NavigationStack(path: $navigation.searchPath) {
                             PRSearchView(model: environment.search) { ref in
                                 environment.navigation.showPullRequest(ref)
                             }
+                            .scrollToTop(on: navigation.scrollToTopToken(for: .search))
                         }
                         .observingDuoVerticalToolbarEdge()
                         .prKitOfflineBanner(environment.prs)
@@ -210,6 +211,7 @@ private struct PRHubTabs: View {
                             .opening(navigation.feedbackChat)
                             // The view keeps its first model: another path's model is another view.
                             .id(ObjectIdentifier(environment.feedback))
+                            .background(TabNavigationPopBridge(resetToken: navigation.resetToken(for: .feedback)))
                             .prKitOfflineBanner(environment.prs)
                     }
                     .accessibilityIdentifier(PRHubTab.feedback.identifier)

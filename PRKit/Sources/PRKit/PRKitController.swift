@@ -140,9 +140,10 @@ public final class PRKitController {
         navigation.routes.count
     }
 
-    /// Back to the list: the tab picked again while it shows.
+    /// Back to the list (or the selected PR's root on a permanent side-by-side split): the tab picked again while it
+    /// shows. When already at root, scrolls the PR list to the top.
     public func popToRoot() {
-        navigation.routes = []
+        navigation.popToRoot()
     }
 
     /// PRHub's Disconnect: the rows, the mirror's files, the answers and the filter, so another Worker's PRs start
@@ -198,6 +199,14 @@ final class PRNavigation {
     var queueRefs: [PullRequestRef] = []
     /// Scroll offset in the PR Queue list, preserved across compact/regular fold transitions without driving redraws.
     @ObservationIgnored var listScrollOffsetY: CGFloat = 0
+    /// Incremented when the PRs tab is re-selected while already at its root, asking `PRsList` to scroll to top.
+    var scrollToTopToken = 0
+    /// Incremented on every PRs tab re-selection so `PRsSplitView` can close an overlay queue or restore a hidden sidebar.
+    var reselectionToken = 0
+    /// Whether `PRsView` is currently showing a permanent side-by-side Queue + Detail split (`unfoldedLandscape`).
+    /// Kept in sync by `PRsView` and `PRsSplitView` so `popToRoot()` preserves the selected PR in permanent split
+    /// (clearing only `detailRoutes`) and returns to the full-width PR list in compact or overlay-queue layouts.
+    @ObservationIgnored var keepsPermanentSplit = false
     /// A PR opened from a link or an alert anywhere in the app: the PRs tab shows it, then sets this back to `nil`.
     var pending: PRPendingOpen?
     /// The live chat's bar was tapped: its PR opens with the Ask sheet over it (`openAskActivity`).
@@ -252,6 +261,31 @@ final class PRNavigation {
 
     var showsDiff: Bool {
         diffOnShow != nil
+    }
+
+    /// Returns the PRs tab to its root:
+    /// - Compact and non-permanent-split layouts: clears `routes` back to the full-width PR list.
+    /// - Permanent side-by-side splits: clears pushed `detailRoutes` back to the selected PR's root without blanking
+    ///   the detail pane.
+    /// When already at root, requests the PR list to scroll to the top.
+    /// Returns `true` when routes were popped, `false` when already at root.
+    @discardableResult
+    func popToRoot() -> Bool {
+        reselectionToken &+= 1
+        if keepsPermanentSplit {
+            guard !detailRoutes.isEmpty else {
+                scrollToTopToken &+= 1
+                return false
+            }
+            detailRoutes = []
+            return true
+        }
+        guard !routes.isEmpty else {
+            scrollToTopToken &+= 1
+            return false
+        }
+        routes = []
+        return true
     }
 
     /// The next PR after `ref` in the active queue (falling back to `fallbackRows` when opened before the list painted).

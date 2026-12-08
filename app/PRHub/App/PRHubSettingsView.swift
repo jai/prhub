@@ -18,6 +18,7 @@ struct PRHubSettingsView: View {
     @State private var confirmsDisconnect = false
     @State private var confirmsDelete = false
     @State private var signingOut = false
+    @State private var scrollPosition = ScrollPosition(edge: .top)
 
     private var connection: WorkerConnection {
         environment.connection
@@ -25,7 +26,8 @@ struct PRHubSettingsView: View {
 
     var body: some View {
         #if os(iOS)
-            NavigationStack { page }
+            @Bindable var navigation = environment.navigation
+            return NavigationStack(path: $navigation.settingsPath) { page }
         #else
             // A window of its own on the Mac (`PRHubMacSettings`), with nothing to push.
             page
@@ -35,12 +37,16 @@ struct PRHubSettingsView: View {
     private var page: some View {
         ScrollViewReader { scroller in
             settingsScroll
+                .scrollPosition($scrollPosition)
                 .onChange(of: environment.navigation.settingsSection, initial: true) { _, section in
                     guard let section else {
                         return
                     }
                     withAnimation(AppMotion.fold) { scroller.scrollTo(section, anchor: .top) }
                     environment.navigation.settingsSection = nil
+                }
+                .onChange(of: environment.navigation.scrollToTopToken(for: .settings)) { _, _ in
+                    withAnimation(AppMotion.fold) { scrollPosition.scrollTo(edge: .top) }
                 }
         }
         .background(Color.groundPage)

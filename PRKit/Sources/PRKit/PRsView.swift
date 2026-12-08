@@ -15,6 +15,13 @@ struct PRsView: View {
 
     var body: some View {
         layout
+        #if os(iOS)
+            .onChange(of: sizeClass, initial: true) { _, next in
+                if next != .regular {
+                    navigation.keepsPermanentSplit = false
+                }
+            }
+        #endif
             .environment(\.askLines, PRAskLines(activities: model.askActivities.filter(\.value.showsOnListRow)) { [navigation] ref in
                 navigation.opensAskOnArrival = ref
                 navigation.pending = PRPendingOpen(link: PRLink(ref: ref), source: .list, pushed: nil)
@@ -360,6 +367,10 @@ struct PRsList: View {
             }
         }
         .scrollPosition($scrollPosition)
+        .onChange(of: navigation.scrollToTopToken) { _, _ in
+            navigation.listScrollOffsetY = 0
+            withAnimation(AppMotion.fold) { scrollPosition.scrollTo(edge: .top) }
+        }
         .refreshable { await pullToRefresh() }
         .onScrollGeometryChange(for: PRListScrollRest.self) { geometry in
             PRListScrollRest(offsetY: geometry.contentOffset.y, insetTop: geometry.contentInsets.top)

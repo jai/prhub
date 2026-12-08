@@ -36,6 +36,7 @@
                     height: proxy.size.height
                 )
             } action: { nextGeometry in
+                navigation.keepsPermanentSplit = nextGeometry.keepsPermanentSplit
                 let apply = {
                     layoutGeometry = nextGeometry
                     if nextGeometry.keepsPermanentSplit {
@@ -56,6 +57,20 @@
                 }
                 withAnimation(AppMotion.fold) {
                     apply()
+                }
+            }
+            .onChange(of: navigation.reselectionToken) { _, _ in
+                if layoutGeometry.keepsPermanentSplit {
+                    if !navigation.showsDiff {
+                        withAnimation(AppMotion.fold) {
+                            columns = .all
+                            showsTrailingQueue = true
+                        }
+                    }
+                } else if isShowingOverlayQueue {
+                    withAnimation(AppMotion.fold) {
+                        isShowingOverlayQueue = false
+                    }
                 }
             }
             .onChange(of: navigation.showsDiff, initial: true) { _, showsDiff in

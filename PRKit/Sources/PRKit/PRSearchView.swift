@@ -13,10 +13,19 @@ public struct PRSearchView: View {
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
     @State private var viewportSize: CGSize = .zero
+    @State private var scrollPosition = ScrollPosition(edge: .top)
+    private var scrollToTopToken = 0
 
     public init(model: PRSearchModel, onOpen: @escaping (PullRequestRef) -> Void) {
         self.model = model
         self.onOpen = onOpen
+    }
+
+    /// Scrolls the results list to the top whenever `trigger` changes (for example, re-tapping the Search tab at root).
+    public func scrollToTop(on trigger: Int) -> Self {
+        var view = self
+        view.scrollToTopToken = trigger
+        return view
     }
 
     private var compactViewport: PRCompactViewport {
@@ -275,6 +284,10 @@ public struct PRSearchView: View {
                 .padding(.leading, leadingContentPadding)
                 .padding(.trailing, trailingContentPadding)
                 .padding(.vertical, compactViewport.isShortVertical ? Space.sm : Space.md)
+            }
+            .scrollPosition($scrollPosition)
+            .onChange(of: scrollToTopToken) { _, _ in
+                withAnimation(AppMotion.fold) { scrollPosition.scrollTo(edge: .top) }
             }
             .accessibilityIdentifier("prhub-search-results")
         }
