@@ -1,1 +1,10 @@
-{}
+{
+  "internal": {
+    "version": "0.56.1",
+    "build": "340"
+  },
+  "public": {
+    "version": "0.56.1",
+    "build": "340"
+  }
+}
