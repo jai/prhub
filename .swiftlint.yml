@@ -86,6 +86,15 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "A unit test never waits on the clock: inject `now:` or a Clock and advance it."
     severity: error
+  # Overriding setUp/tearDown as async alongside continueAfterFailure = false makes XCTest call exit(75) on the first
+  # assertion failure (overridesAsyncSetUpOrTearDown=1), which xcodebuild treats as an unexpected crash and skips
+  # -retry-tests-on-failure iterations. Use synchronous setUpWithError()/tearDownWithError() (or setUpUI()/tearDownUI()).
+  ui_test_no_async_setup_teardown:
+    included: '.*/(PRKit/Tests/PRKitUITests|app/PRHubUITests|app/PRHubMacUITests)/.*\.swift'
+    regex: 'override\s+func\s+(?:setUp|tearDown)\s*\(\s*\)\s*async'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "UI tests must use synchronous setUpWithError()/tearDownWithError() (or setUpUI()/tearDownUI()); async setUp/tearDown triggers XCTest exit(75) and breaks retries."
+    severity: error
   # The parent config's no_direct_networking allows the live transports; no test below the UI layer builds them.
   test_no_live_transport:
     included: '.*/(PRKit/Tests|app/PRHubTests|app/PRHubRenderingTests)/.*\.swift'

@@ -17,8 +17,7 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
     /// new comment goes here. Its number is its line's place in the whole diff.
     private let lineToCommentOn = "diff-line-28"
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.orientation = .portrait
     }
 

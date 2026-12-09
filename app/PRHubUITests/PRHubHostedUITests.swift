@@ -5,8 +5,7 @@ import XCTest
 /// `HostedConnectionTests`'.
 @MainActor
 final class PRHubHostedUITests: PRHubUITestCase {
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.appearance = .light
     }
 

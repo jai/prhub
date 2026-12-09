@@ -14,8 +14,7 @@ import XCTest
 final class PRKitLabelsUITests: PRHubUITestCase {
     private let checkout = "Show a retry button when checkout fails"
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.orientation = .portrait
     }
 

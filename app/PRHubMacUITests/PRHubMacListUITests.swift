@@ -7,17 +7,7 @@ import XCTest
 /// The card of the PR open beside the list has no test here: the Mac's window is one stack, so no PR is open beside
 /// its list (`PRsList(model:selected: nil)`); that look is the iPad's split view's.
 @MainActor
-final class PRHubMacListUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacListUITests: PRHubMacUITestCase {
     /// A PR's line on its card, by its title: on the Mac it is one button, whose label holds the title.
     private func prCard(_ title: String) -> XCUIElement {
         app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", title)).firstMatch

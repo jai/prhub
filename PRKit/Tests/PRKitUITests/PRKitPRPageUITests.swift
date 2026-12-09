@@ -8,8 +8,7 @@ final class PRKitPRPageUITests: PRHubUITestCase {
     private let checkout = "Show a retry button when checkout fails"
     private let rateLimit = "Rate-limit the password reset endpoint"
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.appearance = .light
         XCUIDevice.shared.orientation = .portrait
     }

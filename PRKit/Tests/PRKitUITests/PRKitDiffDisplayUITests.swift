@@ -7,14 +7,12 @@ import XCTest
 final class PRKitDiffDisplayUITests: PRHubUITestCase {
     private static let checkout = "Show a retry button when checkout fails"
 
-    override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    override func tearDown() async throws {
+    override func tearDownUI() {
         XCUIDevice.shared.orientation = .portrait
-        try await super.tearDown()
     }
 
     func testDiffDisplayPopoverChangesWrappingLineNumbersAndFontSize() {

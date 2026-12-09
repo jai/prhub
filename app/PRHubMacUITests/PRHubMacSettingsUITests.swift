@@ -3,17 +3,7 @@ import XCTest
 /// Settings on macOS: opening Settings (`⌘,`) on a hosted account displays detected/connected org installations,
 /// the Refresh action, and the accurate "Manage or install on more orgs" CTA.
 @MainActor
-final class PRHubMacSettingsUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacSettingsUITests: PRHubMacUITestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }

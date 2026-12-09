@@ -11,8 +11,7 @@ final class PRKitKeyLineDraftUITests: PRHubUITestCase {
     private let line = "src/checkout/CheckoutError.tsx:RIGHT:9"
     private let why = "If retryPayment throws, retrying stays true and the button stays disabled."
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.orientation = .portrait
     }
 

@@ -2,17 +2,7 @@ import XCTest
 
 /// Adding and removing requested reviewers on macOS over the sample PR `acme/web#412`.
 @MainActor
-final class PRHubMacReviewersUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacReviewersUITests: PRHubMacUITestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }

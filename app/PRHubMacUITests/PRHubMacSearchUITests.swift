@@ -3,17 +3,7 @@ import XCTest
 /// Search on macOS: the PRs window's toolbar has a Search button opening the Search PRs window, which filters
 /// indexed PRs and opens a clicked result in the PRs window.
 @MainActor
-final class PRHubMacSearchUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacSearchUITests: PRHubMacUITestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }

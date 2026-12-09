@@ -4,17 +4,7 @@ import XCTest
 /// diff, an AppKit table no Simulator shows, has a row for each gap, and a right click on the file's header has "Show
 /// whole file". Pictures stay in the test's result bundle.
 @MainActor
-final class PRHubMacExpandUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacExpandUITests: PRHubMacUITestCase {
     private func words(_ text: String) -> XCUIElement {
         app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text)).firstMatch
     }

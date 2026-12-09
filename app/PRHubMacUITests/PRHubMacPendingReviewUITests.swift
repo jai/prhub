@@ -5,17 +5,7 @@ import XCTest
 /// comment on a line under that line, with Edit and Delete. A line's box adds to that one review. Pictures stay in the
 /// test's result bundle.
 @MainActor
-final class PRHubMacPendingReviewUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacPendingReviewUITests: PRHubMacUITestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }

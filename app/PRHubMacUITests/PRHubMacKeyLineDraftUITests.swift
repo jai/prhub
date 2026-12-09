@@ -4,17 +4,8 @@ import XCTest
 /// and Add to review, the press opens the line's box with the key line's words in it, and the box's Add to review
 /// keeps them as a pending comment and ticks the note's control. Pictures stay in the test's result bundle.
 @MainActor
-final class PRHubMacKeyLineDraftUITests: XCTestCase {
-    private let app = XCUIApplication()
+final class PRHubMacKeyLineDraftUITests: PRHubMacUITestCase {
     private let line = "src/checkout/CheckoutError.tsx:RIGHT:9"
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
 
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch

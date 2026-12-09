@@ -10,8 +10,7 @@ final class PRKitTicketLinkUITests: PRHubUITestCase {
     /// came back as 43.99999999999997.
     private let rowHeight: CGFloat = 43.5
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.appearance = .light
         XCUIDevice.shared.orientation = .portrait
         app.launchArguments = ["-PRHubPaired"]

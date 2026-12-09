@@ -10,8 +10,7 @@ final class PRKitDiffExpandUITests: PRHubUITestCase {
     private static let title = "Charge a card once for each order"
     private static let whole = "Show whole file"
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.orientation = .portrait
     }
 

@@ -4,17 +4,7 @@ import XCTest
 /// over the page, and a click on one puts it on the PR, where its chip then shows. Pictures stay in the test's result
 /// bundle.
 @MainActor
-final class PRHubMacLabelsUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacLabelsUITests: PRHubMacUITestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }

@@ -4,17 +4,7 @@ import XCTest
 /// Files | Key lines diff column placement, compact-only thumb triage bar absence, and Next PR via toolbar and
 /// Pull Request → Next PR (⌘]).
 @MainActor
-final class PRHubMacHandednessUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacHandednessUITests: PRHubMacUITestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }

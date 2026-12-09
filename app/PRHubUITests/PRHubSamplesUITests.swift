@@ -4,8 +4,7 @@ import XCTest
 /// with its key lines, an approval that stays on the phone, and Settings' way back to onboarding.
 @MainActor
 final class PRHubSamplesUITests: PRHubUITestCase {
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.appearance = .light
     }
 

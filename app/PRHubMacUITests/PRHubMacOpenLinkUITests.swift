@@ -5,17 +5,7 @@ import XCTest
 /// link): it opens in the PRs window that is already there. The Mac used to open one more PRs window for every link
 /// (Jai's Mac, 2026-11-25: five links, five windows).
 @MainActor
-final class PRHubMacOpenLinkUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacOpenLinkUITests: PRHubMacUITestCase {
     /// Not `async`: with `continueAfterFailure` off, a failed assertion in an async test never returned, and the job
     /// sat until its limit.
     func testALinkFromAnotherAppOpensInThePRsWindowThatIsOpen() throws {

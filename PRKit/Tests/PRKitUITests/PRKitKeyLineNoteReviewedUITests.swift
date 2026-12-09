@@ -7,8 +7,7 @@ import XCTest
 final class PRKitKeyLineNoteReviewedUITests: PRHubUITestCase {
     private let line = "src/checkout/CheckoutError.tsx:RIGHT:9"
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.orientation = .portrait
     }
 

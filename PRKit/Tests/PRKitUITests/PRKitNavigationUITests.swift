@@ -9,15 +9,13 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     private let checkout = "Show a retry button when checkout fails"
     private let checkoutRef = "acme/web#412"
 
-    @MainActor override func setUp() async throws {
-        try await super.setUp()
+    override func setUpUI() {
         XCUIDevice.shared.appearance = .light
         XCUIDevice.shared.orientation = .portrait
     }
 
-    @MainActor override func tearDown() async throws {
+    override func tearDownUI() {
         XCUIDevice.shared.orientation = .portrait
-        try await super.tearDown()
     }
 
     func testReviewChangesPushesTheDiffWithKeyLinesOpenAndBackReturnsToThePR() throws {

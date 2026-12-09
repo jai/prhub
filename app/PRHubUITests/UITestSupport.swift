@@ -1,22 +1,45 @@
 import XCTest
 
 /// A PRHub UI test. Each fixture launch starts on empty storage of its own.
+///
+/// Uses synchronous `setUpWithError()` / `tearDownWithError()` (not `async`) so `continueAfterFailure = false` unwinds
+/// via `NSException` instead of triggering `XCTest`'s `exit(75)` process-interruption path, which otherwise causes
+/// `xcodebuild` to treat a failed assertion as an unexpected crash and skip `-retry-tests-on-failure` retries.
 @MainActor
 class PRHubUITestCase: XCTestCase {
     let app = XCUIApplication()
 
-    private let originalAppearance = XCUIDevice.shared.appearance
-    private let originalOrientation = XCUIDevice.shared.orientation
+    private var originalAppearance: XCUIDevice.Appearance?
+    private var originalOrientation: UIDeviceOrientation?
 
-    override func setUp() async throws {
-        continueAfterFailure = false
+    /// Synchronous subclass hooks executed on the main actor inside `setUpWithError()` / `tearDownWithError()`.
+    func setUpUI() {}
+    func tearDownUI() {}
+
+    override nonisolated func setUpWithError() throws {
+        try super.setUpWithError()
+        nonisolated(unsafe) let testCase = self
+        MainActor.assumeIsolated {
+            testCase.continueAfterFailure = false
+            testCase.originalAppearance = XCUIDevice.shared.appearance
+            testCase.originalOrientation = XCUIDevice.shared.orientation
+            testCase.setUpUI()
+        }
     }
 
-    override func tearDown() async throws {
-        XCUIDevice.shared.appearance = originalAppearance
-        XCUIDevice.shared.orientation = originalOrientation
-        app.terminate()
-        try await super.tearDown()
+    override nonisolated func tearDownWithError() throws {
+        nonisolated(unsafe) let testCase = self
+        MainActor.assumeIsolated {
+            testCase.tearDownUI()
+            if let originalAppearance = testCase.originalAppearance {
+                XCUIDevice.shared.appearance = originalAppearance
+            }
+            if let originalOrientation = testCase.originalOrientation {
+                XCUIDevice.shared.orientation = originalOrientation
+            }
+            testCase.app.terminate()
+        }
+        try super.tearDownWithError()
     }
 
     /// Polls `condition` every 0.1 seconds until it holds or `timeout` passes.

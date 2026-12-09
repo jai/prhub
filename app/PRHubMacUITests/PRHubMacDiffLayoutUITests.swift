@@ -4,17 +4,7 @@ import XCTest
 /// without overlapping the diff, the key lines stepper, or the bottom review bar; the diff remains scrollable while the
 /// panel is open; and both the panel close button and the toolbar toggle button close and reopen the panel cleanly.
 @MainActor
-final class PRHubMacDiffLayoutUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacDiffLayoutUITests: PRHubMacUITestCase {
     private func element(_ identifier: String) -> XCUIElement {
         app.descendants(matching: .any)[identifier].firstMatch
     }

@@ -5,17 +5,7 @@ import XCTest
 /// Feedback, the PRs window's toolbar has a Feedback button, which opens the Feedback window: the list, a chat beside
 /// it, and New feedback with its composer and screenshots.
 @MainActor
-final class PRHubMacFeedbackUITests: XCTestCase {
-    private let app = XCUIApplication()
-
-    override func setUp() async throws {
-        continueAfterFailure = false
-    }
-
-    override func tearDown() async throws {
-        app.terminate()
-    }
-
+final class PRHubMacFeedbackUITests: PRHubMacUITestCase {
     private func launch(_ arguments: [String]) {
         // No windows of an earlier run: each launch opens the PRs window alone. First, so it is read as a pair.
         app.launchArguments = ["-ApplePersistenceIgnoreState", "YES"] + arguments
