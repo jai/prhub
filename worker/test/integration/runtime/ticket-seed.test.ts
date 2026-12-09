@@ -33,6 +33,8 @@ test("PrIndex tick seeds bot-authored draft and ready PRs from assigned Linear t
       prNode({
         number: 20,
         title: "feat: Sync deployment settings [OPS-101]",
+        body: "Template example: PLACEHOLDER-999",
+        headRefOid: "0".repeat(40),
         headRefName: "agent/ops-101-single",
         repository: { nameWithOwner: "acme/infra", viewerDefaultMergeMethod: "SQUASH" },
         state: "OPEN",
@@ -45,6 +47,17 @@ test("PrIndex tick seeds bot-authored draft and ready PRs from assigned Linear t
         },
         viewerDidAuthor: false,
         reviewRequests: { nodes: [] },
+        reviews: { nodes: [] },
+        latestReviews: {
+          nodes: [
+            {
+              author: { login: "reviewer" },
+              state: "APPROVED",
+              submittedAt: "2026-06-02T10:01:00Z",
+              commit: { oid: "0".repeat(40) },
+            },
+          ],
+        },
       }),
     30: () =>
       prNode({
@@ -131,8 +144,19 @@ test("PrIndex tick seeds bot-authored draft and ready PRs from assigned Linear t
           },
         });
       }
+      const pairs = [...query.matchAll(/(t\d+):\s*issue\(id:\s*"([^"]+)"\)/g)];
+      const missing = pairs.filter(([, , key]) => key === "PLACEHOLDER-999");
+      if (missing.length > 0) {
+        return Response.json({
+          data: null,
+          errors: missing.map(([, alias]) => ({
+            message: "Entity not found: Issue",
+            path: [alias],
+          })),
+        });
+      }
       const data: Record<string, unknown> = {};
-      for (const match of query.matchAll(/(t\d+):\s*issue\(id:\s*"([^"]+)"\)/g)) {
+      for (const match of pairs) {
         const alias = match[1]!;
         const key = match[2]!;
         data[alias] = {
@@ -231,16 +255,18 @@ test("PrIndex tick seeds bot-authored draft and ready PRs from assigned Linear t
       return Response.json({ data });
     }
     if (url.startsWith("https://api.github.com/repos/") && url.includes("/pulls/")) {
-      const accept =
-        init?.headers instanceof Headers
-          ? init.headers.get("Accept")
-          : (init?.headers as Record<string, string> | undefined)?.Accept;
-      if (accept === "application/vnd.github.v3.diff") {
+      const headers = new Headers(
+        init?.headers ?? (input instanceof Request ? input.headers : undefined),
+      );
+      if (headers.get("accept") === "application/vnd.github.v3.diff") {
         return new Response("diff --git a/a b/a\n", { status: 200 });
       }
+      const numMatch = url.match(/\/pulls\/(\d+)$/);
+      const num = numMatch ? Number(numMatch[1]) : 0;
+      const node = nodesByNumber[num]?.();
       return Response.json({
-        head: { sha: "0".repeat(40) },
-        base: { ref: "main" },
+        head: { sha: node?.headRefOid ?? "0".repeat(40) },
+        base: { ref: node?.baseRefName ?? "main" },
       });
     }
     if (url.startsWith("https://api.github.com/repos/")) {
@@ -251,14 +277,28 @@ test("PrIndex tick seeds bot-authored draft and ready PRs from assigned Linear t
 
   const stub = env.PR_INDEX.getByName("ticket-seed-runtime");
   await runInDurableObject(stub, async (_instance, state) => {
+    const queuedJobs: { kind: string; number: number }[] = [];
+    const fakeAiJobs = {
+      idFromName: () => "ai-jobs-id",
+      get: () => ({
+        enqueue: async (job: { kind: string; number: number }) => {
+          queuedJobs.push({ kind: job.kind, number: job.number });
+        },
+      }),
+    };
     const testEnv: Env = {
       ...(env as unknown as Env),
       LINEAR_API_KEY: "lin_runtime_test",
       BOT_AUTHORS: "build-bot",
+      CLAUDE_CODE_OAUTH_TOKEN: "oauth_test",
+      AGENT: {} as Env["AGENT"],
+      AI_JOBS: fakeAiJobs as unknown as Env["AI_JOBS"],
     };
     const index = new PrIndex(state, testEnv);
     const t0 = Date.now();
     await index.tick(t0);
+    await index.alarm();
+    await index.alarm();
     await index.alarm();
 
     const listed = await index.rows();
@@ -267,12 +307,20 @@ test("PrIndex tick seeds bot-authored draft and ready PRs from assigned Linear t
     expect(listed.prs.length).toBe(3);
     expect(byNumber.get(20)?.status?.list).toBe("mine");
     expect(byNumber.get(20)?.status?.draft).toBe(true);
+    expect(byNumber.get(20)?.status?.latestReviewAt).toBe("2026-06-02T10:01:00Z");
+    expect(byNumber.get(20)?.status?.approvalsOnHead).toBe(1);
     expect(byNumber.get(20)?.status?.requestedBy?.name).toBe("Alex Doe");
     expect(byNumber.get(20)?.status?.agent?.name).toBe("AutoBot");
     expect(byNumber.get(20)?.tickets.map((t) => t.key)).toEqual(["OPS-101"]);
     expect(byNumber.get(30)?.status?.list).toBe("mine");
     expect(byNumber.get(30)?.status?.draft).toBe(false);
     expect(byNumber.get(99)?.status?.list).toBe("mine");
+    const queuedKeyLineNumbers = () =>
+      queuedJobs
+        .filter((job) => job.kind === "key_lines")
+        .map((job) => job.number)
+        .toSorted((a, b) => a - b);
+    expect(queuedKeyLineNumbers()).toEqual([30, 99]);
     expect(linearSeedCalls).toBe(1);
     expect(probeCalls).toBe(1);
 
@@ -283,6 +331,7 @@ test("PrIndex tick seeds bot-authored draft and ready PRs from assigned Linear t
     expect(linearSeedCalls).toBe(1);
     const afterReady = new Map((await index.rows()).prs.map((row) => [row.number, row]));
     expect(afterReady.get(20)?.status?.draft).toBe(false);
+    expect(queuedKeyLineNumbers()).toEqual([20, 30, 99]);
 
     await state.storage.deleteAlarm();
   });

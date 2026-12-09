@@ -259,6 +259,8 @@ const COMMON_STATUS = {
   jaiReview: NULLABLE_TEXT,
   jaiReviewedAt: NULLABLE_TEXT,
   draft: z.boolean().optional(),
+  latestReviewAt: NULLABLE_TEXT.optional(),
+  approvalsOnHead: z.number().int().nonnegative().optional(),
   // Only on a bot's PR with someone behind it (`rowPeopleOf`).
   requestedBy: z
     .object({

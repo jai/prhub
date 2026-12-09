@@ -35,6 +35,7 @@ export interface ReadPullRequest {
   list: OpenList | null;
   review: string;
   requestedAt: string | null;
+  draft?: boolean;
 }
 
 /**
@@ -72,7 +73,12 @@ export function alertsFor(
   if (kinds.has("review_requested") && pr.list === "review" && held?.list !== "review" && isFresh) {
     alerts.push(alert("review_requested"));
   }
-  if (pr.list === "mine" && held?.list === "mine" && held.review !== pr.review) {
+  if (
+    pr.draft !== true &&
+    pr.list === "mine" &&
+    held?.list === "mine" &&
+    held.review !== pr.review
+  ) {
     if (pr.review === "approved" && kinds.has("approved")) {
       alerts.push(alert("approved"));
     }

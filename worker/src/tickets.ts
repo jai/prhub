@@ -182,53 +182,79 @@ export async function askLinear<Data>(
   }
 }
 
+const MAX_LOOKUP_ROUNDS = 4;
+
+function missingAliasesOf(errors: LinearAnswer<unknown>["errors"]): Set<string> {
+  return new Set(
+    (errors ?? [])
+      .filter((error) => /not found/i.test(error.message ?? ""))
+      .map((error) => error.path?.[0])
+      .filter((alias): alias is string => typeof alias === "string"),
+  );
+}
+
 /**
  * Each key's issue in one Linear call. A key Linear says it has no issue for is false; any other failure leaves every
- * key unasked (null), so a Linear outage never reads as "Not found".
+ * key unasked (null), so a Linear outage never reads as "Not found". Linear's `Query.issue` is non-nullable, so a
+ * single missing key bubbles `data: null` for the whole batch; missing aliases are recorded as `found: false` and the
+ * remaining keys are retried in a bounded loop.
  */
 export async function lookUpTickets(keys: string[], env: Env): Promise<Map<string, Ticket>> {
   const found = new Map<string, Ticket>();
-  if (keys.length === 0) {
-    return found;
-  }
-  const fields = keys.map(
-    (key, index) =>
-      `t${index}: issue(id: ${JSON.stringify(key)}) { identifier title url state { name type color } assignee { name avatarUrl } delegate { name avatarUrl } labels(first: 20) { nodes { name } } }`,
-  );
-  const answer = await askLinear<Record<string, Issue | null>>(
-    `query { ${fields.join("\n")} }`,
-    {},
-    env,
-  );
-  if (!answer?.data) {
-    return found;
-  }
-  const missing = new Set(
-    (answer.errors ?? [])
-      .filter((error) => /not found/i.test(error.message ?? ""))
-      .map((error) => error.path?.[0]),
-  );
-  keys.forEach((key, index) => {
-    const issue = answer.data?.[`t${index}`];
-    if (issue) {
-      found.set(key, {
-        key: issue.identifier,
-        url: issue.url,
-        title: issue.title,
-        state: issue.state?.name ?? null,
-        state_type: issue.state?.type ?? null,
-        state_color: issue.state?.color ?? null,
-        assignee: issue.assignee?.name ?? null,
-        assignee_avatar: issue.assignee?.avatarUrl ?? null,
-        delegate: issue.delegate?.name ?? null,
-        delegate_avatar: issue.delegate?.avatarUrl ?? null,
-        labels: (issue.labels?.nodes ?? []).flatMap((label) => (label.name ? [label.name] : [])),
-        found: true,
-      });
-    } else if (missing.has(`t${index}`)) {
-      found.set(key, { ...unresolved(key), found: false });
+  let remaining = [...new Set(keys)];
+  for (let round = 0; round < MAX_LOOKUP_ROUNDS && remaining.length > 0; round += 1) {
+    const fields = remaining.map(
+      (key, index) =>
+        `t${index}: issue(id: ${JSON.stringify(key)}) { identifier title url state { name type color } assignee { name avatarUrl } delegate { name avatarUrl } labels(first: 20) { nodes { name } } }`,
+    );
+    const answer = await askLinear<Record<string, Issue | null>>(
+      `query { ${fields.join("\n")} }`,
+      {},
+      env,
+    );
+    if (!answer) {
+      return found;
     }
-  });
+    const missing = missingAliasesOf(answer.errors);
+    if (answer.data) {
+      remaining.forEach((key, index) => {
+        const issue = answer.data?.[`t${index}`];
+        if (issue) {
+          found.set(key, {
+            key: issue.identifier,
+            url: issue.url,
+            title: issue.title,
+            state: issue.state?.name ?? null,
+            state_type: issue.state?.type ?? null,
+            state_color: issue.state?.color ?? null,
+            assignee: issue.assignee?.name ?? null,
+            assignee_avatar: issue.assignee?.avatarUrl ?? null,
+            delegate: issue.delegate?.name ?? null,
+            delegate_avatar: issue.delegate?.avatarUrl ?? null,
+            labels: (issue.labels?.nodes ?? []).flatMap((label) =>
+              label.name ? [label.name] : [],
+            ),
+            found: true,
+          });
+        } else if (missing.has(`t${index}`)) {
+          found.set(key, { ...unresolved(key), found: false });
+        }
+      });
+      return found;
+    }
+    if (missing.size === 0) {
+      return found;
+    }
+    const next: string[] = [];
+    remaining.forEach((key, index) => {
+      if (missing.has(`t${index}`)) {
+        found.set(key, { ...unresolved(key), found: false });
+      } else {
+        next.push(key);
+      }
+    });
+    remaining = next;
+  }
   return found;
 }
 

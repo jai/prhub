@@ -182,6 +182,7 @@ export interface Detail {
       state: string;
       body: string;
       submittedAt: string | null;
+      commit?: { oid: string } | null;
     }[];
   };
   /** Posted threads and their posted comments. What the viewer has not sent yet is in `pendingReview`. */
@@ -234,6 +235,10 @@ interface CommonStatus {
   jaiReviewedAt: string | null;
   /** A draft PR. Absent on a row stored before it was kept: read as not known. */
   draft?: boolean;
+  /** Latest submitted review timestamp across reviews; null when no review has been submitted. */
+  latestReviewAt?: string | null;
+  /** Count of distinct reviewers whose latest review is APPROVED on the current head commit. */
+  approvalsOnHead?: number;
   /** On a bot's PR with someone behind it (`rowPeopleOf`): the detail's `requestedBy`. Absent on any other. */
   requestedBy?: RequestedBy;
   /** With `requestedBy`, where Linear delegated the ticket to an agent: its name and picture there. */
@@ -307,6 +312,7 @@ interface LatestReview {
   author: { login: string; avatarUrl?: string } | null;
   state: string;
   submittedAt: string | null;
+  commit?: { oid: string } | null;
 }
 
 interface Node extends Pick<PeopleNode, "peopleComments" | "committers"> {
@@ -421,13 +427,13 @@ const FIELDS = `fragment Fields on PullRequest {
     ... on User { login avatarUrl(size: 80) }
     ... on Team { name slug avatarUrl(size: 80) }
   } } }
-  latestReviews(first: 50) { nodes { ${AUTHOR} state submittedAt } }
+  latestReviews(first: 50) { nodes { ${AUTHOR} state submittedAt commit { oid } } }
   requestEvents: timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) { nodes {
     ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } }
   } }
   overall: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   comments(first: 100) { nodes { ${COMMENT} } }
-  reviews(last: 50) { nodes { id ${AUTHOR} state body submittedAt } }
+  reviews(last: 50) { nodes { id ${AUTHOR} state body submittedAt commit { oid } } }
   reviewThreads(last: 100) {
     nodes {
       id isResolved isOutdated path line diffSide
@@ -1097,6 +1103,33 @@ export function checksRead(node: ChecksNode, people: PeopleDecision | null): Che
   };
 }
 
+/** Latest submitted review timestamp and distinct current APPROVED reviews targeting the head commit. */
+export function reviewActivityOf(node: {
+  headRefOid?: string | null;
+  latestReviews?: { nodes: LatestReview[] };
+  reviews?: { nodes: { submittedAt: string | null }[] };
+}): { latestReviewAt: string | null; approvalsOnHead: number } {
+  let latestReviewAt: string | null = null;
+  const noteTime = (submittedAt: string | null | undefined) => {
+    if (submittedAt && (latestReviewAt === null || submittedAt > latestReviewAt)) {
+      latestReviewAt = submittedAt;
+    }
+  };
+  for (const review of node.reviews?.nodes ?? []) {
+    noteTime(review.submittedAt);
+  }
+  const head = node.headRefOid?.trim() ?? "";
+  const approvedLogins = new Set<string>();
+  for (const review of node.latestReviews?.nodes ?? []) {
+    noteTime(review.submittedAt);
+    const login = review.author?.login?.trim().toLowerCase();
+    if (head !== "" && login && review.state === "APPROVED" && review.commit?.oid === head) {
+      approvedLogins.add(login);
+    }
+  }
+  return { latestReviewAt, approvalsOnHead: approvedLogins.size };
+}
+
 function openRowStatusOf(
   node: Node,
   list: OpenList | null,
@@ -1111,6 +1144,7 @@ function openRowStatusOf(
   if (!list) {
     return null;
   }
+  const activity = reviewActivityOf(node);
   return {
     ...rowStatus(
       list,
@@ -1123,6 +1157,8 @@ function openRowStatusOf(
       requestedAt,
     ),
     draft: node.isDraft,
+    latestReviewAt: activity.latestReviewAt,
+    approvalsOnHead: activity.approvalsOnHead,
     ...(changeRequest ? { changeRequest } : {}),
   };
 }

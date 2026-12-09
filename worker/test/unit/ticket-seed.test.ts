@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "vitest";
+import { alertsFor } from "../../src/alerts.ts";
 import type { Env } from "../../src/env.ts";
-import { listOf, PROBE_BATCH_SIZE, probeListings } from "../../src/github.ts";
+import { listOf, PROBE_BATCH_SIZE, probeListings, reviewActivityOf } from "../../src/github.ts";
 import { prId, repoOf } from "../../src/ids.ts";
+import { stateOf } from "../../src/pr-states.ts";
 import { isBotOwnedByViewer } from "../../src/requester.ts";
-import { ASSIGNED_SEED_PRS_MAX, parseAssignedTicketSeed } from "../../src/tickets.ts";
+import {
+  ASSIGNED_SEED_PRS_MAX,
+  lookUpTickets,
+  parseAssignedTicketSeed,
+} from "../../src/tickets.ts";
 import { stubFetch } from "../support/fake-fetch.ts";
 
 const OWNER = "alex";
@@ -287,4 +293,181 @@ test("probeListings batches GitHub GraphQL probes, returns open drafts and non-d
     false,
     "FORBIDDEN/SAML error is skipped without marking PR closed",
   );
+});
+
+test("lookUpTickets recovers valid tickets when a missing placeholder causes Linear data:null", async () => {
+  let calls = 0;
+  stubFetch((request) => {
+    calls += 1;
+    const body = JSON.parse(request.body ?? "{}") as { query?: string };
+    const query = body.query ?? "";
+    const pairs = [...query.matchAll(/(t\d+):\s*issue\(id:\s*"([^"]+)"\)/g)];
+    const missing = pairs.filter(([, , key]) => key.startsWith("PLACEHOLDER-"));
+    if (missing.length > 0) {
+      return Response.json({
+        data: null,
+        errors: missing.map(([, alias]) => ({
+          message: "Entity not found: Issue",
+          path: [alias],
+        })),
+      });
+    }
+    const data: Record<string, unknown> = {};
+    for (const [, alias, key] of pairs) {
+      data[alias!] = {
+        identifier: key,
+        title: `Ticket ${key}`,
+        url: `https://linear.app/acme/issue/${key}`,
+        state: { name: "In Progress", type: "started", color: "#f2c94c" },
+        assignee: { name: "Alex Doe", avatarUrl: null },
+        delegate: { name: "AutoBot", avatarUrl: null },
+        labels: { nodes: [] },
+      };
+    }
+    return Response.json({ data });
+  });
+
+  const env = { LINEAR_API_KEY: "lin_test" } as Env;
+  const tickets = await lookUpTickets(
+    ["OPS-101", "PLACEHOLDER-1", "OPS-102", "PLACEHOLDER-2"],
+    env,
+  );
+  assert.equal(calls, 2);
+  assert.equal(tickets.get("OPS-101")?.found, true);
+  assert.equal(tickets.get("OPS-101")?.assignee, "Alex Doe");
+  assert.equal(tickets.get("OPS-102")?.found, true);
+  assert.equal(tickets.get("PLACEHOLDER-1")?.found, false);
+  assert.equal(tickets.get("PLACEHOLDER-2")?.found, false);
+});
+
+test("alertsFor suppresses approved and changes_requested pushes for draft PRs on list=mine", () => {
+  const kinds = new Set(["review_requested", "approved", "changes_requested"] as const);
+  const now = Date.parse("2026-06-02T12:00:00Z");
+  const repo = repoOf("acme/infra");
+  const base = {
+    repo,
+    number: 20,
+    head: "a".repeat(40),
+    title: "feat: Draft change [OPS-101]",
+    list: "mine" as const,
+    requestedAt: null,
+  };
+
+  assert.deepEqual(
+    alertsFor(
+      { list: "mine", review: "required" },
+      { ...base, review: "approved", draft: true },
+      kinds,
+      now,
+    ),
+    [],
+  );
+  assert.deepEqual(
+    alertsFor(
+      { list: "mine", review: "required" },
+      { ...base, review: "changes_requested", draft: true },
+      kinds,
+      now,
+    ),
+    [],
+  );
+  assert.equal(
+    alertsFor(
+      { list: "mine", review: "required" },
+      { ...base, review: "approved", draft: false },
+      kinds,
+      now,
+    ).length,
+    1,
+  );
+  assert.equal(
+    alertsFor(
+      { list: "mine", review: "required" },
+      { ...base, review: "changes_requested", draft: false },
+      kinds,
+      now,
+    ).length,
+    1,
+  );
+});
+
+test("reviewActivityOf and stateOf report updated_at, latest_review_at, and approvals_on_head", () => {
+  const oldSha = "1".repeat(40);
+  const headSha = "2".repeat(40);
+  const activity = reviewActivityOf({
+    headRefOid: headSha,
+    latestReviews: {
+      nodes: [
+        {
+          author: { login: "sam" },
+          state: "APPROVED",
+          submittedAt: "2026-06-01T08:00:00Z",
+          commit: { oid: oldSha },
+        },
+        {
+          author: { login: "pat" },
+          state: "APPROVED",
+          submittedAt: "2026-06-02T09:00:00Z",
+          commit: { oid: headSha },
+        },
+        {
+          author: { login: "lee" },
+          state: "CHANGES_REQUESTED",
+          submittedAt: "2026-06-02T09:30:00Z",
+          commit: { oid: headSha },
+        },
+      ],
+    },
+    reviews: {
+      nodes: [{ submittedAt: "2026-06-02T10:00:00Z" }],
+    },
+  });
+  assert.equal(activity.approvalsOnHead, 1);
+  assert.equal(activity.latestReviewAt, "2026-06-02T10:00:00Z");
+
+  const state = stateOf(
+    {
+      title: "Draft with stale approval",
+      baseRefName: "main",
+      state: "OPEN",
+      isDraft: true,
+      mergeable: "MERGEABLE",
+      mergeStateStatus: "BEHIND",
+      reviewDecision: null,
+      createdAt: "2026-06-01T07:00:00Z",
+      updatedAt: "2026-06-02T10:05:00Z",
+      headRefOid: headSha,
+      author: { login: OWNER, name: "Alex Doe" },
+      latestReviews: {
+        nodes: [
+          {
+            author: { login: "sam" },
+            state: "APPROVED",
+            submittedAt: "2026-06-01T08:00:00Z",
+            commit: { oid: oldSha },
+          },
+        ],
+      },
+      reviews: {
+        nodes: [
+          {
+            author: { login: "sam", avatarUrl: "https://avatars.example/sam" },
+            state: "APPROVED",
+            submittedAt: "2026-06-01T08:00:00Z",
+            commit: { oid: oldSha },
+          },
+        ],
+      },
+      viewerLatestReview: null,
+      viewerLatestReviewRequest: null,
+      requestEvents: { nodes: [] },
+      overall: { nodes: [{ commit: { statusCheckRollup: { state: "SUCCESS" } } }] },
+      commits: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes: [] } } } }] },
+    },
+    OWNER,
+  );
+  assert.equal(state.state, "draft");
+  assert.equal(state.updated_at, "2026-06-02T10:05:00Z");
+  assert.equal(state.latest_review_at, "2026-06-01T08:00:00Z");
+  assert.equal(state.approvals_on_head, 0);
 });

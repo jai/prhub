@@ -6,6 +6,7 @@ import {
   mergeOf,
   postGraphql,
   type RequestEvent,
+  reviewActivityOf,
   reviewDueAt,
   reviewRequestedAt,
   type ReviewWeek,
@@ -25,10 +26,10 @@ const REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
 const AUTHOR_LOGIN_MAX = 39;
 const AUTHOR_NAME_MAX = 100;
 const FRAGMENT = `fragment State on PullRequest {
-  title state isDraft mergeable mergeStateStatus reviewDecision createdAt
+  title state isDraft mergeable mergeStateStatus reviewDecision createdAt updatedAt headRefOid
   author { login ... on User { name } }
-  latestReviews(first: 50) { nodes { author { login } state submittedAt } }
-  reviews(last: 50) { nodes { author { login } state submittedAt } }
+  latestReviews(first: 50) { nodes { author { login } state submittedAt commit { oid } } }
+  reviews(last: 50) { nodes { author { login } state submittedAt commit { oid } } }
   viewerLatestReview { state submittedAt }
   viewerLatestReviewRequest { id }
   requestEvents: timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) { nodes {
@@ -40,6 +41,7 @@ const FRAGMENT = `fragment State on PullRequest {
 
 type StateNode = Parameters<typeof verdictOf>[0] &
   Parameters<typeof jaiReview>[0] &
+  Parameters<typeof reviewActivityOf>[0] &
   PeopleNode & {
     title: string;
     state: string;
@@ -47,6 +49,8 @@ type StateNode = Parameters<typeof verdictOf>[0] &
     mergeable: string;
     mergeStateStatus: string;
     createdAt: string;
+    updatedAt?: string | null;
+    headRefOid?: string | null;
     author: { login: string; name?: string | null } | null;
     viewerLatestReview: { state: string; submittedAt: string | null } | null;
     viewerLatestReviewRequest: { id: string } | null;
@@ -62,6 +66,9 @@ export interface PrState {
   author: string | null;
   author_name: string | null;
   created_at: string;
+  updated_at: string | null;
+  latest_review_at: string | null;
+  approvals_on_head: number;
   jai_review: string | null;
   jai_reviewed_at: string | null;
   jai_review_requested: boolean;
@@ -83,6 +90,7 @@ export function stateOf(
   const author = node.author?.login ?? "";
   const name = node.author?.name?.trim() ?? "";
   const requested = node.viewerLatestReviewRequest !== null;
+  const activity = reviewActivityOf(node);
   return {
     title: node.title,
     state,
@@ -93,6 +101,9 @@ export function stateOf(
     author: author.length > 0 && author.length <= AUTHOR_LOGIN_MAX ? author : null,
     author_name: name.length > 0 && name.length <= AUTHOR_NAME_MAX ? name : null,
     created_at: node.createdAt,
+    updated_at: node.updatedAt ?? null,
+    latest_review_at: activity.latestReviewAt,
+    approvals_on_head: activity.approvalsOnHead,
     jai_review: (mine ?? draft)?.state.toLowerCase() ?? null,
     jai_reviewed_at: (mine ?? draft)?.submittedAt ?? null,
     jai_review_requested: requested,

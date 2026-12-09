@@ -15,6 +15,8 @@
     "jaiReview": null,
     "jaiReviewedAt": null,
     "draft": false,
+    "latestReviewAt": "2026-11-06T04:00:00Z",
+    "approvalsOnHead": 0,
     "requestedAt": "2026-11-06T03:00:00Z",
     "reviewDueAt": "2026-11-09T03:00:00Z"
   },

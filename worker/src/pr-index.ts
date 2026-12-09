@@ -693,6 +693,7 @@ export class PrIndex extends DurableObject<Env> {
       list: patched.status.list,
       review: patched.status.review,
       requestedAt: patched.status.list === "review" ? patched.status.requestedAt : null,
+      draft: patched.status.draft === true,
     });
     const detailVersion = await detailVersionOf(patched);
     if (detailVersion === row.detail_version) {
@@ -946,6 +947,7 @@ export class PrIndex extends DurableObject<Env> {
       ...pr,
       list: pr.status.list,
       review: pr.status.review,
+      draft: pr.status.draft === true,
     });
   }
 
