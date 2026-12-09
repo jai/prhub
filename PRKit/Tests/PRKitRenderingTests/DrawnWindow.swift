@@ -63,17 +63,21 @@ final class DrawnWindow {
     /// The window's picture once two in a row are the same: a page's lazy rows and its bars come over a few turns of
     /// the run loop. `name`, when given, keeps the picture with the test's results.
     func picture(named name: String? = nil) async throws -> Bitmap {
-        let deadline = ContinuousClock.now + .seconds(10)
+        // Under parallel @MainActor suites and first-draw Metal warmup, a single 20 ms sleep can wait >10 s to resume
+        // on the main actor. Require at least 6 draws and a 30 s budget before declaring a window unsettled.
+        let deadline = ContinuousClock.now + .seconds(30)
         var last: Bitmap?
+        var draws = 0
         while true {
             let next = try draw()
+            draws += 1
             if let last, last.bytes == next.bitmap.bytes {
                 if let name {
                     Attachment.record(next.png, named: "\(name).png")
                 }
                 return next.bitmap
             }
-            try #require(ContinuousClock.now < deadline, "the window's picture settles")
+            try #require(draws < 6 || ContinuousClock.now < deadline, "the window's picture settles (\(draws) draws)")
             last = next.bitmap
             try await Task.sleep(for: .milliseconds(20))
         }
