@@ -138,7 +138,7 @@ struct PRFileList: View {
         }
     }
 
-    private func row(_ file: DiffRows.File) -> some View {
+    func row(_ file: DiffRows.File) -> some View {
         let isViewed = viewed.contains(file.path)
         let parts = DiffStyle.splitPath(file.path)
         return HStack(spacing: Space.sm) {

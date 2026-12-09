@@ -807,10 +807,13 @@ parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold,
   offers Copy link; the bar's also offers Share. A tap on Open in GitHub still opens it.
 - **A key line's tick:** `PRKeyLineCheck`, the circle a file's viewed mark is (`PRCheckCircle`: an empty ring, quiet,
   or a filled tick in `toneGood`), first in its heading in Key lines, 44 pt to tap; in the note it is the
-  Reviewed button (`PRKeyLineReviewedButton`), with the same circle: its word is "Reviewed" ticked or not, and only
-  the circle changes. A square is a task in someone's Markdown, never this. A ticked line's words fade to
-  `PRStyle.doneOpacity` and its controls stay, and the list says how many are reviewed. Previous and Next pass over
-  ticked lines until all are ticked. Ticks are the Worker's, by head, so each device shows the same ones and a new
+  Reviewed button (`PRKeyLineReviewedButton`), with the same circle: its word is "Reviewed" ticked or not, and when
+  reviewed its circle and label turn `toneGood` and fade with the note body text to `PRStyle.doneOpacity` in one
+  `AppMotion.swap` transition (no animation under Reduce Motion; accessible opacity floors of 0.65 body / 0.80 label
+  under Increase Contrast), moving nothing. The done ticks in Key lines rows and
+  the Files list stay at full brightness. A square is a task in someone's Markdown, never this. A ticked line's words
+  fade to `PRStyle.doneOpacity` and its controls stay, and the list says how many are reviewed. Previous and Next pass
+  over ticked lines until all are ticked. Ticks are the Worker's, by head, so each device shows the same ones and a new
   commit starts again (docs/api.md, "Reviewed key lines").
 - **A PR's checks:** each check once, as the Worker sends them (a check run again is its latest run). A name two
   workflows share says its workflow after it, quieter: "detect-changes · Test Coverage". A job's matrix legs ("visual

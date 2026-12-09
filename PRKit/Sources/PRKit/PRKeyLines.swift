@@ -509,9 +509,13 @@ struct PRKeyLineNote: View {
     let item: PRKeyLines.Item
     /// Read in the body, so the note follows a tick made in the list and a comment added to the review.
     let actions: DiffActions
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.keyLineContrastOverride) private var contrastOverride
 
     var body: some View {
         let reviewed = actions.isReviewed(item)
+        let style = PRKeyLineReviewedStyle(isReviewed: reviewed, contrast: contrastOverride ?? colorSchemeContrast)
         let added = actions.keyLineDraft.isAdded(item)
         VStack(alignment: .leading, spacing: Space.sm) {
             HStack(spacing: 0) {
@@ -524,7 +528,10 @@ struct PRKeyLineNote: View {
                 .font(.appFootnote)
                 .lineSpacing(PRStyle.bodyLineSpacing)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(reviewed ? PRStyle.doneOpacity : 1)
+                .opacity(style.bodyOpacity)
+                .transaction(value: reviewed) { transaction in
+                    PRKeyLineReviewedStyle.applyTransition(to: &transaction, reduceMotion: reduceMotion)
+                }
                 .textSelection(.enabled)
                 .accessibilityIdentifier("key-line-note")
             // Their words while all fit; then Explain's icon with the others' words; in the largest text their icons
@@ -535,6 +542,9 @@ struct PRKeyLineNote: View {
                 buttons(reviewed, added, explainIcon: true, iconOnly: false)
                 buttons(reviewed, added, explainIcon: true, iconOnly: true)
             }
+        }
+        .transaction(value: reviewed) { transaction in
+            PRKeyLineReviewedStyle.applyTransition(to: &transaction, reduceMotion: reduceMotion)
         }
         .padding([.leading, .bottom, .trailing], PRStyle.inset)
         .padding(.top, Space.xs)
@@ -599,22 +609,103 @@ struct PRKeyLineAddButton: View {
     }
 }
 
-/// A key line's tick with its word, in the note. Its word is "Reviewed" ticked or not, and only the circle says which
-/// (`PRCheckCircle`'s ring or filled tick), so a press changes no words and moves nothing (Jai, 2026-11-26: "butons
-/// can't change when you click them it should just be \"Reviewed\"").
+extension EnvironmentValues {
+    /// Internal test/proof override for `colorSchemeContrast` (which is read-only on `EnvironmentValues`).
+    @Entry var keyLineContrastOverride: ColorSchemeContrast?
+}
+
+/// State-to-style mapping for a key-line note's Reviewed state: when reviewed, the Reviewed button's circle and label
+/// turn `Color.toneGood` and fade to `PRStyle.doneOpacity` alongside the note body text in one short `AppMotion.swap`
+/// transition (no animation under Reduce Motion), moving nothing. Under Increase Contrast, neither fades below its
+/// accessible floor.
+@MainActor
+struct PRKeyLineReviewedStyle: Equatable {
+    enum ButtonTone: Equatable, Sendable {
+        case accent
+        case done
+    }
+
+    /// Accessible opacity floors when Increase Contrast (`colorSchemeContrast == .increased`) is enabled.
+    static let increasedContrastBodyOpacity = 0.65
+    static let increasedContrastButtonLabelOpacity = 0.80
+
+    let isReviewed: Bool
+    let contrast: ColorSchemeContrast
+    let buttonSymbol: String
+    let buttonTone: ButtonTone
+    let buttonLabelOpacity: Double
+    let bodyOpacity: Double
+    let accessibilityLabel: String
+    let accessibilityValue: String
+
+    init(isReviewed: Bool, contrast: ColorSchemeContrast = .standard) {
+        let highContrast = contrast == .increased
+        self.isReviewed = isReviewed
+        self.contrast = contrast
+        buttonSymbol = PRCheckCircle.symbol(isOn: isReviewed)
+        buttonTone = isReviewed ? .done : .accent
+        buttonLabelOpacity = isReviewed
+            ? (highContrast ? max(PRStyle.doneOpacity, Self.increasedContrastButtonLabelOpacity) : PRStyle.doneOpacity)
+            : 1
+        bodyOpacity = isReviewed
+            ? (highContrast ? max(PRStyle.doneOpacity, Self.increasedContrastBodyOpacity) : PRStyle.doneOpacity)
+            : 1
+        accessibilityLabel = PRKeyLineReviewedButton.title
+        accessibilityValue = isReviewed ? "checked" : "not checked"
+    }
+
+    var buttonColor: Color {
+        switch buttonTone {
+        case .accent: .accentColor
+        case .done: .toneGood
+        }
+    }
+
+    /// One short fade shared by the note body text and Reviewed button; nil when Reduce Motion is enabled.
+    static func transitionAnimation(reduceMotion: Bool) -> Animation? {
+        reduceMotion ? nil : AppMotion.swap
+    }
+
+    /// Symbol replacement animation is disabled when Reduce Motion is enabled.
+    static func usesSymbolReplace(reduceMotion: Bool) -> Bool {
+        !reduceMotion
+    }
+
+    static func applyTransition(to transaction: inout Transaction, reduceMotion: Bool) {
+        transaction.animation = transitionAnimation(reduceMotion: reduceMotion)
+        transaction.disablesAnimations = reduceMotion
+    }
+}
+
+/// A key line's tick with its word, in the note. Its word is "Reviewed" ticked or not; when reviewed, its circle and
+/// label turn `Color.toneGood` and fade to `PRStyle.doneOpacity` in place so nothing moves or resizes.
 struct PRKeyLineReviewedButton: View {
     static let title = "Reviewed"
 
     let isReviewed: Bool
     var iconOnly = false
     let toggle: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.keyLineContrastOverride) private var contrastOverride
 
     var body: some View {
-        Button(Self.title, systemImage: PRCheckCircle.symbol(isOn: isReviewed), action: toggle)
-            .buttonStyle(PRButtonStyle(.secondary, iconOnly: iconOnly))
-            .contentTransition(.symbolEffect(.replace))
-            .accessibilityLabel(Self.title)
-            .accessibilityValue(isReviewed ? "checked" : "not checked")
-            .accessibilityIdentifier("key-line-note-reviewed")
+        let style = PRKeyLineReviewedStyle(isReviewed: isReviewed, contrast: contrastOverride ?? colorSchemeContrast)
+        Button(action: toggle) {
+            Label(Self.title, systemImage: style.buttonSymbol)
+                .foregroundStyle(style.buttonColor)
+                .opacity(style.buttonLabelOpacity)
+                .contentTransition(
+                    PRKeyLineReviewedStyle.usesSymbolReplace(reduceMotion: reduceMotion)
+                        ? .symbolEffect(.replace) : .identity
+                )
+                .transaction(value: isReviewed) { transaction in
+                    PRKeyLineReviewedStyle.applyTransition(to: &transaction, reduceMotion: reduceMotion)
+                }
+        }
+        .buttonStyle(PRButtonStyle(.secondary, iconOnly: iconOnly))
+        .accessibilityLabel(style.accessibilityLabel)
+        .accessibilityValue(style.accessibilityValue)
+        .accessibilityIdentifier("key-line-note-reviewed")
     }
 }

@@ -216,9 +216,9 @@ struct PRKeyLineRowRenderingTests {
     }
 }
 
-/// The note's Reviewed button, drawn off screen ticked and not. Its words are the same either way and only its circle
-/// changes (Jai, 2026-11-26: "butons can't change when you click them it should just be \"Reviewed\""). It read
-/// "Mark reviewed" until ticked and "Reviewed" after, so a press changed its words and its width.
+/// The note's Reviewed button, drawn off screen ticked and not. Its words stay "Reviewed" in both states so nothing
+/// moves or resizes; when reviewed, its circle and label turn `Color.toneGood` and fade to `PRStyle.doneOpacity`
+/// while the pill's ground and border remain unchanged.
 @MainActor
 struct PRKeyLineReviewedButtonRenderingTests {
     private static let scale: CGFloat = 2
@@ -235,27 +235,74 @@ struct PRKeyLineReviewedButtonRenderingTests {
     }
 
     @Test(arguments: [ColorScheme.light, .dark])
-    func aPressChangesTheCircleAndNoWords(_ scheme: ColorScheme) throws {
+    func markingReviewedKeepsSizeAndFadesCircleAndLabelInGreen(_ scheme: ColorScheme) throws {
         let open = try render(isReviewed: false, in: scheme)
         let ticked = try render(isReviewed: true, in: scheme)
+        let unmarked = try render(isReviewed: false, in: scheme)
         #expect(open.width == ticked.width && open.height == ticked.height, "the same size ticked or not")
+        #expect(open.width == unmarked.width && open.height == unmarked.height, "same size after un-marking")
+        let restored = (0 ..< open.height).allSatisfy { row in
+            (0 ..< open.width).allSatisfy { open[$0, row].distance(to: unmarked[$0, row]) < 12 }
+        }
+        #expect(restored, "un-marking reverses to the initial appearance")
         guard open.width == ticked.width, open.height == ticked.height else { return }
 
-        // The columns where the two pictures differ: the circle's, and no others.
+        // Both the leading circle and the trailing "Reviewed" word change in place.
         let changed = (0 ..< open.width).filter { column in
             (0 ..< open.height).contains { open[column, $0].distance(to: ticked[column, $0]) >= 24 }
         }
-        let first = try #require(changed.first, "a ticked button looks ticked"), last = try #require(changed.last)
-        // The circle is as tall as the footnote's line at most, and leads; the words after it are far wider.
-        let circle = Int(PRStyle.controlHeight * Self.scale)
-        #expect(last - first < circle, "only the circle changes: columns \(first) to \(last) of \(open.width)")
-        #expect(last < open.width / 2, "and it leads the words, which stay: columns \(first) to \(last)")
+        let first = try #require(changed.first, "a ticked button looks ticked")
+        let last = try #require(changed.last)
+        #expect(first < open.width / 2, "the leading circle changes: columns \(first) to \(last) of \(open.width)")
+        #expect(last > open.width / 2, "the trailing Reviewed label also changes: columns \(first) to \(last) of \(open.width)")
+
+        let edge = Int(Space.sm * Self.scale)
+        #expect(open[edge + 1, edge + 1].isNear(ticked[edge + 1, edge + 1]), "pill surface corner stays at full opacity")
+        #expect(open[0, 0].isNear(ticked[0, 0]) && open[open.width - 1, open.height - 1].isNear(ticked[open.width - 1, open.height - 1]))
+
+        #if os(iOS)
+            assertFadedGreenOnCircleAndLabel(ticked, edge: edge, in: scheme)
+        #endif
     }
 
+    #if os(iOS)
+        private func assertFadedGreenOnCircleAndLabel(_ ticked: Bitmap, edge: Int, in scheme: ColorScheme) {
+            var environment = EnvironmentValues()
+            environment.colorScheme = scheme
+            let card = Color.groundCard.resolve(in: environment)
+            let fill = Color.groundFill.resolve(in: environment).composited(over: card)
+            let fullGreen = Color.toneGood.resolve(in: environment)
+            let fadedGreen = Pixel(
+                Color.Resolved(
+                    red: fullGreen.red, green: fullGreen.green, blue: fullGreen.blue,
+                    opacity: Float(PRStyle.doneOpacity)
+                ).composited(over: fill)
+            )
+            let fullGreenPixel = Pixel(fullGreen)
+            let fillPixel = Pixel(fill)
+
+            let midX = ticked.width / 2
+            let circleFaded = (edge ..< midX).count { column in
+                (edge ..< ticked.height - edge).contains { ticked[column, $0].distance(to: fadedGreen) <= 28 }
+            }
+            let labelFaded = (midX ..< ticked.width - edge).count { column in
+                (edge ..< ticked.height - edge).contains { ticked[column, $0].distance(to: fadedGreen) <= 28 }
+            }
+            let fullBright = (edge ..< ticked.width - edge).count { column in
+                (edge ..< ticked.height - edge).contains { ticked[column, $0].distance(to: fullGreenPixel) <= 18 }
+            }
+            #expect(circleFaded >= 4, "reviewed circle turns faded toneGood (\(fadedGreen)): \(circleFaded) cols")
+            #expect(labelFaded >= 4, "reviewed label turns faded toneGood (\(fadedGreen)): \(labelFaded) cols")
+            #expect(fullBright == 0, "reviewed button label is faded, not full-brightness toneGood: \(fullBright)")
+            #expect(fadedGreen.distance(to: fillPixel) >= 40, "faded green remains clearly distinguishable from fill")
+        }
+    #endif
+
     /// In the largest text the button is its circle alone; ticked or not it is the same size there too.
-    @Test func theCircleAloneIsTheSameSizeTickedOrNot() throws {
-        let open = try render(isReviewed: false, iconOnly: true, in: .dark)
-        let ticked = try render(isReviewed: true, iconOnly: true, in: .dark)
+    @Test(arguments: [ColorScheme.light, .dark])
+    func theCircleAloneIsTheSameSizeTickedOrNot(_ scheme: ColorScheme) throws {
+        let open = try render(isReviewed: false, iconOnly: true, in: scheme)
+        let ticked = try render(isReviewed: true, iconOnly: true, in: scheme)
         #expect(open.width == ticked.width && open.height == ticked.height)
     }
 }
