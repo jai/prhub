@@ -93,4 +93,79 @@ struct PRHubOpenLinkTests {
             #expect(setup.code == "7KQ2M9XA")
         }
     #endif
+
+    /// Guards the XcodeGen manifest (`app/project.yml`) that generates `PRHub/Info.plist`: Release (iOS + macOS) and
+    /// iOS Debug must keep the shipping `prhub` / `prhub-pr` URL schemes, while macOS Debug isolates onto
+    /// `prhub-debug` / `prhub-pr-debug` so local builds never compete with `/Applications/PRHub.app` in LaunchServices.
+    @Test func projectSpecKeepsShippingURLSchemesForReleaseAndIsolatesMacDebug() throws {
+        var repo = URL(filePath: #filePath)
+        for _ in 0 ..< 4 {
+            repo.deleteLastPathComponent()
+        }
+        let spec = try String(contentsOf: repo.appending(path: "app/project.yml"), encoding: .utf8)
+        let lines = spec.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+
+        let prHubTarget = Self.yamlBlock(in: lines, header: "  PRHub:", indent: 2)
+        #expect(!prHubTarget.isEmpty, "PRHub target present in app/project.yml")
+
+        let urlTypes = Self.yamlBlock(in: prHubTarget, header: "        CFBundleURLTypes:", indent: 8)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+        #expect(urlTypes.contains("- CFBundleURLName: setup"))
+        #expect(urlTypes.contains("CFBundleURLSchemes: [$(PRHUB_URL_SCHEME)]"))
+        #expect(urlTypes.contains("- CFBundleURLName: pull-request"))
+        #expect(urlTypes.contains("CFBundleURLSchemes: [$(PRHUB_PR_URL_SCHEME)]"))
+
+        let configs = Self.yamlBlock(in: prHubTarget, header: "      configs:", indent: 6)
+        let release = Self.yamlMap(in: Self.yamlBlock(in: configs, header: "        Release:", indent: 8))
+        let debug = Self.yamlMap(in: Self.yamlBlock(in: configs, header: "        Debug:", indent: 8))
+
+        #expect(release["PRHUB_URL_SCHEME"] == PRHubFeedbackLink.scheme)
+        #expect(release["PRHUB_PR_URL_SCHEME"] == PRHubOpenLink.scheme)
+        #expect(
+            release["PRHUB_URL_SCHEME[sdk=macosx*]"] == nil
+                || release["PRHUB_URL_SCHEME[sdk=macosx*]"] == PRHubFeedbackLink.scheme
+        )
+        #expect(
+            release["PRHUB_PR_URL_SCHEME[sdk=macosx*]"] == nil
+                || release["PRHUB_PR_URL_SCHEME[sdk=macosx*]"] == PRHubOpenLink.scheme
+        )
+
+        #expect(debug["PRHUB_URL_SCHEME"] == PRHubFeedbackLink.scheme)
+        #expect(debug["PRHUB_PR_URL_SCHEME"] == PRHubOpenLink.scheme)
+        #expect(debug["PRHUB_URL_SCHEME[sdk=macosx*]"] == PRHubFeedbackLink.debugScheme)
+        #expect(debug["PRHUB_PR_URL_SCHEME[sdk=macosx*]"] == PRHubOpenLink.debugScheme)
+    }
+
+    private static func yamlBlock(in lines: [String], header: String, indent: Int) -> [String] {
+        guard let start = lines.firstIndex(where: { $0 == header }) else {
+            return []
+        }
+        var block: [String] = []
+        for line in lines[(start + 1)...] {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty || trimmed.hasPrefix("#") {
+                continue
+            }
+            let leadingSpaces = line.prefix(while: { $0 == " " }).count
+            if leadingSpaces <= indent {
+                break
+            }
+            block.append(line)
+        }
+        return block
+    }
+
+    private static func yamlMap(in lines: [String]) -> [String: String] {
+        var result: [String: String] = [:]
+        for line in lines {
+            let parts = line.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else {
+                continue
+            }
+            let key = parts[0].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            let value = parts[1].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            result[key] = value
+        }
+        return result
+    }
 }
