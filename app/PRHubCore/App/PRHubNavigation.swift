@@ -112,8 +112,14 @@ public final class PRHubNavigation {
         selectedTab = .prs
     }
 
-    /// A tapped push of a feedback chat: Feedback, on that chat. Each tap is a new request, so the same chat's next
-    /// push opens it again.
+    /// Opens the Feedback tab (or Feedback window on macOS) at its list, clearing any prior deep-linked chat.
+    func showFeedback() {
+        feedbackChat = nil
+        selectedTab = .feedback
+    }
+
+    /// A tapped push or deep link of a feedback chat: Feedback, on that chat. Each call mints a fresh request, so
+    /// re-opening the same chat navigates to it again.
     func showFeedbackChat(_ chat: String) {
         feedbackChat = FeedbackOpenRequest(chat: chat)
         selectedTab = .feedback

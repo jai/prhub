@@ -44,6 +44,8 @@ public final class PRHubEnvironment {
     @ObservationIgnored public let feedbackDevices = PRHubFeedbackDevices()
     /// The last word to `feedbackDevices`, so a move to a path and a move off it reach it in order.
     @ObservationIgnored private var feedbackDevicesMove: Task<Void, Never>?
+    /// A `prhub://feedback` link that arrived before the Worker config was read on cold launch.
+    @ObservationIgnored private var pendingFeedbackLink: PRHubFeedbackLink?
     /// Anonymous usage events, and Settings' switch for them.
     public let usage: UsageAnalytics
     @ObservationIgnored private let storage: PRHubStorage
@@ -362,6 +364,7 @@ public final class PRHubEnvironment {
         guard !connection.isPaired else {
             return
         }
+        pendingFeedbackLink = nil
         prs.forgetEverything()
         alertPermission.forgetDecline()
         forgetFeedback()
@@ -387,6 +390,35 @@ public final class PRHubEnvironment {
             return
         }
         navigation.showFeedbackChat(chat)
+    }
+
+    /// Opens a `prhub://feedback` or `prhub://feedback/<chat_id>` deep link. Queues the link until `becameActive()`
+    /// reads the Worker config on cold launch.
+    @discardableResult
+    public func openFeedbackLink(_ url: URL) -> Bool {
+        guard let destination = PRHubFeedbackLink(url) else {
+            return false
+        }
+        guard !isSample, connection.isPaired, sample == nil else {
+            return true
+        }
+        if connection.config == nil {
+            pendingFeedbackLink = destination
+            return true
+        }
+        applyFeedbackLink(destination)
+        return true
+    }
+
+    private func applyFeedbackLink(_ destination: PRHubFeedbackLink) {
+        guard !isSample, connection.isPaired, sample == nil, connection.config?.isOn(.feedback) == true else {
+            return
+        }
+        if let chatID = destination.chatID {
+            navigation.showFeedbackChat(chatID)
+        } else {
+            navigation.showFeedback()
+        }
     }
 
     /// The Feedback whose chats badge its tab and the Mac's toolbar button: none while no Worker is paired or it serves
@@ -424,6 +456,10 @@ public final class PRHubEnvironment {
         update.check(connection.config)
         sendPrefetchReports()
         followFeedbackPath()
+        if let pending = pendingFeedbackLink {
+            pendingFeedbackLink = nil
+            applyFeedbackLink(pending)
+        }
         // A registration with FeedbackKit that failed goes again.
         Task { await feedbackDevices.retry() }
         // Beside the sync: every alert still in Notification Center opens its PR from the phone.

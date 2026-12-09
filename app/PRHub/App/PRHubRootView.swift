@@ -71,6 +71,9 @@ struct PRHubRootView: View {
             if environment.openPullRequestLink(url) {
                 return
             }
+            if environment.openFeedbackLink(url) {
+                return
+            }
             guard (try? SetupLink.parse(url.absoluteString)) != nil else {
                 return
             }
