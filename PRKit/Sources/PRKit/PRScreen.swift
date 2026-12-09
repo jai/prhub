@@ -277,6 +277,36 @@ private extension View {
             .keyboardShortcut("s", modifiers: [.command, .option])
         }
     }
+
+    struct MacNextPullRequestAction: Equatable {
+        let target: PullRequestRef
+        let perform: @MainActor () -> Void
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.target == rhs.target
+        }
+    }
+
+    extension FocusedValues {
+        @Entry var nextPullRequestAction: MacNextPullRequestAction?
+    }
+
+    /// Pull Request → Next PR (⌘]) synchronized with the active PRs window.
+    public struct MacPullRequestCommands: Commands {
+        @FocusedValue(\.nextPullRequestAction) private var nextPullRequest
+
+        public init() {}
+
+        public var body: some Commands {
+            CommandMenu("Pull Request") {
+                Button("Next PR") {
+                    nextPullRequest?.perform()
+                }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(nextPullRequest == nil)
+            }
+        }
+    }
 #endif
 
 private struct AskHydrationKey: Hashable {

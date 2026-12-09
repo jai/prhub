@@ -281,6 +281,40 @@ public enum HandednessPolicy {
         isCompactWidth || verticalToolbarEdge != nil
     }
 
+    /// Whether the PR page anchors the bottom `PRThumbTriageBar` (Review, Merge, Approve, Ask AI, Next PR).
+    /// Shown only on compact foldable outer displays (`<= 370×600pt` on iOS, portrait or landscape, in compact width);
+    /// hidden on standard tall iPhones (portrait or landscape), iPad (full, split, Slide Over), and macOS, where
+    /// Review, Approve, Merge, and Ask AI already live in-page or in the toolbar and Next PR lives in the toolbar.
+    public static func showsThumbTriageBar(
+        isMac: Bool,
+        isRegularWidth: Bool,
+        width: Double,
+        height: Double
+    ) -> Bool {
+        guard !isMac, !isRegularWidth, width > 0, height > 0 else {
+            return false
+        }
+        return PRLayoutGeometry.isCompactOuterDisplay(width: width, height: height)
+    }
+
+    /// Whether the PR toolbar shows the lightweight `Next PR` button instead of `PRThumbTriageBar`.
+    /// Keeps `Next PR` directly reachable on every non-outer layout whenever another PR exists in the queue,
+    /// without duplicating the control on compact outer displays where `PRThumbTriageBar` already holds it.
+    public static func showsNextPRToolbarButton(
+        isMac: Bool,
+        isRegularWidth: Bool,
+        width: Double,
+        height: Double,
+        hasNextPR: Bool
+    ) -> Bool {
+        hasNextPR && !showsThumbTriageBar(
+            isMac: isMac,
+            isRegularWidth: isRegularWidth,
+            width: width,
+            height: height
+        )
+    }
+
     /// Whether the system vertical toolbar rail sits on the same edge as the user's primary thumb.
     public static func verticalRailMatchesThumb(
         handedness: Handedness,

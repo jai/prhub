@@ -146,6 +146,27 @@ public final class PRKitController {
         navigation.popToRoot()
     }
 
+    /// The next PR ref after the currently shown PR description screen, or `nil` when at the list, on a diff, or on
+    /// the last PR in the queue.
+    var nextPullRequestOnScreen: PullRequestRef? {
+        guard case let .pullRequest(session) = navigation.routes.last else {
+            return nil
+        }
+        return navigation.nextPR(after: session.ref, fallbackRows: model.rows)
+    }
+
+    /// Replaces the currently shown PR description screen with the next PR in the active queue so Back still returns
+    /// to the list. Returns `false` when not on a PR description screen or already on the last PR in the queue.
+    @discardableResult
+    func openNextPullRequestOnScreen() -> Bool {
+        guard let nextRef = nextPullRequestOnScreen else {
+            return false
+        }
+        let nextSession = model.session(for: nextRef, source: .list)
+        navigation.routes = PRRoute.opening(nextSession, showsDiff: false)
+        return true
+    }
+
     /// PRHub's Disconnect: the rows, the mirror's files, the answers and the filter, so another Worker's PRs start
     /// from nothing.
     public func forgetEverything() {

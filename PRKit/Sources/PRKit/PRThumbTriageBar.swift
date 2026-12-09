@@ -2,10 +2,10 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// Thumb-zone primary triage bar anchored at the foot of a PR's page.
-/// Aligns controls to the user's chosen `Handedness` edge (trailing for right-handed, leading for left-handed)
-/// and adapts cleanly across compact folded displays, iPhone Duo vertical toolbar rails, unfolded split view,
-/// iPad, and macOS without overflowing.
+/// Thumb-zone primary triage bar anchored at the foot of a PR's page on compact foldable outer displays
+/// (gated by `HandednessPolicy.showsThumbTriageBar`). Aligns controls to the user's chosen `Handedness` edge
+/// (trailing for right-handed, leading for left-handed) and adapts cleanly beside vertical toolbar rails
+/// without overflowing.
 struct PRThumbTriageBar: View {
     let session: PRSession
     let detail: PullRequestDetail

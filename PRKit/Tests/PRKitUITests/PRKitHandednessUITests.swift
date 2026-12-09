@@ -18,31 +18,14 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         try await super.tearDown()
     }
 
-    func testHandednessSwitchAdaptsThumbTriageBarNextPRAndDiffControls() {
+    func testHandednessSwitchDiffControlsNextPRAndBarAbsenceOnStandardLayouts() {
         launch()
         let toggle = app.buttons["pr-handedness-toggle"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 15), "toolbar handedness toggle exists")
         XCTAssertEqual(toggle.label, "Switch to Left-handed")
 
         openCheckout()
-        let reviewButton = app.buttons["pr-triage-review-changes"].firstMatch
-        let askButton = app.buttons["pr-triage-ask"].firstMatch
-        let nextButton = app.buttons["pr-triage-next-pr"].firstMatch
-        XCTAssertTrue(reviewButton.waitForExistence(timeout: 5), "thumb triage Review button")
-        XCTAssertTrue(askButton.waitForExistence(timeout: 5), "thumb triage Ask AI button")
-        XCTAssertTrue(nextButton.waitForExistence(timeout: 5), "thumb triage Next PR button")
-
-        // Right-handed: primary Review action sits closest to the trailing (right) thumb edge.
-        XCTAssertGreaterThan(
-            reviewButton.frame.minX,
-            askButton.frame.minX,
-            "right-handed places Review to the right of Ask AI"
-        )
-        XCTAssertGreaterThan(
-            askButton.frame.minX,
-            nextButton.frame.minX,
-            "right-handed places Ask AI to the right of Next PR"
-        )
+        assertThumbTriageBarAbsentAndActionsReachable()
         recordScreenshot("handedness-pr-right")
 
         // Switch to Left-handed via Settings and verify persistence back on the PRs tab.
@@ -52,17 +35,13 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         leftSegment.tap()
         app.go(to: .prs)
 
-        XCTAssertTrue(reviewButton.waitForExistence(timeout: 5), "selected PR stays open after Settings switch")
-        XCTAssertTrue(waitFor { reviewButton.frame.maxX < askButton.frame.maxX }, "left-handed mirrors Review to leading edge")
-        XCTAssertLessThan(
-            askButton.frame.minX,
-            nextButton.frame.minX,
-            "left-handed places Ask AI to the left of Next PR"
-        )
+        let reviewChanges = app.buttons["pr-review-changes"].firstMatch
+        XCTAssertTrue(reviewChanges.waitForExistence(timeout: 5), "selected PR stays open after Settings switch")
+        assertThumbTriageBarAbsentAndActionsReachable()
         recordScreenshot("handedness-pr-left")
 
         // Open the diff in Left-handed mode and verify the floating panel button sits on the leading (left) half.
-        reviewButton.tap()
+        reviewChanges.tap()
         let panelButton = app.buttons["diff-files"].firstMatch
         XCTAssertTrue(panelButton.waitForExistence(timeout: 5), "diff floating panel button exists")
         if !app.isWide, app.buttons["key-lines-context-100"].waitForExistence(timeout: 3) {
@@ -77,9 +56,10 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         )
         recordScreenshot("handedness-diff-left")
 
-        // Return to the PR and advance cleanly to the next PR in the queue.
+        // Return to the PR and advance cleanly via the Next PR toolbar button.
         app.back()
-        XCTAssertTrue(nextButton.waitForExistence(timeout: 5), "back on PR page with Next PR ready")
+        let nextButton = app.buttons["pr-next"].firstMatch
+        XCTAssertTrue(nextButton.waitForExistence(timeout: 5), "back on PR page with toolbar Next PR ready")
         let previousRef = app.staticTexts["pr-reference"].firstMatch.label
         nextButton.tap()
         XCTAssertTrue(
@@ -87,7 +67,7 @@ final class PRKitHandednessUITests: PRHubUITestCase {
                 let current = self.app.staticTexts["pr-reference"].firstMatch
                 return current.exists && current.label != previousRef
             },
-            "Next PR advances to the next pull request in the queue"
+            "toolbar Next PR advances to the next pull request in the queue"
         )
     }
 
@@ -100,6 +80,7 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
         XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
+        assertThumbTriageBarAbsentAndActionsReachable()
 
         let window = app.windows.firstMatch.frame
         let listRow = app.buttons["pr-row-review-\(checkoutRef)"].firstMatch
@@ -122,6 +103,7 @@ final class PRKitHandednessUITests: PRHubUITestCase {
             window.midX + 80,
             "left-handed split view places active PR detail on the leading side"
         )
+        assertThumbTriageBarAbsentAndActionsReachable()
         recordScreenshot("split-pane-left")
     }
 
@@ -137,8 +119,9 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 15), "full-width PR Queue in unfolded portrait")
         row.tap()
 
-        let reviewButton = app.buttons["pr-triage-review-changes"].firstMatch
+        let reviewButton = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(reviewButton.waitForExistence(timeout: 5), "focused single-pane PR detail opens")
+        assertThumbTriageBarAbsentAndActionsReachable()
         let queueToggle = app.buttons["pr-split-queue-toggle"].firstMatch
         XCTAssertTrue(queueToggle.waitForExistence(timeout: 5), "collapsible overlay Queue toggle appears in unfolded portrait")
         recordScreenshot("unfolded-portrait-focused-pr")
@@ -160,7 +143,21 @@ final class PRKitHandednessUITests: PRHubUITestCase {
             },
             "rotating to unfolded landscape expands side-by-side Queue + PR Detail while preserving selected PR"
         )
+        assertThumbTriageBarAbsentAndActionsReachable()
         recordScreenshot("unfolded-landscape-split")
+    }
+
+    private func assertThumbTriageBarAbsentAndActionsReachable() {
+        XCTAssertFalse(app.otherElements["pr-thumb-triage-bar"].exists, "thumb triage bar stays absent off outer display")
+        XCTAssertFalse(app.buttons["pr-triage-review-changes"].exists, "triage Review button absent off outer display")
+        XCTAssertFalse(app.buttons["pr-triage-approve"].exists, "triage Approve button absent off outer display")
+        XCTAssertFalse(app.buttons["pr-triage-ask"].exists, "triage Ask AI button absent off outer display")
+        XCTAssertFalse(app.buttons["pr-triage-next-pr"].exists, "triage Next PR button absent off outer display")
+
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5), "in-page Review changes reachable")
+        XCTAssertTrue(app.buttons["pr-review-approve"].firstMatch.waitForExistence(timeout: 5), "in-page Approve reachable")
+        XCTAssertTrue(app.buttons["pr-ask"].firstMatch.waitForExistence(timeout: 5), "toolbar Ask AI reachable")
+        XCTAssertTrue(app.buttons["pr-next"].firstMatch.waitForExistence(timeout: 5), "toolbar Next PR reachable")
     }
 
     private func launch(_ arguments: [String] = []) {

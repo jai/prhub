@@ -30,6 +30,9 @@ struct PRDescriptionView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
     @Environment(\.prReferenceDate) private var referenceDate
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
     private static let descriptionEditor = "description-editor"
     private static let pendingList = "pending-list"
@@ -47,10 +50,6 @@ struct PRDescriptionView: View {
 
     private var folds: FoldSet {
         session.folds
-    }
-
-    private var showsTriageBar: Bool {
-        action == nil && session.openText(for: .description).wrappedValue == nil
     }
 
     var body: some View {
@@ -75,6 +74,20 @@ struct PRDescriptionView: View {
                 }
             #endif
         }
+        .toolbar {
+            if showsNextPRToolbarButton, let nextAction = nextPullRequestAction {
+                ToolbarItem(placement: .primaryAction) {
+                    Button(action: nextAction) {
+                        Label("Next PR", systemImage: AppIcon.nextPullRequest.symbol)
+                    }
+                    #if os(macOS)
+                    .help("Next PR (⌘])")
+                    #endif
+                    .accessibilityLabel("Next PR")
+                    .accessibilityIdentifier("pr-next")
+                }
+            }
+        }
         .animation(AppMotion.fold, value: showsTriageBar)
         .environment(\.compactViewport, compactViewport)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { nextSize in
@@ -82,43 +95,6 @@ struct PRDescriptionView: View {
                 viewportSize = nextSize
             }
         }
-    }
-
-    @ViewBuilder private var triageContainer: some View {
-        #if os(macOS)
-            VStack(spacing: 0) {
-                page
-                if showsTriageBar {
-                    thumbTriageBar
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
-            }
-        #else
-            page
-                .safeAreaBar(edge: .bottom) {
-                    if showsTriageBar {
-                        thumbTriageBar
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-        #endif
-    }
-
-    private var thumbTriageBar: some View {
-        let nextAction: (() -> Void)? = opener?.nextPullRequest(after: session.ref) != nil
-            ? { _ = opener?.openNext(after: session.ref) }
-            : nil
-        return PRThumbTriageBar(
-            session: session,
-            detail: detail,
-            onReviewChanges: reviewChanges,
-            onApprove: {
-                withAnimation(AppMotion.fold) {
-                    action = action == .approve ? nil : .approve
-                }
-            },
-            onNextPR: nextAction
-        )
     }
 
     /// The whole of the box that is open, its buttons included, above the keyboard.
@@ -444,4 +420,84 @@ struct PRDescriptionView: View {
 extension EnvironmentValues {
     /// Fixed reference clock instant for deterministic header rendering tests; `nil` reads the live clock.
     @Entry var prReferenceDate: Date?
+}
+
+private extension PRDescriptionView {
+    var isMacPlatform: Bool {
+        #if os(macOS)
+            true
+        #else
+            false
+        #endif
+    }
+
+    var isRegularHorizontalWidth: Bool {
+        #if os(macOS)
+            true
+        #else
+            sizeClass == .regular
+        #endif
+    }
+
+    var showsTriageBarForLayout: Bool {
+        HandednessPolicy.showsThumbTriageBar(
+            isMac: isMacPlatform,
+            isRegularWidth: isRegularHorizontalWidth,
+            width: viewportSize.width,
+            height: viewportSize.height
+        )
+    }
+
+    var showsTriageBar: Bool {
+        showsTriageBarForLayout
+            && action == nil
+            && session.openText(for: .description).wrappedValue == nil
+    }
+
+    var nextPullRequestAction: (() -> Void)? {
+        guard opener?.nextPullRequest(after: session.ref) != nil else {
+            return nil
+        }
+        return { _ = opener?.openNext(after: session.ref) }
+    }
+
+    var showsNextPRToolbarButton: Bool {
+        HandednessPolicy.showsNextPRToolbarButton(
+            isMac: isMacPlatform,
+            isRegularWidth: isRegularHorizontalWidth,
+            width: viewportSize.width,
+            height: viewportSize.height,
+            hasNextPR: nextPullRequestAction != nil
+        )
+    }
+
+    @ViewBuilder var triageContainer: some View {
+        #if os(macOS)
+            page
+        #else
+            page
+                .safeAreaBar(edge: .bottom) {
+                    if showsTriageBar {
+                        thumbTriageBar
+                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+        #endif
+    }
+
+    #if os(iOS)
+        var thumbTriageBar: some View {
+            PRThumbTriageBar(
+                session: session,
+                detail: detail,
+                onReviewChanges: reviewChanges,
+                onApprove: {
+                    withAnimation(AppMotion.fold) {
+                        action = action == .approve ? nil : .approve
+                    }
+                },
+                onNextPR: nextPullRequestAction
+            )
+        }
+    #endif
 }

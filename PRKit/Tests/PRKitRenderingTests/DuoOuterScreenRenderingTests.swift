@@ -71,12 +71,139 @@ struct DuoOuterScreenRenderingTests {
         .environment(\.duoVerticalToolbarEdge, handedness == .right ? .trailing : .leading)
         .environment(\.pullRequestOpener, opener)
         .environment(\.loadsAuthorAvatars, false)
+        #if os(iOS)
+            .environment(\.horizontalSizeClass, .compact)
+        #endif
 
         let window = try DrawnWindow(view, size: Self.outerCanvasSize, in: scheme, textSize: textSize)
         defer { window.close() }
         let bitmap = try await window.picture(named: proofName)
         #expect(bitmap.width > 0 && bitmap.height > 0)
         verifyNoHorizontalOverflow(in: window, context: proofName)
+    }
+
+    @Test func thumbTriageBarRendersOnlyOnCompactOuterDisplayAndStaysAbsentOnWiderLayouts() async throws {
+        let detail = try PRSamplePage.detail(
+            opened: .now.addingTimeInterval(-3 * 86400),
+            tickets: [PRSamplePage.ticket],
+            body: "## Summary\nAdds a retry button when payment checkout fails so shoppers can recover cleanly."
+        )
+        let (session, _) = try await PRSamplePage.session(detail)
+        let nextRef = PullRequestRef(repo: "acme/api", number: 88)
+        let opener = PullRequestOpener(
+            model: session.model,
+            stack: PRStack(show: { _ in }, back: {}, backFromPullRequest: {}, leaveDiff: {}),
+            nextInQueue: { _ in nextRef },
+            replaceWithPullRequest: { _ in }
+        )
+
+        let sample = DescriptionRenderSample(session: session, detail: detail, opener: opener)
+
+        #if os(iOS)
+            // Compact foldable outer display -> PRThumbTriageBar is anchored at the bottom and mirrors with handedness.
+            let outerRight = try await renderPRDescription(
+                sample, size: Self.outerCanvasSize, isRegularWidth: false, handedness: .right,
+                name: "triage-bar-present-outer-right"
+            )
+            let outerLeft = try await renderPRDescription(
+                sample, size: Self.outerCanvasSize, isRegularWidth: false, handedness: .left,
+                name: "triage-bar-present-outer-left"
+            )
+            #expect(outerRight.extraBottomInset >= 40, "compact outer display anchors PRThumbTriageBar at the bottom")
+            #expect(
+                bottomBandChangedPixels(outerRight.bitmap, outerLeft.bitmap) > 200,
+                "compact outer display triage bar shifts controls across the bottom edge when handedness flips"
+            )
+
+            // Standard iPhone, iPad Slide Over, and wide iPad -> PRThumbTriageBar is absent.
+            let absentLayouts: [(CGSize, Bool, String)] = [
+                (CGSize(width: 393, height: 852), false, "triage-bar-absent-iphone"),
+                (CGSize(width: 320, height: 1024), false, "triage-bar-absent-ipad-slideover"),
+                (CGSize(width: 1024, height: 768), true, "triage-bar-absent-ipad-wide"),
+            ]
+            for (size, isRegular, label) in absentLayouts {
+                let right = try await renderPRDescription(
+                    sample, size: size, isRegularWidth: isRegular, handedness: .right, name: "\(label)-right"
+                )
+                let left = try await renderPRDescription(
+                    sample, size: size, isRegularWidth: isRegular, handedness: .left, name: "\(label)-left"
+                )
+                #expect(right.extraBottomInset <= 1, "\(label): no bottom PRThumbTriageBar inset (\(right.extraBottomInset))")
+                #expect(
+                    bottomBandChangedPixels(right.bitmap, left.bitmap) == 0,
+                    "\(label): bottom band is unchanged by handedness when PRThumbTriageBar is absent"
+                )
+            }
+        #else
+            // macOS wide & narrow windows -> PRThumbTriageBar is always absent.
+            for (size, label) in [
+                (CGSize(width: 1200, height: 800), "triage-bar-absent-mac-wide"),
+                (CGSize(width: 720, height: 480), "triage-bar-absent-mac-narrow"),
+            ] {
+                let right = try await renderPRDescription(
+                    sample, size: size, isRegularWidth: true, handedness: .right, name: "\(label)-right"
+                )
+                let left = try await renderPRDescription(
+                    sample, size: size, isRegularWidth: true, handedness: .left, name: "\(label)-left"
+                )
+                #expect(right.bitmap.bytes == left.bitmap.bytes, "\(label): no bottom triage bar rendered on macOS")
+            }
+        #endif
+    }
+
+    private struct DescriptionRenderSample {
+        let session: PRSession
+        let detail: PullRequestDetail
+        let opener: PullRequestOpener
+    }
+
+    private func renderPRDescription(
+        _ sample: DescriptionRenderSample,
+        size: CGSize,
+        isRegularWidth: Bool,
+        handedness: Handedness,
+        name: String
+    ) async throws -> (bitmap: Bitmap, extraBottomInset: CGFloat) {
+        let base = NavigationStack {
+            PRDescriptionView(session: sample.session, detail: sample.detail, showDiff: {}, reviewChanges: {})
+                .navigationTitle(sample.session.label)
+                .inlineNavigationTitle()
+                .scrollIndicators(.hidden)
+        }
+        .environment(\.handedness, handedness)
+        .environment(\.pullRequestOpener, sample.opener)
+        .environment(\.loadsAuthorAvatars, false)
+        #if os(iOS)
+            let view = base.environment(\.horizontalSizeClass, isRegularWidth ? .regular : .compact)
+        #else
+            let view = base
+        #endif
+        let window = try DrawnWindow(view, size: size, in: .dark)
+        defer { window.close() }
+        let bitmap = try await window.picture(named: name)
+        #if os(iOS)
+            let scroll = try #require(
+                window.views(UIScrollView.self).max { $0.bounds.height < $1.bounds.height }
+            )
+            let extraBottom = scroll.adjustedContentInset.bottom - window.window.safeAreaInsets.bottom
+            return (bitmap, extraBottom)
+        #else
+            return (bitmap, 0)
+        #endif
+    }
+
+    private func bottomBandChangedPixels(_ first: Bitmap, _ second: Bitmap) -> Int {
+        guard first.width == second.width, first.height == second.height else {
+            return -1
+        }
+        let bandHeight = min(140, first.height / 4)
+        var changed = 0
+        for row in (first.height - bandHeight) ..< first.height {
+            for col in 0 ..< first.width where first[col, row].distance(to: second[col, row]) >= 24 {
+                changed += 1
+            }
+        }
+        return changed
     }
 
     @Test(arguments: [

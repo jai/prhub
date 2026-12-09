@@ -21,6 +21,8 @@ struct PRsView: View {
                     navigation.keepsPermanentSplit = false
                 }
             }
+        #else
+            .focusedSceneValue(\.nextPullRequestAction, macNextPullRequestAction)
         #endif
             .environment(\.askLines, PRAskLines(activities: model.askActivities.filter(\.value.showsOnListRow)) { [navigation] ref in
                 navigation.opensAskOnArrival = ref
@@ -61,6 +63,22 @@ struct PRsView: View {
             stack
         #endif
     }
+
+    #if os(macOS)
+        private var macNextPullRequestAction: MacNextPullRequestAction? {
+            guard case let .pullRequest(session) = navigation.routes.last,
+                  let nextRef = navigation.nextPR(after: session.ref, fallbackRows: model.rows)
+            else {
+                return nil
+            }
+            return MacNextPullRequestAction(target: nextRef) { [model, navigation] in
+                let nextSession = model.session(for: nextRef, source: .list)
+                withAnimation(AppMotion.swap) {
+                    navigation.routes = PRRoute.opening(nextSession, showsDiff: false)
+                }
+            }
+        }
+    #endif
 
     private var stack: some View {
         #if os(macOS)

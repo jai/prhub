@@ -48,6 +48,7 @@ struct PRHubApp: App {
         .commands {
             MacTextSizeCommands(store: Self.macTextSizeStore)
             MacHandednessCommands(store: Self.macTextSizeStore)
+            MacPullRequestCommands()
         }
         #endif
         #if os(macOS)

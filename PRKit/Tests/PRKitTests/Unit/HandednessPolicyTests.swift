@@ -184,6 +184,107 @@ struct HandednessPolicyTests {
         #expect(largeTabletPortrait == .unfoldedLandscape)
     }
 
+    @Test func thumbTriageBarShowsOnlyOnCompactOuterDisplayAndMovesNextPRToToolbarElsewhere() {
+        // Compact foldable outer display (portrait full window, ~300pt safe canvas beside rail, inside nav/tab chrome,
+        // landscape, and exact 370x600 boundary) -> bar ON, toolbar Next PR OFF.
+        let outerSizes: [(Double, Double)] = [
+            (359.3, 522.7), (300, 522.7), (300, 440), (359.3, 440), (522.7, 359.3), (522.7, 300), (370, 600),
+        ]
+        for (width, height) in outerSizes {
+            #expect(HandednessPolicy.showsThumbTriageBar(isMac: false, isRegularWidth: false, width: width, height: height))
+            #expect(!HandednessPolicy.showsNextPRToolbarButton(
+                isMac: false, isRegularWidth: false, width: width, height: height, hasNextPR: true
+            ))
+            #expect(!HandednessPolicy.showsNextPRToolbarButton(
+                isMac: false, isRegularWidth: false, width: width, height: height, hasNextPR: false
+            ))
+        }
+
+        // Exact boundary just outside compact outer envelope + unsettled zero/negative sizes -> bar OFF.
+        for (width, height) in [(371.0, 600.0), (370.0, 601.0), (0.0, 0.0), (-1.0, 522.7)] {
+            #expect(!HandednessPolicy.showsThumbTriageBar(isMac: false, isRegularWidth: false, width: width, height: height))
+        }
+
+        // Standard iPhone portrait & landscape -> bar OFF, toolbar Next PR ON when another PR exists.
+        let standardPhones: [(Bool, Double, Double)] = [
+            (false, 375, 667), (false, 375, 554), (false, 375, 812), (false, 393, 852), (false, 402, 874),
+            (false, 440, 956), (false, 667, 375), (false, 667, 305), (false, 812, 375), (false, 852, 393),
+            (false, 874, 402), (true, 956, 440), (true, 520, 340),
+        ]
+        for (isRegular, width, height) in standardPhones {
+            #expect(!HandednessPolicy.showsThumbTriageBar(
+                isMac: false, isRegularWidth: isRegular, width: width, height: height
+            ))
+            #expect(HandednessPolicy.showsNextPRToolbarButton(
+                isMac: false, isRegularWidth: isRegular, width: width, height: height, hasNextPR: true
+            ))
+            #expect(!HandednessPolicy.showsNextPRToolbarButton(
+                isMac: false, isRegularWidth: isRegular, width: width, height: height, hasNextPR: false
+            ))
+        }
+
+        // iPad full / split / Slide Over & unfolded Duo -> bar OFF, toolbar Next PR ON when another PR exists.
+        let iPadAndUnfolded: [(Bool, Double, Double)] = [
+            (true, 1032, 1376), (true, 1376, 1032), (true, 820, 1180), (true, 1180, 820),
+            (true, 780, 1020), (true, 1020, 780), (true, 678, 1024), (true, 507, 1024),
+            (false, 320, 1024), (false, 320, 744), (false, 375, 1024),
+        ]
+        for (isRegular, width, height) in iPadAndUnfolded {
+            #expect(!HandednessPolicy.showsThumbTriageBar(
+                isMac: false, isRegularWidth: isRegular, width: width, height: height
+            ))
+            #expect(HandednessPolicy.showsNextPRToolbarButton(
+                isMac: false, isRegularWidth: isRegular, width: width, height: height, hasNextPR: true
+            ))
+        }
+
+        // macOS wide, narrow, and hypothetical tiny windows -> bar ALWAYS OFF, toolbar Next PR ON when next PR exists.
+        let macWindows: [(Bool, Double, Double)] = [
+            (true, 1440, 900), (true, 1200, 800), (true, 720, 480), (false, 300, 523), (true, 300, 523),
+        ]
+        for (isRegular, width, height) in macWindows {
+            #expect(!HandednessPolicy.showsThumbTriageBar(
+                isMac: true, isRegularWidth: isRegular, width: width, height: height
+            ))
+            #expect(HandednessPolicy.showsNextPRToolbarButton(
+                isMac: true, isRegularWidth: isRegular, width: width, height: height, hasNextPR: true
+            ))
+            #expect(!HandednessPolicy.showsNextPRToolbarButton(
+                isMac: true, isRegularWidth: isRegular, width: width, height: height, hasNextPR: false
+            ))
+        }
+    }
+
+    @MainActor
+    @Test func openNextPullRequestOnScreenAdvancesOnlyFromPRDescriptionRoute() {
+        let host = PRKitControllerTests.Host()
+        let kit = PRKitController(host: host, storage: .inMemory(), network: PRNetwork(isOnline: true))
+        let first = PullRequestRef(repo: "acme/web", number: 412)
+        let second = PullRequestRef(repo: "acme/api", number: 88)
+        kit.navigation.queueRefs = [first, second]
+
+        // At the PR list (no route open) -> no Next PR action.
+        #expect(kit.nextPullRequestOnScreen == nil)
+        #expect(!kit.openNextPullRequestOnScreen())
+
+        // On a PR's diff -> Next PR stays off so it never pulls the user out of an active diff.
+        kit.navigation.routes = PRRoute.opening(kit.model.session(for: first), showsDiff: true)
+        #expect(kit.nextPullRequestOnScreen == nil)
+        #expect(!kit.openNextPullRequestOnScreen())
+        #expect(kit.navigation.routes.count == 2)
+
+        // On the PR description page -> advances cleanly to the next PR and replaces the open route.
+        kit.navigation.routes = PRRoute.opening(kit.model.session(for: first), showsDiff: false)
+        #expect(kit.nextPullRequestOnScreen == second)
+        #expect(kit.openNextPullRequestOnScreen())
+        #expect(kit.navigation.routes.count == 1)
+        #expect(kit.navigation.routes.first?.session.ref == second)
+
+        // On the last PR in the queue -> disabled.
+        #expect(kit.nextPullRequestOnScreen == nil)
+        #expect(!kit.openNextPullRequestOnScreen())
+    }
+
     @MainActor
     @Test func queueNextPRAndFoldScrollStateSurviveRouteAndSessionTransitions() {
         let host = PRKitControllerTests.Host()
