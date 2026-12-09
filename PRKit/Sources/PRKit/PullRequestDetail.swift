@@ -205,16 +205,40 @@ public struct PullRequestDetail: Decodable, Sendable {
     }
 
     /// "opened 3 days ago", in the words a comment's date is in. Nil where the Worker has not said when.
-    public func opened(now: Date = .now) -> String? {
+    public func opened(
+        now: Date = .now,
+        locale: Locale = .autoupdatingCurrent,
+        calendar: Calendar = .autoupdatingCurrent
+    ) -> String? {
         createdAt.map { opened in
-            let style = Date.AnchoredRelativeFormatStyle(anchor: opened, presentation: .numeric, unitsStyle: .abbreviated)
+            let style = Date.AnchoredRelativeFormatStyle(
+                anchor: opened,
+                presentation: .numeric,
+                unitsStyle: .abbreviated,
+                locale: locale,
+                calendar: calendar
+            )
             return "opened \(style.format(now))"
         }
     }
 
     /// "23 November 2026 at 14:02", for VoiceOver: the whole date.
     public var openedInFull: String? {
-        createdAt.map { $0.formatted(date: .long, time: .shortened) }
+        openedInFull()
+    }
+
+    public func openedInFull(
+        locale: Locale = .autoupdatingCurrent,
+        calendar: Calendar = .autoupdatingCurrent,
+        timeZone: TimeZone = .autoupdatingCurrent
+    ) -> String? {
+        createdAt.map {
+            $0.formatted(
+                Date.FormatStyle(
+                    date: .long, time: .shortened, locale: locale, calendar: calendar, timeZone: timeZone
+                )
+            )
+        }
     }
 
     public static func decode(_ data: Data) throws -> PullRequestDetail {

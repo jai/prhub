@@ -45,6 +45,7 @@ final class DrawnWindow {
             window.contentView = host
             self.host = host
             host.layoutSubtreeIfNeeded()
+            normalizeScrollViews()
         #endif
     }
 
@@ -105,6 +106,7 @@ final class DrawnWindow {
             return try (Bitmap(#require(image.cgImage)), #require(image.pngData()))
         #else
             host.layoutSubtreeIfNeeded()
+            normalizeScrollViews()
             let drawing = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: drawing)
             return try (
@@ -132,12 +134,73 @@ extension DrawnWindow {
             return try #require(views(UIScrollView.self).max { $0.bounds.height < $1.bounds.height }, "a scroll view")
         }
     #else
-        private func page() throws -> NSScrollView {
+        func scrollViews() -> [NSScrollView] {
             func within(_ view: NSView) -> [NSScrollView] {
                 ((view as? NSScrollView).map { [$0] } ?? []) + view.subviews.flatMap(within)
             }
+            return within(host)
+        }
+
+        private func disableScrollers(in scroll: NSScrollView) -> Bool {
+            var changed = false
+            if scroll.scrollerStyle != .overlay {
+                scroll.scrollerStyle = .overlay
+                changed = true
+            }
+            if scroll.hasVerticalScroller {
+                scroll.hasVerticalScroller = false
+                changed = true
+            }
+            if scroll.hasHorizontalScroller {
+                scroll.hasHorizontalScroller = false
+                changed = true
+            }
+            if let vertical = scroll.verticalScroller, !vertical.isHidden {
+                vertical.isHidden = true
+                changed = true
+            }
+            if let horizontal = scroll.horizontalScroller, !horizontal.isHidden {
+                horizontal.isHidden = true
+                changed = true
+            }
+            if changed {
+                scroll.tile()
+            }
+            return changed
+        }
+
+        /// On headless macOS runners (`NSScroller.preferredScrollerStyle == .legacy`), SwiftUI ignores
+        /// `.scrollIndicators(.hidden)` and allocates a 17 pt legacy vertical scroller once content overflows,
+        /// narrowing the clip view (e.g. 393 -> 376 pt) and racing across layout turns. Pinning overlay style
+        /// and disabling scrollers keeps offscreen captures independent of host mouse or trackpad preferences.
+        private func normalizeScrollViews() {
+            var changed = false
+            for scroll in scrollViews() where disableScrollers(in: scroll) {
+                changed = true
+            }
+            guard changed else {
+                return
+            }
+            for scroll in scrollViews() {
+                scroll.needsLayout = true
+                scroll.contentView.needsLayout = true
+                scroll.documentView?.needsLayout = true
+            }
+            host.setFrameSize(NSSize(width: size.width + 1, height: size.height))
             host.layoutSubtreeIfNeeded()
-            return try #require(within(host).max { $0.bounds.height < $1.bounds.height }, "a scroll view")
+            for scroll in scrollViews() {
+                _ = disableScrollers(in: scroll)
+            }
+            host.setFrameSize(size)
+            host.layoutSubtreeIfNeeded()
+            for scroll in scrollViews() {
+                _ = disableScrollers(in: scroll)
+            }
+        }
+
+        private func page() throws -> NSScrollView {
+            host.layoutSubtreeIfNeeded()
+            return try #require(scrollViews().max { $0.bounds.height < $1.bounds.height }, "a scroll view")
         }
     #endif
 

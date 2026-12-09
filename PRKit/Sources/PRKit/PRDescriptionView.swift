@@ -26,6 +26,10 @@ struct PRDescriptionView: View {
     @Environment(\.handedness) private var handedness
     @Environment(\.duoVerticalToolbarEdge) private var verticalToolbarEdge
     @Environment(\.compactViewport) private var inheritedViewport
+    @Environment(\.locale) private var locale
+    @Environment(\.calendar) private var calendar
+    @Environment(\.timeZone) private var timeZone
+    @Environment(\.prReferenceDate) private var referenceDate
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
     private static let descriptionEditor = "description-editor"
     private static let pendingList = "pending-list"
@@ -253,12 +257,15 @@ struct PRDescriptionView: View {
     /// "acme/web#412 · opened 3 days ago": which PR, and when it was opened, in the words a comment's date is in
     /// (Jai's feedback, 2026-11-26: the PR did not say when it was opened). VoiceOver reads the whole date after it.
     private var reference: some View {
-        let opened = detail.opened()
+        var resolvedCalendar = calendar
+        resolvedCalendar.timeZone = timeZone
+        let opened = detail.opened(now: referenceDate ?? .now, locale: locale, calendar: resolvedCalendar)
+        let full = detail.openedInFull(locale: locale, calendar: resolvedCalendar, timeZone: timeZone)
         return Text(verbatim: opened.map { "\(session.label) · \($0)" } ?? session.label)
             .font(.appCaption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityValue(Text(verbatim: detail.openedInFull ?? ""))
+            .accessibilityValue(Text(verbatim: full ?? ""))
             .accessibilityIdentifier("pr-reference")
     }
 
@@ -432,4 +439,9 @@ struct PRDescriptionView: View {
         default: nil
         }
     }
+}
+
+extension EnvironmentValues {
+    /// Fixed reference clock instant for deterministic header rendering tests; `nil` reads the live clock.
+    @Entry var prReferenceDate: Date?
 }

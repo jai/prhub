@@ -3,6 +3,29 @@ import Foundation
 import SwiftUI
 import Testing
 
+private struct RenderedHeaderPage {
+    let bitmap: Bitmap
+    let scale: CGFloat
+    let footInset: CGFloat
+    let pageHeight: CGFloat
+}
+
+private enum PRHeaderClock {
+    static let locale = Locale(identifier: "en_US_POSIX")
+    static let timeZone = TimeZone.gmt
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+
+    static var now: Date {
+        DateComponents(
+            calendar: calendar, timeZone: timeZone, year: 2026, month: 11, day: 26, hour: 9
+        ).date ?? Date(timeIntervalSince1970: 0)
+    }
+}
+
 /// The top of a PR's page, drawn in a phone's window on a made-up PR: the line under the title says when the PR was
 /// opened, and each of its tickets is a line a finger can hit. The words for when are `PRDetailOpenedTests`'.
 @MainActor
@@ -11,7 +34,7 @@ struct PRPageHeaderRenderingTests {
     private static let size = CGSize(width: 393, height: 852)
 
     /// The PR's page under its title, as `PRScreen` shows it.
-    private func page(_ detail: PullRequestDetail) async throws -> DrawnWindow {
+    private func page(_ detail: PullRequestDetail, defaults: UserDefaults) async throws -> DrawnWindow {
         let (session, _) = try await PRSamplePage.session(detail)
         let view = NavigationStack {
             PRDescriptionView(session: session, detail: detail, showDiff: {}, reviewChanges: {})
@@ -19,49 +42,98 @@ struct PRPageHeaderRenderingTests {
                 .inlineNavigationTitle()
                 .scrollIndicators(.hidden)
         }
+        .defaultAppStorage(defaults)
         .environment(\.loadsAuthorAvatars, false)
+        .environment(\.prReferenceDate, PRHeaderClock.now)
+        .environment(\.locale, PRHeaderClock.locale)
+        .environment(\.calendar, PRHeaderClock.calendar)
+        .environment(\.timeZone, PRHeaderClock.timeZone)
         return try DrawnWindow(view, size: Self.size, in: .light)
+    }
+
+    private func renderPage(
+        _ detail: PullRequestDetail, defaults: UserDefaults, named name: String? = nil
+    ) async throws -> RenderedHeaderPage {
+        let window = try await page(detail, defaults: defaults)
+        defer { window.close() }
+        let bitmap = try await window.picture(named: name)
+        return try RenderedHeaderPage(
+            bitmap: bitmap, scale: window.scale(of: bitmap), footInset: window.footInset, pageHeight: window.pageHeight()
+        )
+    }
+
+    private func assertSingleLineOpenedHeader(
+        opened: Date, defaults: UserDefaults, beforeName: String?, afterName: String?
+    ) async throws {
+        let before = try await renderPage(PRSamplePage.detail(), defaults: defaults, named: beforeName)
+        let after = try await renderPage(PRSamplePage.detail(opened: opened), defaults: defaults, named: afterName)
+        try #require(before.bitmap.width == after.bitmap.width && before.bitmap.height == after.bitmap.height)
+
+        var rows: [Int] = [], minColumns: [Int] = [], maxColumns: [Int] = []
+        for row in 0 ..< after.bitmap.height {
+            let changed = (0 ..< after.bitmap.width).filter {
+                after.bitmap[$0, row].distance(to: before.bitmap[$0, row]) >= 24
+            }
+            if let first = changed.first, let last = changed.last {
+                rows.append(row)
+                minColumns.append(first)
+                maxColumns.append(last)
+            }
+        }
+        let scale = Int(after.scale)
+        let top = try #require(rows.first, "a PR that says when it was opened shows it") / scale
+        let bottom = try #require(rows.last) / scale
+        let start = try #require(minColumns.min()) / scale
+        let end = try #require(maxColumns.max()) / scale
+        #expect(
+            bottom - top <= 24,
+            "one line of small words, and nothing under it moved: \(top) to \(bottom) (x: \(start)..\(end))"
+        )
+        #expect(CGFloat(bottom) < Self.size.height - after.footInset, "on screen as the page opens")
+        // "acme/web#412" stays where it was: the date comes after it.
+        #expect(start >= 60, "the date follows which PR it is: it starts at \(start)")
     }
 
     /// Jai's feedback, 2026-11-26: the PR did not say when it was opened. A PR that has the date says more on the
     /// line that says which PR it is, after those words, on the page's first screen; nothing else on the page moves.
     @Test func theLineUnderTheTitleSaysWhenThePRWasOpened() async throws {
-        let silent = try await page(PRSamplePage.detail())
-        defer { silent.close() }
-        let dated = try await page(PRSamplePage.detail(opened: .now.addingTimeInterval(-3 * 86400)))
-        defer { dated.close() }
-        let before = try await silent.picture(named: "pr-page-not-dated")
-        let after = try await dated.picture(named: "pr-page-opened")
-        try #require(before.width == after.width && before.height == after.height)
+        let suiteName = "PRPageHeaderRenderingTests.Opened.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        try await assertSingleLineOpenedHeader(
+            opened: PRHeaderClock.now.addingTimeInterval(-3 * 86400),
+            defaults: defaults,
+            beforeName: "pr-page-not-dated",
+            afterName: "pr-page-opened"
+        )
+    }
 
-        var rows: [Int] = [], columns: [Int] = []
-        for row in 0 ..< after.height {
-            let changed = (0 ..< after.width).filter { after[$0, row].distance(to: before[$0, row]) >= 24 }
-            if let first = changed.first {
-                rows.append(row)
-                columns.append(first)
-            }
-        }
-        let scale = dated.scale(of: after)
-        let top = try #require(rows.first, "a PR that says when it was opened shows it") / Int(scale)
-        let bottom = try #require(rows.last) / Int(scale)
-        #expect(bottom - top <= 24, "one line of small words, and nothing under it moved: \(top) to \(bottom)")
-        #expect(CGFloat(bottom) < Self.size.height - dated.footInset, "on screen as the page opens")
-        // "acme/web#412" stays where it was: the date comes after it.
-        let start = try #require(columns.min()) / Int(scale)
-        #expect(start >= 60, "the date follows which PR it is: it starts at \(start)")
+    @Test func aLongRelativeOpenedAgeStillFitsOnOneHeaderLine() async throws {
+        let suiteName = "PRPageHeaderRenderingTests.OpenedLong.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let elevenMonthsEarlier = try #require(PRHeaderClock.calendar.date(byAdding: .month, value: -11, to: PRHeaderClock.now))
+        try await assertSingleLineOpenedHeader(
+            opened: elevenMonthsEarlier,
+            defaults: defaults,
+            beforeName: nil,
+            afterName: "pr-page-opened-11mo"
+        )
     }
 
     /// Jai's feedback, 2026-11-24: "I can't tap on the Linear ticket on a PR view." The line was as tall as its words,
     /// 16 pt. Each ticket on the page is a row high: a second ticket makes the page that much longer.
     @Test func eachTicketOnThePageIsARowHigh() async throws {
-        let one = try await page(PRSamplePage.detail(tickets: [PRSamplePage.ticket]))
-        defer { one.close() }
-        let two = try await page(PRSamplePage.detail(tickets: [PRSamplePage.ticket, PRSamplePage.secondTicket]))
-        defer { two.close() }
-        _ = try await one.picture()
-        _ = try await two.picture(named: "pr-page-tickets")
-        let line = try two.pageHeight() - one.pageHeight()
+        let suiteName = "PRPageHeaderRenderingTests.Tickets.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let one = try await renderPage(PRSamplePage.detail(tickets: [PRSamplePage.ticket]), defaults: defaults)
+        let two = try await renderPage(
+            PRSamplePage.detail(tickets: [PRSamplePage.ticket, PRSamplePage.secondTicket]),
+            defaults: defaults,
+            named: "pr-page-tickets"
+        )
+        let line = two.pageHeight - one.pageHeight
         #expect(line >= PRStyle.rowHeight, "a ticket's line is \(line) pt tall, a finger's height at least")
     }
 

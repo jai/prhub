@@ -29,4 +29,31 @@ struct PRDetailOpenedTests {
         #expect(detail.opened() == nil)
         #expect(detail.openedInFull == nil)
     }
+
+    @Test func openedUsesCompactAbbreviatedFormatAcrossAgesAndRespectsLocaleAndTimeZone() throws {
+        let locale = Locale(identifier: "en_US_POSIX")
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .gmt
+        let createdAt = try #require(ISO8601DateFormatter().date(from: "2025-12-26T09:00:00Z"))
+        let detail = try detail(createdAt: "2025-12-26T09:00:00Z")
+
+        let offsets: [TimeInterval] = [
+            45,
+            59 * 60,
+            23 * 3600,
+            3 * 86400,
+            21 * 86400,
+            335 * 86400,
+            2 * 365 * 86400,
+        ]
+        for offset in offsets {
+            let now = createdAt.addingTimeInterval(offset)
+            let formatted = try #require(detail.opened(now: now, locale: locale, calendar: calendar))
+            #expect(formatted.hasPrefix("opened "))
+            #expect(formatted.count <= 24, "compact relative opened label stays short: \(formatted)")
+        }
+
+        let utcFull = try #require(detail.openedInFull(locale: locale, calendar: calendar, timeZone: .gmt))
+        #expect(utcFull.contains("2025"), "full date in UTC includes year: \(utcFull)")
+    }
 }
