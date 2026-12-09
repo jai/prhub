@@ -157,6 +157,26 @@ export function withTicketOwner<Detail extends OwnedDetail>(
   return { ...detail, authorIsBot: true, requestedBy: owner };
 }
 
+/** Whether a bot-authored PR is attributed to the viewer by GitHub login or Linear assignee name. */
+export function isBotOwnedByViewer(
+  detail: Pick<OwnedDetail, "authorIsBot" | "requestedBy">,
+  login: string,
+  viewerLinearName: string | null = null,
+): boolean {
+  if (!detail.authorIsBot || !detail.requestedBy) {
+    return false;
+  }
+  if (
+    detail.requestedBy.login !== null &&
+    detail.requestedBy.login.toLowerCase() === login.toLowerCase()
+  ) {
+    return true;
+  }
+  const expected = viewerLinearName?.trim().toLowerCase() ?? "";
+  const actual = detail.requestedBy.name?.trim().toLowerCase() ?? "";
+  return detail.requestedBy.source === "linear" && expected !== "" && actual === expected;
+}
+
 /** The agent Linear delegated a bot's PR's ticket to, as a row says it: its name and picture in Linear. */
 export interface RowAgent {
   name: string;

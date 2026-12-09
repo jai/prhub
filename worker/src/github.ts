@@ -21,6 +21,7 @@ import { PEOPLE_FIELDS, type PeopleDecision, type PeopleNode } from "./policy-pe
 import {
   botAuthorsOf,
   isBotAuthor,
+  isBotOwnedByViewer,
   type RequestedBy,
   requestedByOf,
   type RowAgent,
@@ -58,6 +59,8 @@ export interface Listing {
   version: string;
   /** Found only by the search for what Jai reviewed. */
   reviewedOnly: boolean;
+  /** Present when the listing source observed GitHub's live draft flag. */
+  isDraft?: boolean;
 }
 
 export interface PullRequestRef {
@@ -718,6 +721,12 @@ export function detailState(node: { state: string; isDraft: boolean }): Detail["
   return node.isDraft ? "draft" : "open";
 }
 
+/** Additional ownership context resolved after Linear ticket lookup. */
+export interface ListClassificationOptions {
+  ownedViaTicket?: boolean;
+  seededFromAssignedTicket?: boolean;
+}
+
 /** Which of Jai's lists a PR belongs on, or null when it belongs on none. `wasAsked`: it is on his review list now. */
 export function listOf(
   node: {
@@ -729,14 +738,32 @@ export function listOf(
   },
   login: string,
   wasAsked = false,
+  options: ListClassificationOptions = {},
 ): OpenList | null {
-  if (node.state !== "OPEN" || node.isDraft || node.author?.__typename === "Bot") {
+  if (node.state !== "OPEN") {
     return null;
   }
-  if (node.reviewRequests.nodes.some((request) => request.requestedReviewer?.login === login)) {
+  const loginLower = login.toLowerCase();
+  const isGitHubBot = node.author?.__typename === "Bot";
+  const isDirectAuthor = !isGitHubBot && node.author?.login.toLowerCase() === loginLower;
+  const ownedViaTicket = options.ownedViaTicket === true;
+  if (node.isDraft) {
+    if (ownedViaTicket || (isDirectAuthor && options.seededFromAssignedTicket === true)) {
+      return "mine";
+    }
+    return null;
+  }
+  if (isGitHubBot && !ownedViaTicket) {
+    return null;
+  }
+  if (
+    node.reviewRequests.nodes.some(
+      (request) => request.requestedReviewer?.login?.toLowerCase() === loginLower,
+    )
+  ) {
     return "review";
   }
-  if (node.author?.login === login) {
+  if (isDirectAuthor || ownedViaTicket) {
     return "mine";
   }
   return wasAsked && jaiReview(node, login) ? "reviewed" : null;
@@ -1070,6 +1097,36 @@ export function checksRead(node: ChecksNode, people: PeopleDecision | null): Che
   };
 }
 
+function openRowStatusOf(
+  node: Node,
+  list: OpenList | null,
+  login: string,
+  checks: ChecksSummary,
+  review: ReviewState,
+  merge: MergeState,
+  week: ReviewWeek | null,
+  requestedAt: string | null,
+  changeRequest: ChangeRequestInfo | null,
+): OpenRowStatus | null {
+  if (!list) {
+    return null;
+  }
+  return {
+    ...rowStatus(
+      list,
+      node.author?.login ?? null,
+      checks,
+      review,
+      merge,
+      jaiReview(node, login),
+      reviewDueAt(requestedAt, week),
+      requestedAt,
+    ),
+    draft: node.isDraft,
+    ...(changeRequest ? { changeRequest } : {}),
+  };
+}
+
 /** A PR read from GitHub, as the index stores it and the phone shows it. Rows and the detail share one verdict. */
 export function pullRequest(
   node: Node,
@@ -1078,9 +1135,10 @@ export function pullRequest(
   week: ReviewWeek | null,
   people: PeopleDecision | null,
   bots: ReadonlySet<string> = new Set(),
+  options: ListClassificationOptions = {},
 ): PullRequest {
   const { version, checks, review, merge, detail: verdict } = checksRead(node, people);
-  const list = listOf(node, login, wasAsked);
+  const list = listOf(node, login, wasAsked, options);
   const requestedAt = reviewRequestedAt(node.requestEvents.nodes, login);
   const head = shaOf(node.headRefOid);
   const ticketKeys = ticketKeysOf(node.title, node.headRefName, node.body);
@@ -1095,20 +1153,17 @@ export function pullRequest(
     version,
     updatedAt: node.updatedAt,
     people,
-    status: list && {
-      ...rowStatus(
-        list,
-        node.author?.login ?? null,
-        checks,
-        review,
-        merge,
-        jaiReview(node, login),
-        reviewDueAt(requestedAt, week),
-        requestedAt,
-      ),
-      draft: node.isDraft,
-      ...(changeRequest ? { changeRequest } : {}),
-    },
+    status: openRowStatusOf(
+      node,
+      list,
+      login,
+      checks,
+      review,
+      merge,
+      week,
+      requestedAt,
+      changeRequest,
+    ),
     requestedAt,
     ticketKeys,
     tickets: [],
@@ -1277,6 +1332,109 @@ export async function searchListings(env: Env): Promise<Map<PrId, Listing>> {
     }
   }
   return found;
+}
+
+export const PROBE_BATCH_SIZE = 25;
+
+interface ProbeNode {
+  number: number;
+  state: string;
+  isDraft: boolean;
+  updatedAt: string;
+  repository: { nameWithOwner: string };
+  commits: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
+}
+
+/** Result of probing candidate PR refs on GitHub for open state, draft flag, and rollup version. */
+export interface ProbedListings {
+  open: Map<PrId, Listing>;
+  closed: Set<PrId>;
+}
+
+/**
+ * Probes candidate PR refs (such as those attached to the viewer's open assigned Linear tickets) in batched GraphQL
+ * queries grouped by `readGroups`. Only `OPEN` PRs enter `open` (including drafts and bot-authored PRs); `CLOSED`,
+ * `MERGED`, and `NOT_FOUND` refs are returned in `closed` so the caller can drop them from its seed cache.
+ */
+export async function probeListings(refs: PullRequestRef[], env: Env): Promise<ProbedListings> {
+  const unique = [...new Map(refs.map((ref) => [ref.id.toLowerCase(), ref])).values()];
+  if (unique.length === 0) {
+    return { open: new Map(), closed: new Set() };
+  }
+  const groups = await readGroups(env, unique, (ref) => repoParts(ref.repo).owner);
+  const answers = await eachGroup(groups, probeOwnedListings);
+  const open = new Map<PrId, Listing>();
+  const closed = new Set<PrId>();
+  for (const answer of answers) {
+    for (const [id, listing] of answer.open) {
+      open.set(id, listing);
+    }
+    for (const id of answer.closed) {
+      closed.add(id);
+    }
+  }
+  return { open, closed };
+}
+
+async function probeOwnedListings(refs: PullRequestRef[], env: Env): Promise<ProbedListings> {
+  const open = new Map<PrId, Listing>();
+  const closed = new Set<PrId>();
+  for (let start = 0; start < refs.length; start += PROBE_BATCH_SIZE) {
+    const batch = refs.slice(start, start + PROBE_BATCH_SIZE);
+    const fields = batch.map((ref, index) => {
+      const { owner, name } = repoParts(ref.repo);
+      return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
+        pullRequest(number: ${ref.number}) {
+          number state isDraft updatedAt repository { nameWithOwner }
+          commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+        } }`;
+    });
+    const response = await postGraphql(`query { ${fields.join("\n")} }`, {}, env);
+    if (!response.ok) {
+      throw new Error(`GitHub GraphQL answered ${response.status}`);
+    }
+    const body = (await response.json()) as {
+      data?: Record<string, { pullRequest: ProbeNode | null } | null> | null;
+      errors?: { type?: string; path?: (string | number)[] }[];
+    };
+    const failed = new Set<string>();
+    for (const error of body.errors ?? []) {
+      const alias = error.path?.[0];
+      if (typeof alias !== "string") {
+        throw new Error(`GitHub GraphQL failed: ${error.type ?? "no path"}`);
+      }
+      if (error.type !== "NOT_FOUND") {
+        failed.add(alias);
+      }
+    }
+    if (!body.data) {
+      throw new Error("GitHub GraphQL failed: no data");
+    }
+    for (let index = 0; index < batch.length; index += 1) {
+      const ref = batch[index]!;
+      const alias = `p${index}`;
+      if (failed.has(alias)) {
+        continue;
+      }
+      const node = body.data[alias]?.pullRequest;
+      if (!node || node.state !== "OPEN") {
+        closed.add(ref.id);
+        continue;
+      }
+      const repo = repoOf(node.repository.nameWithOwner);
+      const id = prId(repo, node.number);
+      const rollup = node.commits.nodes[0]?.commit.statusCheckRollup?.state ?? "NONE";
+      open.set(id, {
+        id,
+        repo,
+        number: node.number,
+        version: `${node.updatedAt}.${rollup}`,
+        reviewedOnly: false,
+        isDraft: node.isDraft,
+      });
+    }
+  }
+  return { open, closed };
 }
 
 /** The PRs named, by `id`, with everything the phone shows. A PR GitHub has no answer for maps to null. */
@@ -1456,6 +1614,28 @@ async function readByOwner<Answer>(
   return new Map(answers.flatMap((answer) => [...answer]));
 }
 
+/** Viewer Linear ownership context passed into `readPullRequests` for bot-authored ticket PR attribution. */
+export interface PullRequestOwnershipContext {
+  viewerLinearName?: string | null;
+  seededTicketKeys?: ReadonlyMap<string, readonly string[]>;
+}
+
+function withSeededTicketKeys(keys: TicketKeys, seeded: readonly string[]): TicketKeys {
+  if (seeded.length === 0) {
+    return keys;
+  }
+  const existing = new Set(allKeys(keys).map((key) => key.toUpperCase()));
+  const extra: string[] = [];
+  for (const raw of seeded) {
+    const key = raw.toUpperCase();
+    if (!existing.has(key)) {
+      existing.add(key);
+      extra.push(key);
+    }
+  }
+  return extra.length > 0 ? { ...keys, body: [...keys.body, ...extra] } : keys;
+}
+
 /** `lookUp` asks Linear about ticket keys: the index passes its cache (`cachedTickets`). */
 export function readPullRequests(
   refs: PullRequestRef[],
@@ -1463,9 +1643,10 @@ export function readPullRequests(
   asked: ReadonlySet<string> = new Set(),
   lookUp: (keys: string[]) => Promise<Map<string, Ticket>> = (keys) => lookUpTickets(keys, env),
   cache?: GitHubCache,
+  ownership: PullRequestOwnershipContext = {},
 ): Promise<Map<PrId, PullRequest | null>> {
   return readByOwner(refs, env, (owned, reader) =>
-    readOwnedPullRequests(owned, reader, asked, lookUp, cache),
+    readOwnedPullRequests(owned, reader, asked, lookUp, cache, ownership),
   );
 }
 
@@ -1475,6 +1656,7 @@ async function readOwnedPullRequests(
   asked: ReadonlySet<string>,
   lookUp: (keys: string[]) => Promise<Map<string, Ticket>>,
   cache?: GitHubCache,
+  ownership: PullRequestOwnershipContext = {},
 ): Promise<Map<PrId, PullRequest | null>> {
   const [data, login] = await Promise.all([readNodes(refs, env), githubLogin(env)]);
   const week = reviewWeek(env);
@@ -1485,16 +1667,27 @@ async function readOwnedPullRequests(
       return node ? peopleOf(ref.repo, node, env, cache).catch(() => null) : null;
     }),
   );
+  const nodes = refs.map((_ref, index) => data[`p${index}`]?.pullRequest ?? null);
   const read = refs.map((ref, index) => {
-    const node = data[`p${index}`]?.pullRequest;
-    return node
-      ? pullRequest(node, login, asked.has(ref.id), week, people[index] ?? null, bots)
-      : null;
+    const node = nodes[index];
+    if (!node) {
+      return null;
+    }
+    const pr = pullRequest(node, login, asked.has(ref.id), week, people[index] ?? null, bots);
+    const seeded =
+      ownership.seededTicketKeys?.get(ref.id) ??
+      ownership.seededTicketKeys?.get(ref.id.toLowerCase()) ??
+      [];
+    pr.ticketKeys = withSeededTicketKeys(pr.ticketKeys, seeded);
+    return pr;
   });
   const keys = [...new Set(read.flatMap((pr) => (pr ? allKeys(pr.ticketKeys) : [])))];
   const issues = keys.length > 0 ? await lookUp(keys) : new Map<string, Ticket>();
-  for (const pr of read) {
-    if (pr) {
+  for (let index = 0; index < read.length; index += 1) {
+    const pr = read[index];
+    const node = nodes[index];
+    const ref = refs[index]!;
+    if (pr && node) {
       const primary = primaryTickets(pr.ticketKeys, issues);
       pr.detail = withTicketOwner(
         {
@@ -1503,7 +1696,32 @@ async function readOwnedPullRequests(
         },
         primary,
       );
-      pr.status = pr.status && { ...pr.status, ...rowPeopleOf(pr.detail, primary) };
+      const seeded =
+        ownership.seededTicketKeys?.get(ref.id) ??
+        ownership.seededTicketKeys?.get(ref.id.toLowerCase()) ??
+        [];
+      const ownedViaTicket = isBotOwnedByViewer(
+        pr.detail,
+        login,
+        ownership.viewerLinearName ?? null,
+      );
+      const list = listOf(node, login, asked.has(ref.id), {
+        ownedViaTicket,
+        seededFromAssignedTicket: seeded.length > 0,
+      });
+      const checks = pr.status?.checks ?? checksRead(node, pr.people).checks;
+      const baseStatus = openRowStatusOf(
+        node,
+        list,
+        login,
+        checks,
+        pr.detail.review,
+        pr.detail.merge,
+        week,
+        pr.requestedAt,
+        changeRequestInfoOf(node, login, pr.head),
+      );
+      pr.status = baseStatus && { ...baseStatus, ...rowPeopleOf(pr.detail, primary) };
       pr.tickets = rowTickets(pr.ticketKeys, issues);
       pr.ticket = pr.tickets[0] ?? null;
     }

@@ -326,9 +326,25 @@ async function write(
   }
   const id = prId(repo, number);
   const index = prIndex(env);
-  const wasAsked = await index.wasAsked(id);
+  const [wasAsked, viewerContext] = await Promise.all([
+    index.wasAsked(id),
+    index.viewerTicketContext(id),
+  ]);
   const pr = (
-    await readPullRequests([{ id, repo, number }], env, wasAsked ? new Set([id]) : new Set())
+    await readPullRequests(
+      [{ id, repo, number }],
+      env,
+      wasAsked ? new Set([id]) : new Set(),
+      undefined,
+      undefined,
+      {
+        viewerLinearName: viewerContext.viewerLinearName,
+        seededTicketKeys:
+          viewerContext.seededTicketKeys.length > 0
+            ? new Map([[id.toLowerCase(), viewerContext.seededTicketKeys]])
+            : undefined,
+      },
+    )
   ).get(id);
   if (!pr) {
     await index.applyWritten(id, null);

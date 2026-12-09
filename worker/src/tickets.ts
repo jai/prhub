@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Fetch } from "./oauth.ts";
 import { type Env, isSet } from "./env.ts";
+import { parseRepoFullName, prId, type PrId, type RepoFullName } from "./ids.ts";
 
 const LINEAR = "https://api.linear.app/graphql";
 
@@ -305,4 +306,150 @@ export function rowTickets(keys: TicketKeys, issues: ReadonlyMap<string, Ticket>
     return fromTitle;
   }
   return uniqueFound([...keys.branch, ...keys.body, ...(keys.mentions ?? [])], issues).slice(0, 1);
+}
+
+/** A pull request attached to one or more of the viewer's open assigned Linear tickets. */
+export interface AssignedSeedPullRequest {
+  id: PrId;
+  repo: RepoFullName;
+  number: number;
+  ticketKeys: string[];
+}
+
+/** The viewer's Linear display name and the candidate open PRs attached to their open assigned tickets. */
+export interface AssignedTicketSeed {
+  viewerName: string | null;
+  pullRequests: AssignedSeedPullRequest[];
+}
+
+export const ASSIGNED_TICKETS_LIMIT = 100;
+export const ASSIGNED_TICKET_ATTACHMENTS_LIMIT = 20;
+export const ASSIGNED_SEED_PRS_MAX = 100;
+
+const GITHUB_PR_URL =
+  /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9_.-]{1,100})\/pull\/(\d{1,8})(?:[/?#].*)?$/;
+
+const ASSIGNED_TICKET_PULLS_QUERY = `query PRHubAssignedTicketPulls($first: Int!, $attachmentsFirst: Int!) {
+  viewer {
+    name
+    assignedIssues(
+      first: $first
+      filter: { state: { type: { nin: ["completed", "canceled", "duplicate"] } }, attachments: { some: {} } }
+      orderBy: updatedAt
+    ) {
+      nodes {
+        identifier
+        attachments(first: $attachmentsFirst) {
+          nodes { url metadata }
+        }
+      }
+    }
+  }
+}`;
+
+const AttachmentMetadataSchema = z
+  .object({
+    status: z.string().nullish(),
+    closedAt: z.string().nullish(),
+    mergedAt: z.string().nullish(),
+  })
+  .loose();
+
+const AssignedTicketPullsSchema = z.object({
+  viewer: z
+    .object({
+      name: z.string().nullish(),
+      assignedIssues: z
+        .object({
+          nodes: z
+            .array(
+              z.object({
+                identifier: z.string().min(1),
+                attachments: z
+                  .object({
+                    nodes: z
+                      .array(
+                        z.object({
+                          url: z.string().nullish(),
+                          metadata: z.unknown().optional(),
+                        }),
+                      )
+                      .nullish(),
+                  })
+                  .nullish(),
+              }),
+            )
+            .nullish(),
+        })
+        .nullish(),
+    })
+    .nullish(),
+});
+
+function isClosedPullAttachment(metadata: unknown): boolean {
+  const parsed = AttachmentMetadataSchema.safeParse(metadata);
+  if (!parsed.success) {
+    return false;
+  }
+  const status = parsed.data.status?.trim().toLowerCase();
+  if (status === "closed" || status === "merged") {
+    return true;
+  }
+  return Boolean(parsed.data.closedAt) || Boolean(parsed.data.mergedAt);
+}
+
+/** Parses `viewer.assignedIssues` into deduplicated, bounded candidate PR refs, omitting attachments Linear already marks closed or merged. */
+export function parseAssignedTicketSeed(data: unknown): AssignedTicketSeed | null {
+  const parsed = AssignedTicketPullsSchema.safeParse(data);
+  if (!parsed.success || !parsed.data.viewer) {
+    return null;
+  }
+  const viewerName = parsed.data.viewer.name?.trim() || null;
+  const byLowerId = new Map<string, AssignedSeedPullRequest>();
+  for (const issue of parsed.data.viewer.assignedIssues?.nodes ?? []) {
+    const ticketKey = issue.identifier.toUpperCase();
+    for (const attachment of issue.attachments?.nodes ?? []) {
+      if (!attachment.url || isClosedPullAttachment(attachment.metadata)) {
+        continue;
+      }
+      const match = GITHUB_PR_URL.exec(attachment.url);
+      if (!match) {
+        continue;
+      }
+      const repo = parseRepoFullName(`${match[1]}/${match[2]}`);
+      const number = Number(match[3]);
+      if (!repo || !Number.isInteger(number) || number <= 0) {
+        continue;
+      }
+      const id = prId(repo, number);
+      const lower = id.toLowerCase();
+      const existing = byLowerId.get(lower);
+      if (existing) {
+        if (!existing.ticketKeys.includes(ticketKey)) {
+          existing.ticketKeys.push(ticketKey);
+        }
+        continue;
+      }
+      if (byLowerId.size >= ASSIGNED_SEED_PRS_MAX) {
+        continue;
+      }
+      byLowerId.set(lower, { id, repo, number, ticketKeys: [ticketKey] });
+    }
+  }
+  return { viewerName, pullRequests: [...byLowerId.values()] };
+}
+
+/** Reads the viewer's open assigned Linear tickets and their attached non-closed GitHub PRs in one GraphQL call. */
+export async function fetchAssignedTicketSeed(
+  env: Pick<Env, "LINEAR_API_KEY">,
+): Promise<AssignedTicketSeed | null> {
+  const answer = await askLinear<unknown>(
+    ASSIGNED_TICKET_PULLS_QUERY,
+    { first: ASSIGNED_TICKETS_LIMIT, attachmentsFirst: ASSIGNED_TICKET_ATTACHMENTS_LIMIT },
+    env,
+  );
+  if (!answer?.data) {
+    return null;
+  }
+  return parseAssignedTicketSeed(answer.data);
 }

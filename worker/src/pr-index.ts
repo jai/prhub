@@ -40,7 +40,9 @@ import {
   detailVersionOf,
   liveDiff,
   type OpenRowStatus,
+  probeListings,
   type PullRequest,
+  type PullRequestOwnershipContext,
   type PullRequestRef,
   readChecks,
   readPullRequests,
@@ -75,8 +77,16 @@ import {
   parseStoredTickets,
 } from "./boundary";
 import { type PullRequestStack, resolveRepoStacks } from "./stacks";
-import { cachedTickets, createTicketsTable, refreshTickets, resetTickets } from "./ticket-cache";
-import { allKeys, lookUpTickets, type Ticket } from "./tickets";
+import {
+  cachedAssignedTicketSeed,
+  cachedTickets,
+  createTicketsTable,
+  pruneClosedSeedPullRequests,
+  readCachedAssignedTicketSeed,
+  refreshTickets,
+  resetTickets,
+} from "./ticket-cache";
+import { allKeys, fetchAssignedTicketSeed, lookUpTickets, type Ticket } from "./tickets";
 import {
   type CodeHash,
   type DeviceToken,
@@ -346,6 +356,24 @@ export class PrIndex extends DurableObject<Env> {
     );
   }
 
+  /** Cached Linear viewer name and attached ticket keys for `id`, read from SQLite with zero network calls. */
+  async viewerTicketContext(
+    id: PrId,
+  ): Promise<{ viewerLinearName: string | null; seededTicketKeys: string[] }> {
+    const env = await this.actingEnv();
+    if (!env || !isSet(env.LINEAR_API_KEY)) {
+      return { viewerLinearName: null, seededTicketKeys: [] };
+    }
+    const connection = await sha256Hex(env.LINEAR_API_KEY);
+    const seed = readCachedAssignedTicketSeed(this.sql, connection);
+    const lower = id.toLowerCase();
+    const matched = seed.pullRequests.find((item) => item.id.toLowerCase() === lower);
+    return {
+      viewerLinearName: seed.viewerName,
+      seededTicketKeys: matched?.ticketKeys ?? [],
+    };
+  }
+
   /**
    * Immediately updates or removes a cached PR row after the viewer's own write, using the fresh GitHub read already
    * made for the write's response. Preserves cached ticket/people/diff metadata when the PR stays listed.
@@ -497,6 +525,15 @@ export class PrIndex extends DurableObject<Env> {
       let read: Awaited<ReturnType<typeof readPullRequests>>;
       try {
         const connection = await sha256Hex(env.LINEAR_API_KEY ?? "");
+        const seed = isSet(env.LINEAR_API_KEY)
+          ? readCachedAssignedTicketSeed(this.sql, connection)
+          : { viewerName: null, pullRequests: [] };
+        const ownership: PullRequestOwnershipContext = {
+          viewerLinearName: seed.viewerName,
+          seededTicketKeys: new Map(
+            seed.pullRequests.map((item) => [item.id.toLowerCase(), item.ticketKeys]),
+          ),
+        };
         const tickets = (keys: string[]) =>
           cachedTickets(
             this.sql,
@@ -505,7 +542,7 @@ export class PrIndex extends DurableObject<Env> {
             (stale) => lookUpTickets(stale, env),
             connection,
           );
-        read = await readPullRequests(dirty, env, asked, tickets, sqlCache(this.sql));
+        read = await readPullRequests(dirty, env, asked, tickets, sqlCache(this.sql), ownership);
       } catch (error) {
         await this.readFailed(env, error);
         return;
@@ -768,6 +805,38 @@ export class PrIndex extends DurableObject<Env> {
   private async compareWithGitHub(env: Env): Promise<void> {
     const listings = await searchListings(env);
     const now = Date.now();
+    if (isSet(env.LINEAR_API_KEY)) {
+      const connection = await sha256Hex(env.LINEAR_API_KEY);
+      const seed = await cachedAssignedTicketSeed(
+        this.sql,
+        now,
+        () => fetchAssignedTicketSeed(env),
+        connection,
+      );
+      const listedNonReviewed = new Set(
+        [...listings.values()]
+          .filter((listing) => !listing.reviewedOnly)
+          .map((listing) => listing.id.toLowerCase()),
+      );
+      const toProbe = seed.pullRequests.filter(
+        (ref) => !listedNonReviewed.has(ref.id.toLowerCase()),
+      );
+      if (toProbe.length > 0) {
+        const probed = await probeListings(toProbe, env);
+        const byLowerKey = new Map(
+          [...listings.keys()].map((id) => [id.toLowerCase(), id] as const),
+        );
+        for (const [id, listing] of probed.open) {
+          const existingKey = byLowerKey.get(id.toLowerCase());
+          if (existingKey && existingKey !== id) {
+            listings.delete(existingKey);
+          }
+          listings.set(id, listing);
+          byLowerKey.set(id.toLowerCase(), id);
+        }
+        pruneClosedSeedPullRequests(this.sql, connection, probed.closed);
+      }
+    }
     const held = this.sql
       .exec<{ id: string; repo: string; number: number; version: string; status: string | null }>(
         "SELECT id, repo, number, version, status FROM pull_requests",
@@ -777,17 +846,24 @@ export class PrIndex extends DurableObject<Env> {
     const versions = new Map<string, string | null>(
       held.map((row) => [row.id, row.status && isCurrentShape ? row.version : null]),
     );
+    const heldDrafts = new Map<string, boolean | undefined>(
+      held.map((row) => [row.id, parseRowStatus(row.status)?.draft]),
+    );
     this.setMeta("row_shape", ROW_SHAPE);
     const updatedOf = (version: string | null | undefined) =>
       version?.slice(0, version.indexOf(".")) ?? null;
-    for (const { id, repo, number, version, reviewedOnly } of listings.values()) {
+    for (const { id, repo, number, version, reviewedOnly, isDraft } of listings.values()) {
       const heldVersion = versions.get(id);
-      if (heldVersion === version || (reviewedOnly && !versions.has(id))) {
+      const draftChanged =
+        isDraft !== undefined && heldDrafts.get(id) !== undefined && heldDrafts.get(id) !== isDraft;
+      if ((heldVersion === version && !draftChanged) || (reviewedOnly && !versions.has(id))) {
         continue;
       }
       // The same `updatedAt` with another checks rollup: only checks moved, and a checks-only read will do.
       const scope =
-        heldVersion && updatedOf(heldVersion) === updatedOf(version) ? "checks" : "full";
+        !draftChanged && heldVersion && updatedOf(heldVersion) === updatedOf(version)
+          ? "checks"
+          : "full";
       mark(this.sql, { id, repo, number }, scope, now);
     }
     for (const row of held) {
@@ -1374,6 +1450,7 @@ export class PrIndex extends DurableObject<Env> {
       .exec<{ id: string; repo: string; number: number; head: string; list: string }>(
         `SELECT id,
       repo, number, head, list FROM pull_requests WHERE list IN (${lists}) AND diff_state = 'ready'
+        AND COALESCE(json_extract(status, '$.draft'), 0) = 0
         AND (COALESCE(key_lines_queued, '') <> head
           OR (COALESCE(key_lines_ready, '') <> head AND COALESCE(key_lines_tried_at, 0) < ?))
       ORDER BY list = 'review' DESC LIMIT ?`,
