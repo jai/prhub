@@ -30,14 +30,24 @@ final class ShareViewController: UIViewController {
     private func sharedURL() async -> URL? {
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
         for provider in items.flatMap({ $0.attachments ?? [] }) where provider.canLoadObject(ofClass: URL.self) {
-            let url: URL? = await withCheckedContinuation { done in
-                _ = provider.loadObject(ofClass: URL.self) { url, _ in done.resume(returning: url) }
+            let url = await withCheckedContinuation { done in
+                _ = provider.loadObject(ofClass: URL.self, completionHandler: Self.makeURLCompletion(resuming: done))
             }
             if let url {
                 return url
             }
         }
         return nil
+    }
+
+    /// Explicitly `nonisolated`: `NSItemProvider.loadObject` invokes its completion handler on a background queue, so
+    /// the closure must never inherit `@MainActor` isolation from `UIViewController`.
+    private nonisolated static func makeURLCompletion(
+        resuming done: CheckedContinuation<URL?, Never>
+    ) -> @Sendable (URL?, (any Error)?) -> Void {
+        { url, _ in
+            done.resume(returning: url)
+        }
     }
 
     /// An extension may not open URLs itself; the app it runs in can. `UIApplication.open` is unavailable to
