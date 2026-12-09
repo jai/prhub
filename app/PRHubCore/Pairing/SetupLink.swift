@@ -11,6 +11,15 @@ public struct SetupLink: Equatable, Sendable {
     /// The Worker's alphabet: `0-9` and `A-Z` without `I`, `L`, `O` and `U`.
     /// PRHub's URL scheme (project.yml, `CFBundleURLTypes`).
     static let scheme = "prhub"
+    static let debugScheme = "prhub-debug"
+
+    static var acceptedSchemes: Set<String> {
+        #if DEBUG && os(macOS)
+            [scheme, debugScheme]
+        #else
+            [scheme]
+        #endif
+    }
 
     static let alphabet = Set("0123456789ABCDEFGHJKMNPQRSTVWXYZ")
     static let codeLength = 8
@@ -39,7 +48,7 @@ public struct SetupLink: Equatable, Sendable {
     public static func parse(_ text: String) throws(Failure) -> SetupLink {
         let compact = text.filter { !$0.isWhitespace }
         guard let components = URLComponents(string: compact),
-              components.scheme?.lowercased() == scheme,
+              let incomingScheme = components.scheme?.lowercased(), acceptedSchemes.contains(incomingScheme),
               components.host?.lowercased() == "setup",
               components.path.isEmpty || components.path == "/"
         else {

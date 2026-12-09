@@ -41,7 +41,7 @@ final class PRHubMacOpenLinkUITests: XCTestCase {
     /// the Mac knows.
     private func open(_ target: String) throws {
         var parts = URLComponents()
-        parts.scheme = "prhub-pr"
+        parts.scheme = "prhub-pr-debug"
         parts.host = "open"
         parts.queryItems = [URLQueryItem(name: "url", value: target)]
         let link = try XCTUnwrap(parts.url)

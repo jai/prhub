@@ -71,12 +71,14 @@ targets:
         LSApplicationCategoryType: public.app-category.developer-tools
         ITSAppUsesNonExemptEncryption: false
         # Setup links: prhub://setup?worker=…&code=… (docs/api.md, "The setup link").
+        # Parameterized so macOS Debug builds register prhub-debug / prhub-pr-debug and never hijack
+        # LaunchServices URL handlers from the Release / TestFlight app in /Applications.
         CFBundleURLTypes:
           - CFBundleURLName: setup
-            CFBundleURLSchemes: [prhub]
+            CFBundleURLSchemes: [$(PRHUB_URL_SCHEME)]
           # Separate from setup: an older PRHub cannot accept and silently ignore a PR handoff.
           - CFBundleURLName: pull-request
-            CFBundleURLSchemes: [prhub-pr]
+            CFBundleURLSchemes: [$(PRHUB_PR_URL_SCHEME)]
         # Config/PRHub.xcconfig: the hosted Worker, and which ways in onboarding offers.
         PRHubHostedHost: $(PRHUB_HOSTED_HOST)
         PRHubSignInWithGitHub: $(PRHUB_SIGN_IN_GITHUB)
@@ -126,6 +128,15 @@ targets:
         ENABLE_PREVIEWS: YES
         # The Mac's entitlements are a file of its own: XcodeGen writes one entitlements file a target, the phone's.
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": PRHub/Mac/PRHubMac.entitlements
+      configs:
+        Debug:
+          PRHUB_URL_SCHEME: prhub
+          PRHUB_PR_URL_SCHEME: prhub-pr
+          "PRHUB_URL_SCHEME[sdk=macosx*]": prhub-debug
+          "PRHUB_PR_URL_SCHEME[sdk=macosx*]": prhub-pr-debug
+        Release:
+          PRHUB_URL_SCHEME: prhub
+          PRHUB_PR_URL_SCHEME: prhub-pr
     dependencies:
       - package: PRKit
         product: PRKit

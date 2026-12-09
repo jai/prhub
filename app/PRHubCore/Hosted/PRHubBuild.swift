@@ -22,7 +22,14 @@ public struct PRHubBuild: Equatable, Sendable {
     /// Where an org owner installs the PRHub GitHub App, or a member asks for it.
     public static let appInstallURL = URL(string: "https://github.com/apps/prhub-app/installations/new")!
     /// Opens Settings (`PRHubRootView`), where the hosted Worker takes the person's Anthropic key.
-    public static let settingsURL = URL(string: "prhub://settings")!
+    /// Uses `prhub-debug` on macOS Debug builds so local builds never compete with Release/TestFlight in LaunchServices.
+    public static let settingsURL: URL = {
+        #if DEBUG && os(macOS)
+            URL(string: "prhub-debug://settings")!
+        #else
+            URL(string: "prhub://settings")!
+        #endif
+    }()
 
     /// A github.com page where the App is installed or its installation changed: `appInstallURL`, or an installation's
     /// settings (`GitHubInstallation.settingsURL`).

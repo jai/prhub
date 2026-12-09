@@ -73,4 +73,24 @@ struct PRHubOpenLinkTests {
         let shared = try #require(URL(string: target))
         #expect(PRHubOpenLink.handoff(for: shared) == nil)
     }
+
+    #if DEBUG && os(macOS)
+        @Test func macDebugBuildAcceptsDebugSchemesToAvoidHijackingProductionLaunchServices() throws {
+            let target = "https://github.com/acme/web/pull/412"
+            var parts = URLComponents()
+            parts.scheme = PRHubOpenLink.debugScheme
+            parts.host = "open"
+            parts.queryItems = [URLQueryItem(name: "url", value: target)]
+            let url = try #require(parts.url)
+            let destination = try #require(PRHubOpenLink(url))
+            #expect(destination.url.absoluteString == target)
+            #expect(PRHubBuild.settingsURL.scheme == "prhub-debug")
+            let feedbackURL = try #require(URL(string: "prhub-debug://feedback/fb_0123456789abcdef"))
+            #expect(PRHubFeedbackLink(feedbackURL)?.chatID == "fb_0123456789abcdef")
+            let setup = try SetupLink.parse(
+                "prhub-debug://setup?worker=https%3A%2F%2Fpr-review.alex.workers.dev&code=7KQ2M9XA"
+            )
+            #expect(setup.code == "7KQ2M9XA")
+        }
+    #endif
 }
