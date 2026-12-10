@@ -147,6 +147,22 @@ struct PRScreenModelTests {
         #expect(model.emptyState(on: .review, showsMerged: false, pageIsEmpty: true) == .hint(hint))
     }
 
+    @Test func aListNotReadYetSaysItIsLoadingOnEveryPage() {
+        let model = PRsModel(
+            client: PRViewerClient(access: .offline, transport: UnexpectedTransport()), storage: .inMemory(),
+            network: PRNetwork(isOnline: true)
+        )
+        #expect(model.rows.isEmpty && !model.isSyncing)
+        for page in PRListPage.allCases {
+            for showsMerged in [false, true] {
+                let state = model.emptyState(
+                    on: page, showsMerged: showsMerged, pageIsEmpty: true, hasAnyActiveReviews: false
+                )
+                #expect(state == .loading(arriving: 0))
+            }
+        }
+    }
+
     @Test func aPRNotSavedOfflineHasItsOwnStateInsteadOfAReadFailure() async {
         let missing = PullRequestRef(repo: "acme/web", number: 99)
         let offline = model(isOnline: false).session(for: missing)

@@ -37,6 +37,11 @@ extension PRsModel {
         if rows.isEmpty, let errorMessage {
             return .failed(stillDownloading: stillDownloading, message: errorMessage)
         }
+        // A launch with nothing kept: the first sync waits for the host (PRHub reads its config first), and until it
+        // starts the list said nothing at all.
+        if rows.isEmpty, workerSyncedAt == nil, samples == nil {
+            return .loading(arriving: 0)
+        }
         if showsMerged, mergedError[page] == nil, merged[page]?.isEmpty == true {
             return .noMerged(page)
         }
