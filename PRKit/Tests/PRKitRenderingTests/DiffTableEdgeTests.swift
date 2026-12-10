@@ -54,6 +54,40 @@ struct DiffTableEdgeTests {
         #expect(container.composing == nil)
     }
 
+    /// Every row of a small table, and one past each edge: a scroll is allowed only to a row the table shows.
+    @Test func aScrollTargetIsOnlyARowTheTableShows() {
+        let shown = [3, 0, 2]
+        for section in -1 ... shown.count {
+            for row in -1 ... 4 {
+                let isShown = DiffScrollTarget.isShown(
+                    section: section, row: row, sections: shown.count, rowsIn: { shown[$0] }
+                )
+                #expect(isShown == (shown.indices.contains(section) && (0 ..< shown[section]).contains(row)))
+            }
+        }
+    }
+
+    #if os(iOS)
+        /// The box opens on a line of a file that is then folded (viewed): the keyboard's arrival, and a move of the box
+        /// to another of its lines, scroll to nothing instead of to a row the table doesn't show (build 344's crash).
+        @Test func theBoxOnAFoldedFilesLineScrollsToNothing() {
+            let document = diff(lines: 3)
+            let folded = DiffTableContainer(
+                document: document, rows: DiffRows(document: document, threads: []),
+                viewed: Set(DiffRows(document: document, threads: []).files.map(\.path)), font: .standard,
+                onContent: {}, actions: actions
+            )
+            #expect(folded.table.numberOfRows(inSection: 0) == 0)
+
+            folded.update(composing: 0)
+            NotificationCenter.default.post(name: UIResponder.keyboardDidShowNotification, object: nil)
+            folded.update(composing: 1)
+
+            #expect(folded.composing == 1)
+            #expect(!folded.table.safeScroll(to: IndexPath(row: 1, section: 0), at: .bottom, animated: false))
+        }
+    #endif
+
     private func container(showing document: DiffDocument) -> DiffTableContainer {
         DiffTableContainer(
             document: document, rows: DiffRows(document: document, threads: []), viewed: [], font: .standard,

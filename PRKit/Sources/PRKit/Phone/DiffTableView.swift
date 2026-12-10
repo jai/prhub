@@ -145,7 +145,7 @@
             }
             let indexPath = IndexPath(row: path.row, section: path.section)
             if wasComposing {
-                table.scrollToRow(at: indexPath, at: .none, animated: true)
+                table.safeScroll(to: indexPath, at: .none, animated: true)
             } else {
                 followKeyboard()
             }
@@ -559,8 +559,8 @@
                         return
                     }
                     if let path = self.path(ofLine: composing) {
-                        self.table.scrollToRow(
-                            at: IndexPath(row: path.row, section: path.section), at: .bottom, animated: true
+                        self.table.safeScroll(
+                            to: IndexPath(row: path.row, section: path.section), at: .bottom, animated: true
                         )
                     }
                     self.keyboardObserver.map(NotificationCenter.default.removeObserver)
@@ -636,6 +636,21 @@
                 }
                 return
             }
+        }
+    }
+
+    extension UITableView {
+        /// `scrollToRow`, only to a row this table shows: a folded file's line, or one a reload took away, is skipped.
+        @discardableResult
+        func safeScroll(to indexPath: IndexPath, at position: ScrollPosition, animated: Bool) -> Bool {
+            guard DiffScrollTarget.isShown(
+                section: indexPath.section, row: indexPath.row, sections: numberOfSections,
+                rowsIn: { numberOfRows(inSection: $0) }
+            ) else {
+                return false
+            }
+            scrollToRow(at: indexPath, at: position, animated: animated)
+            return true
         }
     }
 #endif
