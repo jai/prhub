@@ -84,11 +84,7 @@ public struct PRSearchView: View {
         }
         .background(Color.groundPage)
         .environment(\.compactViewport, compactViewport)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { nextSize in
-            if viewportSize != nextSize {
-                viewportSize = nextSize
-            }
-        }
+        .onViewportSizeChange { viewportSize = $0 }
         .navigationTitle("Search")
         .shortVerticalNavigationTitle(compactViewport.isShortVertical)
         .duoPrefersToolbarItems()

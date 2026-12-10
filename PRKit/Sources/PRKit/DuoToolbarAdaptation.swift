@@ -56,6 +56,27 @@ public extension View {
     }
 }
 
+extension View {
+    /// The size `PRCompactViewport.measure` takes, at first and on each change. Its height counts the room the bars take
+    /// above and below (`PRCompactViewport.size`), so nothing decided from it can change it.
+    func onViewportSizeChange(_ action: @escaping (CGSize) -> Void) -> some View {
+        onGeometryChange(for: CGSize.self) { proxy in
+            PRCompactViewport.size(of: proxy.size, safeArea: proxy.safeAreaInsets)
+        } action: { action($0) }
+    }
+}
+
+extension PRCompactViewport {
+    /// A container's size with the room its bars take above and below. The height inside the bars must not choose the
+    /// title: a large title takes about 50 pt of it and a pull's spinner about 60 more, so on a tall phone a pull made the
+    /// list "short", the inline title that followed made it tall again, and the list laid itself out without end, with
+    /// the main thread busy and nothing taking a tap (builds since 0.56.1). The width stays the room beside a side rail.
+    /// Whole points: the two parts change together as a bar does, and a sum off by a rounding error is no new size.
+    static func size(of size: CGSize, safeArea: EdgeInsets) -> CGSize {
+        CGSize(width: size.width, height: (size.height + safeArea.top + safeArea.bottom).rounded())
+    }
+}
+
 private struct CompactViewportObserver: ViewModifier {
     @Environment(\.duoVerticalToolbarEdge) private var verticalToolbarEdge
     @State private var measuredSize: CGSize = .zero
@@ -71,13 +92,7 @@ private struct CompactViewportObserver: ViewModifier {
     func body(content: Content) -> some View {
         content
             .environment(\.compactViewport, viewport)
-            .onGeometryChange(for: CGSize.self) { proxy in
-                proxy.size
-            } action: { nextSize in
-                if measuredSize != nextSize {
-                    measuredSize = nextSize
-                }
-            }
+            .onViewportSizeChange { measuredSize = $0 }
     }
 }
 

@@ -322,11 +322,7 @@ struct PRsList: View {
         }
         .background(Color.groundList)
         .environment(\.compactViewport, compactViewport)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { nextSize in
-            if viewportSize != nextSize {
-                viewportSize = nextSize
-            }
-        }
+        .onViewportSizeChange { viewportSize = $0 }
         .navigationTitle("PRs")
         .shortVerticalNavigationTitle(compactViewport.isShortVertical)
         .toolbar {

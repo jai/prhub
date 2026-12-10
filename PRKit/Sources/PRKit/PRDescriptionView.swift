@@ -90,11 +90,7 @@ struct PRDescriptionView: View {
         }
         .animation(AppMotion.fold, value: showsTriageBar)
         .environment(\.compactViewport, compactViewport)
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { nextSize in
-            if viewportSize != nextSize {
-                viewportSize = nextSize
-            }
-        }
+        .onViewportSizeChange { viewportSize = $0 }
     }
 
     /// The whole of the box that is open, its buttons included, above the keyboard.
