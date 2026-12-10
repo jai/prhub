@@ -1,9 +1,9 @@
 # PRHub's make targets: the ones docs/workflow.md lists, and no others. Each CI workflow runs the target of its name.
 #
 #   make fix FILES="<files>"      each lint tool's own fixes on those files (the pre-commit hook passes the staged ones)
-#   make lint-ios                 SwiftFormat, SwiftLint with the DESIGN.md token rules, the design-token and energy checks,
+#   make lint-ios                 SwiftFormat, SwiftLint with the DESIGN.md token rules, the design-token check, apple-lint,
 #                                 shellcheck, gitleaks
-#   make lint-prkit               SwiftFormat, SwiftLint with the DESIGN.md token rules, typography and energy checks, gitleaks
+#   make lint-prkit               SwiftFormat, SwiftLint with the DESIGN.md token rules, typography check, apple-lint, gitleaks
 #   make lint-worker              oxfmt, oxlint, tsc, shellcheck, gitleaks (needs `npm ci` in worker/ and agent/)
 #   make lint-workflows           actionlint
 #   make build-ios                compiles the app for the iOS Simulator and the Mac (lint-ios.yml's build job)
@@ -33,6 +33,7 @@ SHELLCHECK  := $(X) shellcheck@0.11.0 -- shellcheck
 GITLEAKS    := $(X) gitleaks@8.30.1 -- gitleaks dir --config .gitleaks.toml --no-banner --redact
 SWIFTFORMAT := $(X) swiftformat@0.64.7 -- swiftformat
 SWIFTLINT   := $(X) swiftlint@0.65.1 -- swiftlint
+APPLE_LINT  := $(X) node@24 -- node scripts/apple-lint.mjs
 XCODEGEN    := $(X) xcodegen@2.46.0 -- xcodegen
 OXFMT       := npx --yes oxfmt@0.78.0
 # worker/ has oxlint and its type-aware plugin as dev dependencies; agent/ has no dev dependencies, so it gets the same
@@ -59,8 +60,7 @@ lint-ios:
 	$(SWIFTLINT) lint --strict --quiet app/PRHub app/PRHubCore app/PRHubTests app/PRHubUITests app/PRHubMacUITests \
 		app/PRHubRenderingTests app/PRHubE2ETests app/PRHubPerformanceTests
 	$(MAKE) -C app design-check
-	node app/Tools/energy/energy-check.mjs --scope ios
-	node --test app/Tools/energy/energy-check.test.mjs
+	$(APPLE_LINT)
 	$(SHELLCHECK) app/ci_scripts/ci_post_clone.sh
 	$(GITLEAKS) app
 	$(GITLEAKS) DESIGN.md
@@ -70,8 +70,7 @@ lint-prkit:
 	$(SWIFTLINT) lint --strict --quiet PRKit
 	node app/Tools/design/type-check.mjs --scope prkit
 	node --test app/Tools/design/type-check.test.mjs
-	node app/Tools/energy/energy-check.mjs --scope prkit
-	node --test app/Tools/energy/energy-check.test.mjs
+	$(APPLE_LINT)
 	$(GITLEAKS) PRKit
 
 lint-worker:

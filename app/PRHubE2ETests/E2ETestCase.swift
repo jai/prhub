@@ -5,13 +5,16 @@ import XCTest
 class E2ETestCase: XCTestCase {
     let app = XCUIApplication()
 
-    override func setUp() async throws {
+    // Synchronous: an async override ends the test process at the first failure, so retries never run.
+    override nonisolated func setUpWithError() throws {
+        try super.setUpWithError()
         continueAfterFailure = false
     }
 
-    override func tearDown() async throws {
-        app.terminate()
-        try await super.tearDown()
+    override nonisolated func tearDownWithError() throws {
+        nonisolated(unsafe) let testCase = self
+        MainActor.assumeIsolated { testCase.app.terminate() }
+        try super.tearDownWithError()
     }
 
     func launch() {

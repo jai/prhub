@@ -102,6 +102,7 @@ struct PRHubOpenLinkTests {
         for _ in 0 ..< 4 {
             repo.deleteLastPathComponent()
         }
+        // swiftlint:disable:next unit_test_no_io - the repo's own manifest is what this test is about
         let spec = try String(contentsOf: repo.appending(path: "app/project.yml"), encoding: .utf8)
         let lines = spec.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
 

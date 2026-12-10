@@ -1,5 +1,6 @@
 # lint-ios: the app's lint (make lint-ios) on Linux, and a build of the shipped iPhone and Mac app (make build-ios) on a
 # Mac. On each push to main that changes the app or PRKit (the app contains it), and in each ios release (release.yml).
+# apple-lint checks the app and PRKit by itself too, so it reports even when an earlier step of make lint-ios fails.
 # Prepare: Node (the design-token check) and mise (the pinned tools). Lint or build: the make target. Clean up: nothing
 # to do in the jobs. GitHub discards each VM after the job (docs/workflow.md, "Disk use").
 name: lint-ios
@@ -7,7 +8,7 @@ name: lint-ios
 on:
   push:
     branches: [main]
-    paths: ["app/**", "PRKit/**", "Package.swift", "Package.resolved", "DESIGN.md", ".swiftlint.yml", ".gitleaks.toml", "Makefile", ".github/workflows/lint-ios.yml"]
+    paths: ["app/**", "PRKit/**", "Package.swift", "Package.resolved", "DESIGN.md", ".swiftlint.yml", ".apple-lint.json", "apple-lint-baseline.json", "scripts/apple-lint.mjs", ".gitleaks.toml", "Makefile", ".github/workflows/lint-ios.yml"]
   workflow_call:
   workflow_dispatch:
 
@@ -19,6 +20,8 @@ concurrency:
   cancel-in-progress: ${{ github.ref == 'refs/heads/main' }}
 
 jobs:
+  apple-lint:
+    uses: jai/apple-lint/.github/workflows/apple-lint.yml@v1.0.0
   lint-ios:
     # 24.04: SwiftLint's Linux build needs libxml2.so.2, which 26.04 (ubuntu-latest) no longer has.
     runs-on: ubuntu-24.04

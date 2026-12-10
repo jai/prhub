@@ -1,0 +1,58 @@
+# SWITCHED OFF: the job is skipped unless the repository variable AUTOMERGE_RENOVATE is "on".
+# Merges a Renovate PR as soon as resolve-packages, lint-ios, test-unit-ios and test-unit-prkit have passed on its last
+# commit. Renovate's hosted service would merge it too, but only at its next visit, hours later. Main has no required
+# checks, so GitHub's own auto-merge would not wait for them.
+name: automerge-renovate
+
+on:
+  workflow_run:
+    workflows: ["lint-ios", "test-unit-ios", "test-unit-prkit"]
+    types: [completed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: automerge-renovate-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  automerge-renovate:
+    if: >-
+      vars.AUTOMERGE_RENOVATE == 'on' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'renovate/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      # The App's token: a merge with github.token would start no workflow on main.
+      - id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: 5757830
+          private-key: ${{ secrets.JAI_AGENTS_PRIVATE_KEY }}
+          permission-checks: read
+          permission-contents: write
+          permission-pull-requests: write
+          permission-statuses: read
+      - env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          pr=$(gh pr list -R "$GITHUB_REPOSITORY" --state open --base main --head "$BRANCH" \
+            --json number,author,headRefOid,isDraft \
+            | jq -r --arg sha "$SHA" '.[] | select(.author.login == "app/renovate" and .headRefOid == $sha and (.isDraft | not)) | .number')
+          [ -n "$pr" ] || { echo "no open Renovate PR has $SHA as its last commit"; exit 0; }
+          resolved=$(gh api "repos/$GITHUB_REPOSITORY/commits/$SHA/status" \
+            --jq '[.statuses[] | select(.context == "resolve-packages")][0].state // "missing"')
+          [ "$resolved" = success ] || { echo "#$pr waits: resolve-packages is $resolved"; exit 0; }
+          # The latest run of each check. All must have ended well, and each check the bump starts must be there.
+          waiting=$(gh api --paginate "repos/$GITHUB_REPOSITORY/commits/$SHA/check-runs" --jq '.check_runs[]' | jq -rs '
+            (group_by(.name) | map(max_by(.id))) as $latest
+            | (["lint-ios", "build-ios", "test-unit-ios", "test-unit-prkit"] - [$latest[] | select(.conclusion == "success") | .name])
+              + [$latest[] | select(.conclusion | IN("success", "neutral", "skipped") | not) | .name]
+            | unique | join(", ")')
+          [ -z "$waiting" ] || { echo "#$pr waits for: $waiting"; exit 0; }
+          gh pr merge "$pr" -R "$GITHUB_REPOSITORY" --squash --delete-branch --match-head-commit "$SHA"

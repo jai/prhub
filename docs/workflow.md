@@ -65,8 +65,8 @@ Each test workflow runs one test layer of one component. Each push workflow runs
 | Target | Runs |
 | --- | --- |
 | `make fix FILES="<files>"` | swiftformat and `swiftlint --fix` (Swift), oxfmt and `oxlint --fix` (TypeScript and JavaScript in `worker/` and `agent/`), `make -C app design` (DESIGN.md) |
-| `make lint-ios` | SwiftFormat, SwiftLint with the DESIGN.md token rules, the design-token check, shellcheck, gitleaks |
-| `make lint-prkit` | SwiftFormat, SwiftLint with the DESIGN.md token rules, gitleaks |
+| `make lint-ios` | SwiftFormat, SwiftLint with the DESIGN.md token rules, the design-token check, [apple-lint](https://github.com/jai/apple-lint) (`.apple-lint.json`), shellcheck, gitleaks |
+| `make lint-prkit` | SwiftFormat, SwiftLint with the DESIGN.md token rules, the typography check, apple-lint, gitleaks |
 | `make lint-worker` | oxfmt, oxlint, production and test tsc, shellcheck, gitleaks |
 | `make lint-workflows` | actionlint |
 | `make build-ios` | The app for the iOS Simulator and the Mac, unsigned |
@@ -113,6 +113,7 @@ Each names what it changes, why, and Jai's approval.
 - **`lint-ios` has a second job, `build-ios`**, and `make build-ios` is a target Part 1 does not list. Part 1 asks for builds of every shipped target on each push, and has no build workflow. Approved by Jai, 2026-11-29.
 - **`test-ui-mac.yml`** is a separate workflow outside the standard table so Mac desktop UI runs alongside Simulator UI without requiring a Simulator. Approved by Jai, 2026-11-29.
 - **`resolve-packages.yml`** runs on `renovate/**` branches to keep root and app `Package.resolved` lockfiles synchronized before checks run (Renovate Swift model). Approved by Jai, 2026-11-29.
+- **`automerge-renovate.yml`** is switched off: it does nothing unless the repository variable `AUTOMERGE_RENOVATE` is `on`, which waits for Jai's decision. Switched on, it squash-merges a Renovate PR as soon as `resolve-packages`, `lint-ios`, `test-unit-ios` and `test-unit-prkit` have passed on its last commit. Renovate's hosted service merges only at its next visit, hours later.
 - **`test-ui-ios` and `test-ui-prkit` also run their app-hosted rendering plans.** Its checks are UI-layer: they need the app on a Simulator. Folding it in keeps one make target per workflow, and the release still gates it. Approved by Jai, 2026-11-29.
 - **`notify-update-available` runs `release/app-latest.test.mjs` before each run.** `release/` belongs to no component, so no test workflow covers it. Approved by Jai, 2026-11-29.
 - **The `release` job confirms Xcode Cloud's run before the GitHub Release, and runs `release/confirm-xcode-cloud-run.test.mjs` before it tags an `ios` release.** Part 1 has the tag start Xcode Cloud and checks nothing. Approved by Jai, 2026-11-25 ("Yes, but keep it clean").

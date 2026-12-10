@@ -7,7 +7,7 @@ name: lint-prkit
 on:
   push:
     branches: [main]
-    paths: ["PRKit/**", "Package.swift", "Package.resolved", ".swiftlint.yml", ".gitleaks.toml", "Makefile", ".github/workflows/lint-prkit.yml"]
+    paths: ["PRKit/**", "Package.swift", "Package.resolved", ".swiftlint.yml", ".apple-lint.json", "apple-lint-baseline.json", "scripts/apple-lint.mjs", ".gitleaks.toml", "Makefile", ".github/workflows/lint-prkit.yml"]
   workflow_call:
 
 permissions:

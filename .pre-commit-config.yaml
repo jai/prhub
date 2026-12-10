@@ -23,14 +23,14 @@ repos:
         entry: make lint-ios
         language: system
         pass_filenames: false
-        files: '^(app/|DESIGN\.md$|\.swiftlint\.yml$|\.gitleaks\.toml$)'
+        files: '^(app/|DESIGN\.md$|\.swiftlint\.yml$|\.apple-lint\.json$|scripts/apple-lint\.mjs$|\.gitleaks\.toml$)'
         stages: [pre-commit]
       - id: lint-prkit
         name: make lint-prkit
         entry: make lint-prkit
         language: system
         pass_filenames: false
-        files: '^(PRKit/|Package\.(swift|resolved)$|\.swiftlint\.yml$|\.gitleaks\.toml$)'
+        files: '^(PRKit/|Package\.(swift|resolved)$|\.swiftlint\.yml$|\.apple-lint\.json$|scripts/apple-lint\.mjs$|\.gitleaks\.toml$)'
         stages: [pre-commit]
       - id: lint-worker
         name: make lint-worker
