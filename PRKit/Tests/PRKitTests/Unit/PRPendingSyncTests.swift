@@ -400,7 +400,10 @@ struct PRPendingSyncTests {
         kit.outboxRefused(id: "job-2", kind: .write, reason: "Pull request is locked")
         try await settle("the toast failed") { kit.model.reviewToast?.phase == .failed("Pull request is locked") }
         #expect(session.text(for: .review(.requestChanges)).wrappedValue == "Not yet.")
-        #expect(session.pending.map(\.body) == ["GitHub's", "Mine"] && session.pending.map(\.sync) == [.synced, .synced])
+        // The comment's answer and the review's refusal each wake their own task, in either order.
+        try await settle("the comments are GitHub's") {
+            session.pending.map(\.body) == ["GitHub's", "Mine"] && session.pending.map(\.sync) == [.synced, .synced]
+        }
 
         // Retry: GitHub takes it, and its pending review is gone with it.
         let retry = try #require(kit.model.retryReview())

@@ -97,7 +97,7 @@ struct PRReviewToastTests {
         kit.outboxRefused(id: host.held.jobs[0].id, kind: .write, reason: "Pull request is locked")
         #expect(kit.model.reviewToast?.words == "Review not sent. Pull request is locked")
         #expect(kit.model.lateRefusal == nil, "said on the toast, not again on the list")
-        #expect(host.events == [
+        #expect(host.jobEvents == [
             .wrote(.approve, .queued), .writeRefused("GitHub refused your review on \(ref.repo)#7: Pull request is locked"),
         ])
         #expect(kit.model.draftStore.load(ref) == [draft], "its line comment is back on the PR")

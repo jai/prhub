@@ -45,6 +45,16 @@ struct PROutboxJobTests {
         let samples: PRSampleSet? = nil
         let launchOptions = PRKitLaunchOptions.none
         private(set) var events: [PRKitEvent] = []
+        /// What its jobs came to. The refresh each write starts reports `synced` whenever it ends, before a test's check
+        /// or after it.
+        var jobEvents: [PRKitEvent] {
+            events.filter {
+                if case .synced = $0 {
+                    return false
+                }
+                return true
+            }
+        }
 
         let transport: any HTTPTransport = UnexpectedTransport()
         func log(_: String) {}
@@ -103,7 +113,7 @@ struct PROutboxJobTests {
         host.held.onEnqueue = { [weak kit] id in kit?.outboxAnswered(id: id, data: Self.detail) }
         let outcome = try await kit.model.write(.comment(body: "Ship it."), to: ref)
         #expect(outcome.posted?.mergeState == "CLEAN")
-        #expect(host.events == [.wrote(.comment, .done)])
+        #expect(host.jobEvents == [.wrote(.comment, .done)])
         #expect(kit.model.queued.isEmpty && kit.model.waiting.isEmpty && kit.model.outcomes.isEmpty)
     }
 
@@ -116,7 +126,7 @@ struct PROutboxJobTests {
             try await kit.model.write(.comment(body: "Ship it."), to: ref)
         }
         #expect(kit.model.lateRefusal == nil)
-        #expect(host.events == [.wrote(.comment, .failed(.refused))])
+        #expect(host.jobEvents == [.wrote(.comment, .failed(.refused))])
         #expect(kit.model.queued.isEmpty && kit.model.waiting.isEmpty && kit.model.outcomes.isEmpty)
     }
 
@@ -155,7 +165,7 @@ struct PROutboxJobTests {
         #expect(try await kit.model.write(.comment(body: "New comment"), to: ref).posted != nil)
         let words = "A question to a PR's AI couldn't be sent: Restored refusal"
         #expect(kit.model.lateRefusal == words)
-        #expect(host.events == [
+        #expect(host.jobEvents == [
             .questionRefused("A question to a PR's AI couldn't be sent: First restored refusal"),
             .questionRefused(words), .wrote(.comment, .done),
         ])
@@ -190,7 +200,7 @@ struct PROutboxJobTests {
         #expect(kit.model.earlyOutboxDeliveries.map(\.id) == ["job-1"])
         release.continuation.yield(())
         #expect(try await first.value.posted != nil)
-        #expect(host.events == [.wrote(.comment, .done), .wrote(.comment, .done)])
+        #expect(host.jobEvents == [.wrote(.comment, .done), .wrote(.comment, .done)])
         #expect(kit.model.enqueuesInFlight == 0 && kit.model.earlyOutboxDeliveries.isEmpty)
         #expect(kit.model.queued.isEmpty && kit.model.waiting.isEmpty && kit.model.outcomes.isEmpty)
     }
@@ -288,7 +298,7 @@ struct PROutboxJobTests {
         let approve = Task { try await kit.model.write(.review(.approve, body: "", commit: "c", comments: []), to: ref) }
         try kit.outboxAnswered(id: await firstJob(kit, host), data: Self.detail)
         _ = try await approve.value
-        #expect(host.events == [.wrote(.merge, .failed(.local)), .wrote(.approve, .done)])
+        #expect(host.jobEvents == [.wrote(.merge, .failed(.local)), .wrote(.approve, .done)])
     }
 
     @Test func aSlowWriteOnlineIsSendingAndSaysSoInTheWaitingTone() async throws {
@@ -325,7 +335,7 @@ struct PROutboxJobTests {
         try kit.outboxRefused(id: await firstJob(kit, host), kind: .write, reason: "Pull request is locked")
         await #expect(throws: PRWorkerError.refused("Pull request is locked")) { try await sent.value }
         #expect(kit.model.lateRefusal == nil)
-        #expect(host.events == [.wrote(.comment, .failed(.refused))], "the screen shows it; the host hears how it went")
+        #expect(host.jobEvents == [.wrote(.comment, .failed(.refused))], "the screen shows it; the host hears how it went")
     }
 
     @Test func aLateRefusalOfAWriteQuotesItAsGitHubs() async throws {
@@ -335,7 +345,7 @@ struct PROutboxJobTests {
         kit.outboxRefused(id: host.held.jobs[0].id, kind: .write, reason: "Pull request is locked")
         let words = "GitHub refused your comment “Ship it.” on acme/api#7: Pull request is locked"
         #expect(kit.model.lateRefusal == words)
-        #expect(host.events == [.wrote(.comment, .queued), .writeRefused(words)])
+        #expect(host.jobEvents == [.wrote(.comment, .queued), .writeRefused(words)])
     }
 
     @Test func aLateRefusalOfAQuestionIsNeverGitHubs() async throws {
@@ -403,7 +413,7 @@ struct PROutboxJobTests {
         #expect(kit.model.outcomes.isEmpty)
         #expect(kit.model.queued.isEmpty)
         #expect(kit.model.waiting.isEmpty)
-        #expect(host.events == [.wrote(.comment, .done)])
+        #expect(host.jobEvents == [.wrote(.comment, .done)])
     }
 
     private static func thread() throws -> PullRequestDetail.Thread {

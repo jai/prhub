@@ -33,6 +33,8 @@ public actor PRMirrorWorker {
     private var statuses: [String: [Int]] = [:]
     private var bodies: [String: Data] = [:]
     private var gates: [String: [UUID: CheckedContinuation<Void, Never>]] = [:]
+    /// The tests waiting for a request, each ended by the one that meets it.
+    private var arrivals: [UUID: (isMet: @Sendable ([String]) -> Bool, arrived: CheckedContinuation<Void, Never>)] = [:]
 
     public init() {}
 
@@ -71,35 +73,43 @@ public actor PRMirrorWorker {
         }
     }
 
-    /// Gives way until `path` is asked for, and fails the test instead of hanging if it never is. Reads no clock.
-    public func waitForRequest(
-        _ path: String, yields: Int = 100_000, sourceLocation: SourceLocation = #_sourceLocation
-    ) async throws {
-        try await waitFor("Expected request \(path)", yields: yields, sourceLocation: sourceLocation) {
-            $0.requests.contains(path)
-        }
+    /// Waits until `path` is asked for: the request itself ends the wait, so a busy Mac only makes it longer. One that
+    /// never comes ends with the test's time limit, which every suite that waits here sets.
+    public func waitForRequest(_ path: String) async throws {
+        try await waitFor { $0.contains(path) }
     }
 
-    /// Gives way until `count` requests have come, as `waitForRequest`.
-    public func waitForRequests(
-        _ count: Int, yields: Int = 100_000, sourceLocation: SourceLocation = #_sourceLocation
-    ) async throws {
-        try await waitFor("Expected \(count) requests", yields: yields, sourceLocation: sourceLocation) {
-            $0.requests.count >= count
-        }
+    /// Waits until `count` requests have come, as `waitForRequest`.
+    public func waitForRequests(_ count: Int) async throws {
+        try await waitFor { $0.count >= count }
     }
 
-    private func waitFor(
-        _ message: String, yields: Int, sourceLocation: SourceLocation, _ condition: (isolated PRMirrorWorker) -> Bool
-    ) async throws {
-        for _ in 0 ..< yields {
-            if condition(self) {
-                return
+    private func waitFor(_ isMet: @escaping @Sendable ([String]) -> Bool) async throws {
+        let id = UUID()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                if Task.isCancelled || isMet(requests) {
+                    continuation.resume()
+                } else {
+                    arrivals[id] = (isMet, continuation)
+                }
             }
-            await Task.yield()
+        } onCancel: {
+            Task { await self.stopWaiting(id) }
         }
-        let met = condition(self)
-        try #require(met, Comment(rawValue: message), sourceLocation: sourceLocation)
+        try Task.checkCancellation()
+    }
+
+    private func stopWaiting(_ id: UUID) {
+        arrivals.removeValue(forKey: id)?.arrived.resume()
+    }
+
+    private func record(_ path: String) {
+        requests.append(path)
+        for (id, wait) in arrivals where wait.isMet(requests) {
+            arrivals[id] = nil
+            wait.arrived.resume()
+        }
     }
 
     private func cancelledGate(_ path: String, id: UUID) {
@@ -136,7 +146,7 @@ public actor PRMirrorWorker {
 
     public func answer(_ request: URLRequest) async throws -> (Data, URLResponse) {
         let path = request.url?.path() ?? ""
-        requests.append(path)
+        record(path)
         let body: Data
         if path == "/prs" {
             body = try JSONSerialization.data(withJSONObject: [
