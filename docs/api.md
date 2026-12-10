@@ -227,6 +227,7 @@ App routes (app auth):
 | `POST /feedback` | `{text, build?, images?, client_ref?}` | the new chat |
 | `GET /feedback/{id}` | | the chat; `404` none |
 | `POST /feedback/{id}` | as above | the chat, with the message added |
+| `PATCH /feedback/{id}` | `{title}` | the chat, renamed as the person's (Rename…): no agent's title replaces it |
 
 - A chat: `{id, messages: [{id, role: "you" \| "agent", text, anchor: null, images, status?}], isWorking, activity, problem,
   costCents: null, model: null, effort: null, builderOnline, thread}`. `thread` is `{host, id}`, the agent's Agents
