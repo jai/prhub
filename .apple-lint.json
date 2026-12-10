@@ -3,6 +3,12 @@
   "sha256": "d87db64cc1b3ffe5d3b6653e495105c34a5b70b39f327c29bef8980366df6b7c",
   "roots": ["PRKit/Sources", "app/PRHub", "app/PRHubCore", "app/PRHubShare", "app/PRHubNotifications"],
   "exclude": [{ "path": "**/Debug/**", "reason": "Fixtures of the UI tests, compiled in debug builds only" }],
+  "ruleOverrides": {
+    "no-navigation-reset-on-appear": { "severity": "error", "reason": "A tab keeps its place (AGENTS.md, Navigation)" },
+    "no-screen-identity-reset": { "severity": "error", "reason": "A tab keeps its place (AGENTS.md, Navigation)" },
+    "tab-without-own-navigation-state": { "severity": "error", "reason": "A tab keeps its place (AGENTS.md, Navigation)" },
+    "no-hidden-back-button": { "severity": "error", "reason": "A tab keeps its place (AGENTS.md, Navigation)" }
+  },
   "keyboardDismissHelper": [".dismissesKeyboard", "PRPlatform.endEditing"],
   "keyboardDismissHelperFiles": ["PRKit/Sources/PRKit/PRPlatform.swift"]
 }
