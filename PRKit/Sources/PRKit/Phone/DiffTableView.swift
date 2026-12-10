@@ -208,8 +208,9 @@
                 return
             }
             setContentOffset(CGPoint(x: 0, y: contentOffset.y), animated: false)
-            if let row = rowToShow(jump, in: section) {
-                highlightLines()
+            let row = rowToShow(jump, in: section)
+            highlightLines()
+            if let row {
                 // A key line's note is the row under its line, and the middle goes to the note: the line sits just above
                 // it, and the whole note above the floating controls. With the line in the middle, a tall note (the
                 // largest text) ran down to the stepper.
@@ -217,13 +218,12 @@
                 // Past the line's own later pieces, where it is a long one.
                 let next = under[(row + 1)...].firstIndex { !$0.continuesLine } ?? under.count
                 let shown = next < under.count && under[next] == .note ? next : row
-                table.scrollToRow(at: IndexPath(row: shown, section: section), at: .middle, animated: true)
-                return
+                if table.safeScroll(to: IndexPath(row: shown, section: section), at: .middle, animated: true) {
+                    return
+                }
             }
-            highlightLines()
-            if table.numberOfRows(inSection: section) > 0 {
-                table.scrollToRow(at: IndexPath(row: 0, section: section), at: .top, animated: true)
-            } else {
+            // No such line on screen: the file's top, or its header when it is folded.
+            if !table.safeScroll(to: IndexPath(row: 0, section: section), at: .top, animated: true) {
                 let end = table.contentSize.height - table.bounds.height
                 let top = min(table.rectForHeader(inSection: section).minY, max(end, 0))
                 table.setContentOffset(CGPoint(x: 0, y: top), animated: true)

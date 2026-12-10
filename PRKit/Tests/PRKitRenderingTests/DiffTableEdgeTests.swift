@@ -86,6 +86,22 @@ struct DiffTableEdgeTests {
             #expect(folded.composing == 1)
             #expect(!folded.table.safeScroll(to: IndexPath(row: 1, section: 0), at: .bottom, animated: false))
         }
+
+        /// A key line's jump opens a folded file and scrolls to its line; one to a line the diff lacks goes to the file's
+        /// top, or to its header while it is folded.
+        @Test(arguments: [2, 99, nil] as [Int?])
+        func aKeyLinesJumpScrollsOnlyToWhatTheTableShows(line: Int?) {
+            let document = diff(lines: 3)
+            let rows = DiffRows(document: document, threads: [])
+            for viewed in [Set(rows.files.map(\.path)), []] {
+                let container = DiffTableContainer(
+                    document: document, rows: rows, viewed: viewed, font: .standard, onContent: {}, actions: actions
+                )
+                container.update(jump: DiffJump(path: rows.files[0].path, line: line, side: .right))
+                let opens = viewed.isEmpty || line == 2
+                #expect(container.table.numberOfRows(inSection: 0) == (opens ? rows.files[0].rows.count : 0))
+            }
+        }
     #endif
 
     private func container(showing document: DiffDocument) -> DiffTableContainer {
