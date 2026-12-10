@@ -38,6 +38,11 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         assertThumbTriageBarAbsentAndActionsReachable()
         recordScreenshot("handedness-pr-left")
 
+        // A review box left open on the PR is still open after the diff: on iPad the diff's close builds the page again.
+        app.buttons["pr-review-comment"].firstMatch.tap()
+        let commentBox = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        XCTAssertTrue(commentBox.waitForExistence(timeout: 5), "Comment opens its box")
+
         // Open the diff in Left-handed mode and verify the floating panel button sits on the leading (left) half.
         reviewChanges.tap()
         let panelButton = app.buttons["diff-files"].firstMatch
@@ -54,20 +59,18 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         )
         recordScreenshot("handedness-diff-left")
 
-        // Return to the PR and advance cleanly via the Next PR toolbar button.
+        // Return to the PR and advance cleanly via the Next PR toolbar button. On iPad this is the left-handed
+        // permanent split, whose bar once kept its title and buttons only until the queue came back (jai/prhub#79).
         app.back()
+        XCTAssertFalse(app.otherElements["pr-thumb-triage-bar"].exists, "thumb triage bar stays absent after pop")
+        let nextButton = app.buttons["pr-next"].firstMatch
+        XCTAssertTrue(nextButton.waitForExistence(timeout: 5), "back on PR page with toolbar Next PR ready")
+        XCTAssertTrue(commentBox.waitForExistence(timeout: 5), "the review box stays open after the diff")
         if app.isWide {
-            // Avoid querying toolbar items right after popping a diff in left-handed permanent split
-            // (trailingQueueSplit collapses its navigation bar into TopOverflowBarButtonItem; tracked in
-            // jai/prhub#79). Bar absence and toolbar Next PR are verified above in both handedness modes, and
-            // toolbar Next PR queue advancement on regular width runs in the split-pane test below.
-            XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5), "back on PR page")
-            XCTAssertFalse(app.otherElements["pr-thumb-triage-bar"].exists, "thumb triage bar stays absent after pop")
-        } else {
-            let nextButton = app.buttons["pr-next"].firstMatch
-            XCTAssertTrue(nextButton.waitForExistence(timeout: 5), "back on PR page with toolbar Next PR ready")
-            assertToolbarNextPRAdvancesQueue(nextButton)
+            XCTAssertFalse(app.buttons["TopOverflowBarButtonItem"].exists, "toolbar buttons stay out of the overflow menu")
+            XCTAssertTrue(app.buttons["pr-ask"].firstMatch.exists, "toolbar Ask AI stays in the bar")
         }
+        assertToolbarNextPRAdvancesQueue(nextButton)
     }
 
     func testUnfoldedSplitPaneMirrorsQueueAndDetailWhilePreservingSelection() throws {

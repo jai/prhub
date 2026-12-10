@@ -222,13 +222,11 @@ final class PRSession: Hashable {
     /// Lines of code the model sees either side of a change: 0 the diff alone, -1 the whole file.
     private(set) var contextLines: Int
     private var keyLinesByContext: [Int: PRKeyLines] = [:]
-    /// Key lines held without asking, at the chosen context or else any: `summary` reads the PR at a glance from them.
-    var heldKeyLines: PRKeyLines? {
-        keyLinesByContext[contextLines] ?? keyLinesByContext.min { $0.key < $1.key }?.value
-    }
-
     /// Half-written comments, by `PRComposerTarget.key`. A key with no text is a box open and empty.
     var writing: [String: String] = [:]
+    /// The review box open on the PR's page. It is kept here, not in the page, because the left-handed iPad split builds
+    /// the page again when a diff closes (`PRsSplitView`).
+    var descriptionReviewAction: PRReviewAction?
     private let rowTitle: String?
     let model: PRsModel
     let draftStore: PRDraftStore
@@ -787,5 +785,12 @@ extension PRSession {
             withAnimation(AppMotion.fold) { notice = .failed("Didn't refresh. \(error.localizedDescription)") }
             return .error
         }
+    }
+}
+
+extension PRSession {
+    /// Key lines held without asking, at the chosen context or else any: `summary` reads the PR at a glance from them.
+    var heldKeyLines: PRKeyLines? {
+        keyLinesByContext[contextLines] ?? keyLinesByContext.min { $0.key < $1.key }?.value
     }
 }

@@ -20,6 +20,8 @@
         @State private var columns = NavigationSplitViewVisibility.all
         @State private var showsTrailingQueue = true
         @State private var isShowingOverlayQueue = false
+        /// A new identity for the left-handed detail stack each time a diff closes (`trailingQueueSplit`).
+        @State private var detailStackGeneration = 0
 
         var body: some View {
             Group {
@@ -73,8 +75,11 @@
                     }
                 }
             }
-            .onChange(of: navigation.showsDiff, initial: true) { _, showsDiff in
+            .onChange(of: navigation.showsDiff, initial: true) { showedDiff, showsDiff in
                 withAnimation(AppMotion.fold) {
+                    if showedDiff, !showsDiff {
+                        detailStackGeneration &+= 1
+                    }
                     columns = showsDiff ? .detailOnly : .all
                     showsTrailingQueue = !showsDiff
                 }
@@ -128,7 +133,13 @@
             GeometryReader { proxy in
                 let sidebarWidth = HandednessPolicy.splitSidebarWidth(in: proxy.size.width)
                 HStack(spacing: 0) {
+                    // iPadOS picks the bar that hosts the floating PRs | Search | Settings pill when its stack pushes
+                    // or pops: a bar as wide as the window qualifies, one beside the queue does not. The diff hides
+                    // the queue, so popping it makes this bar the host, and the host keeps a hole for the pill when
+                    // the queue comes back: at 672 pt that left no room for the title, and every button went into "…"
+                    // (jai/prhub#79). A new stack starts as no host; the PR keeps its scroll through its session.
                     detailPane(queueToggle: .trailingColumn)
+                        .id(detailStackGeneration)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     if showsTrailingQueue {
                         NavigationStack {

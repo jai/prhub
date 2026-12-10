@@ -11,7 +11,6 @@ struct PRDescriptionView: View {
     /// Pushes the diff over this PR; Review changes opens its panel on the key lines too.
     let showDiff: () -> Void
     let reviewChanges: () -> Void
-    @State private var action: PRReviewAction?
     /// The open box's height, as last laid out: a change of it is the box growing or shrinking as its words do.
     @State private var boxHeight: CGFloat = 0
     /// Edit and Rewrite each ask first: a stray tap on either replaced the page with a box (Jai's feedback, build 300).
@@ -93,6 +92,12 @@ struct PRDescriptionView: View {
         .onViewportSizeChange { viewportSize = $0 }
     }
 
+    /// The review box that is open, from the session.
+    private var action: PRReviewAction? {
+        get { session.descriptionReviewAction }
+        nonmutating set { session.descriptionReviewAction = newValue }
+    }
+
     /// The whole of the box that is open, its buttons included, above the keyboard.
     private func reveal(in proxy: ScrollViewProxy) {
         withAnimation(AppMotion.fold) {
@@ -115,7 +120,10 @@ struct PRDescriptionView: View {
                     // Before anything that can be long: the summary and the status pushed them off a phone's first screen
                     // (Jai's feedback, 2026-11-23).
                     PRChangesCard(detail: detail, showDiff: showDiff, reviewChanges: reviewChanges)
-                    PRReviewActions(session: session, isAuthor: detail.isAuthor, showsNotice: false, action: $action)
+                    PRReviewActions(
+                        session: session, isAuthor: detail.isAuthor, showsNotice: false,
+                        action: Binding(get: { action }, set: { action = $0 })
+                    )
                     composer
                     PRPendingList(session: session)
                         .id(Self.pendingList)
