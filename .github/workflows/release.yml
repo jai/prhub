@@ -137,5 +137,11 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
-          gh release view "$tag" > /dev/null 2>&1 ||
-            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release view "$tag" > /dev/null 2>&1 && exit 0
+          # A 5xx can still have created the release: after each failed try, look for it, and try again only if it is missing.
+          for try in 1 2 3 4; do
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/notes.md" && break
+            sleep $((try * 15))
+            gh api "repos/{owner}/{repo}/releases/tags/$tag" --silent && break
+            [ "$try" -lt 4 ] || exit 1
+          done
