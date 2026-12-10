@@ -106,7 +106,27 @@ public struct DiffFont: Hashable, Sendable, RawRepresentable {
         {
             return font
         }
-        return .monospacedSystemFont(ofSize: points, weight: isBold ? .semibold : .regular)
+        return Self.systemMonospaced(points: points) {
+            // AppKit declares it never nil, and answers nil all the same: read as optional, or the nil goes unseen.
+            unsafeBitCast(
+                PlatformFont.monospacedSystemFont(ofSize: points, weight: isBold ? .semibold : .regular),
+                to: PlatformFont?.self
+            )
+        }
+    }
+
+    /// The system's monospaced font, asked for again when the system has none. On macOS 27 a process's first request
+    /// now and then gets nil, and the next one the font; measuring text with that nil ended the process. After
+    /// `attempts` it is Menlo, which CoreText always answers with a font.
+    static func systemMonospaced(
+        points: CGFloat, attempts: Int = 10, ask: () -> PlatformFont?
+    ) -> PlatformFont {
+        for _ in 0 ..< attempts {
+            if let font = ask() {
+                return font
+            }
+        }
+        return CTFontCreateWithName("Menlo-Regular" as CFString, points, nil) as PlatformFont
     }
 }
 
