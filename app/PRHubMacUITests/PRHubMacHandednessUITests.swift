@@ -26,7 +26,7 @@ final class PRHubMacHandednessUITests: PRHubMacUITestCase {
     }
 
     func testHandednessDiffPanelNextPRAndTriageBarAbsenceOnMac() {
-        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-PRHubPaired", "-PRHubHandedness", "left"]
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-PRHubPaired"]
         app.launch()
 
         let firstCard = app.buttons.matching(
@@ -41,6 +41,12 @@ final class PRHubMacHandednessUITests: PRHubMacUITestCase {
         assertThumbTriageBarAbsentAndActionsReachable()
         XCTAssertFalse(app.buttons["pr-detail-handedness-toggle"].exists, "no handedness control in the PR toolbar")
         XCTAssertTrue(staticText(containing: "acme/api#88").waitForExistence(timeout: 5), "first PR opened")
+
+        app.typeKey("h", modifierFlags: [.command, .shift])
+        XCTAssertTrue(
+            app.menuBars.menuBarItems["View"].menuItems["Switch to Right-handed"].waitForExistence(timeout: 5),
+            "the shortcut selects Left-handed"
+        )
 
         // Advance to acme/mobile#57 via the toolbar Next PR button.
         app.buttons["pr-next"].firstMatch.click()
