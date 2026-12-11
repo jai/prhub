@@ -70,13 +70,9 @@ enum PRReviewAction {
         }
     }
 
-    /// Submitting pending line comments finishes the review request. A conversation comment leaves it open.
+    /// With comments waiting, a plain comment is the review that carries them.
     func target(hasDrafts: Bool) -> PRComposerTarget {
         self == .comment && hasDrafts ? .review(.comment) : target
-    }
-
-    func submitTitle(hasDrafts: Bool) -> String {
-        self == .comment && hasDrafts ? "Submit review" : title
     }
 }
 
@@ -131,8 +127,7 @@ struct PRReviewBar: View {
             }
             .frame(maxWidth: .infinity)
         }
-        // The gap belongs to neither adjacent action. Keep the extra vertical touch area.
-        .buttonStyle(PRButtonStyle(styleKind, inset: PRStyle.barButtonInset, horizontalHitOutset: 0))
+        .buttonStyle(PRButtonStyle(styleKind, inset: PRStyle.barButtonInset))
         .tint(action.tone)
         .accessibilityLabel(action.spokenTitle(yourReview: yourReview))
         .accessibilityAddTraits(isYours ? .isSelected : [])
@@ -179,41 +174,30 @@ struct PRReviewComposer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
-            if action == .requestChanges {
-                Text(action.title)
-                    .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Color.toneBad)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("pr-request-changes-heading")
-            }
             if showsPending {
                 PRPendingComments(session: session)
             }
             composer
         }
-        .tint(action == .requestChanges ? action.tone : nil)
     }
 
     private var composer: some View {
-        let hasDrafts = session.pendingGoing > 0
-        let target = action.target(hasDrafts: hasDrafts)
-        return InlineComposer(
-            text: session.text(for: target),
+        InlineComposer(
+            text: session.text(for: action.target),
             placeholder: action == .approve ? "Add a note, or just approve" : "Say something",
-            buttonTitle: action.submitTitle(hasDrafts: hasDrafts),
-            needsText: action != .approve && !hasDrafts,
+            buttonTitle: action.title, needsText: action != .approve && session.pendingGoing == 0,
             sendAtLeading: HandednessPolicy.sendButtonAtLeading(
                 for: handedness,
                 isApproveAction: action == .approve
             )
         ) { text in
-            try session.submitReview(text, to: target)
+            try session.submitReview(text, to: action.target(hasDrafts: session.pendingGoing > 0))
             isSent = true
-            session.discardText(for: target)
+            session.discardText(for: action.target)
             close()
             sent()
         } cancel: {
-            session.discardText(for: target)
+            session.discardText(for: action.target)
             close()
         }
         .disabled(isSent)

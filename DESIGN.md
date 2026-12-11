@@ -691,14 +691,12 @@ parts:
   icons:   { holds: "AppIcon.reviewApproved, .reviewChangesRequested, .reviewCommented", label: "the words, for VoiceOver" }
 rules:
   - One bar across the width of the content it sits in (the page's cards; the diff's column), each button the same width.
-  - The bar and composer buttons have zero horizontal hit outset. Taps in the gaps do not activate either button.
   - When one button's words don't fit its share, every button shows its icon instead, together.
   - Approve and Request changes use PRButtonStyle(.tinted) (toneGood / toneBad); Comment uses PRButtonStyle(.neutral)
     so none shouts over the primary coral Review changes CTA. The author sees Comment alone.
   - Your standing review (Approved, Changes requested) is chosen: its icon and what you did ("Approved"), with
     `.isSelected`. It shows the moment you send it, ahead of the Worker. A tap opens its box again.
   - What a button opens (PRReviewComposer) opens in place: under the bar on the page, in the bar's place under the diff.
-  - The Request changes composer shows a Request changes heading and uses the toneBad tint.
   - On the page it sits under `PRChangesCard`, both straight after the header: above the fold on a phone, before the PR
     at a glance, the status and the description.
   - What GitHub said (`PRNoticeText`) is under the bar on the diff, and under the status on the page, by Merge.

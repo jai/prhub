@@ -1,5 +1,4 @@
 import Foundation
-@testable import PRKit
 import PRKitCore
 import Testing
 
@@ -59,28 +58,6 @@ struct PRListReviewTests {
         pullRequest.jaiReview = nil
         #expect(mark() == PrJaiMark(kind: .opened, text: "Opened 3m ago"))
         #expect(pullRequest.jaiMark(openedAt: nil, now: later, format: format) == nil)
-    }
-
-    @Test func issue135SameHeadReRequestOverridesTheCachedAnswer() {
-        func requested(at date: String) -> PullRequestRow {
-            PullRequestRow(
-                repo: "acme/app", number: 1, title: "Adjust validation", head: "h", revision: "a", diff: .ready,
-                detail: "d", status: .init(
-                    list: "review", author: "octocat", checks: "passing", review: "changes_requested", merge: "clean",
-                    jaiReview: "changes_requested", jaiReviewedAt: "2026-11-02T01:00:00Z", requestedAt: date
-                )
-            )
-        }
-        let answer = PRLocalAnswer(review: "changes_requested", sentAt: "2026-11-02T01:00:00Z", head: "h")
-        let earlierRequest = requested(at: "2026-11-02T00:50:00Z")
-        #expect(earlierRequest.answered(answer).isAnswered)
-
-        let laterRequest = requested(at: "2026-11-02T01:10:00Z")
-        let shown = laterRequest.answered(answer)
-        #expect(!answer.isNeeded(by: laterRequest))
-        #expect(shown.isReviewRequest && !shown.isAnswered)
-        #expect(PRListPage.review.entries([shown]).map(\.id) == ["header:Review Pending", "acme/app#1"])
-        #expect(shown.status?.jaiReview == "changes_requested")
     }
 
     @Test func anItemFadesOnlyOnceJaiHasReviewedEveryPR() throws {

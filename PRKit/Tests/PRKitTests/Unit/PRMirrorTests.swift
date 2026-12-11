@@ -266,7 +266,7 @@ struct PRMirrorTests {
         #expect(read.listPullRequest.jaiReview == .commented)
         #expect(read.listPullRequest.isDecidedByJai(since: Date(timeIntervalSince1970: 0)))
         #expect(!row("mine").answered(answer).isAnswered, "Jai's own PR isn't a review he was asked for")
-        #expect(answer.isNeeded(by: row("review")), "the submitted review stays cached until the Worker catches up")
+        #expect(answer.isNeeded(by: row("review")), "a plain comment never changes the Worker's list")
         #expect(!answer.isNeeded(by: row("reviewed")))
         #expect(!answer.isNeeded(by: row("review", head: "new")))
         #expect(!answer.isNeeded(by: nil))

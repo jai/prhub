@@ -116,6 +116,5 @@ struct PRReviewToastPolicyTests {
         ]},"reviewThreads":{"nodes":[]},"title":null}
         """.utf8))
         #expect(toast.hasLanded(in: landed, login: "octocat"), "new review by the same login after submit matches")
-        #expect(toast.postedReviewAt(in: landed, login: "octocat") == submitted.addingTimeInterval(2))
     }
 }

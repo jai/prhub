@@ -66,7 +66,7 @@ struct PRReviewToast: Identifiable, Equatable {
         }
     }
 
-    /// A standalone conversation comment, line comment, or reply.
+    /// The bar's Comment with no line comments waiting, a line's Comment now, or a reply: a comment, not a review.
     var isComment: Bool {
         switch write {
         case .comment, .line, .reply: true
@@ -155,8 +155,8 @@ struct PRReviewToast: Identifiable, Equatable {
     func hasLanded(in detail: PullRequestDetail, login: String?) -> Bool {
         let cutoff = submittedAt.addingTimeInterval(-Self.reconcileClockSkewSeconds)
         switch write {
-        case .review, .pendingSubmit:
-            return postedReviewAt(in: detail, login: login) != nil
+        case let .review(event, body, _, _), let .pendingSubmit(event, body):
+            return reviewLanded(in: detail, event: event, body: body, login: login, cutoff: cutoff)
         case let .comment(body):
             return commentLanded(in: detail, body: body, login: login, cutoff: cutoff)
         case let .line(path, line, _, body, _):
@@ -168,24 +168,16 @@ struct PRReviewToast: Identifiable, Equatable {
         }
     }
 
-    /// GitHub's submission time can precede the outbox's receipt, including when the reviewer has already been asked again.
-    func postedReviewAt(in detail: PullRequestDetail, login: String?) -> Date? {
-        let event: PRReviewEvent
-        let body: String
-        switch write {
-        case let .review(sent, words, _, _), let .pendingSubmit(sent, words):
-            (event, body) = (sent, words)
-        default:
-            return nil
-        }
-        let cutoff = submittedAt.addingTimeInterval(-Self.reconcileClockSkewSeconds)
+    private func reviewLanded(
+        in detail: PullRequestDetail, event: PRReviewEvent, body: String, login: String?, cutoff: Date
+    ) -> Bool {
         let expectedState = switch event {
         case .approve: "APPROVED"
         case .requestChanges: "CHANGES_REQUESTED"
         case .comment: "COMMENTED"
         }
         let expectedBody = body.trimmingCharacters(in: .whitespacesAndNewlines)
-        return detail.reviews.nodes.first { review in
+        return detail.reviews.nodes.contains { review in
             guard !knownIDs.contains(review.id),
                   review.state.uppercased() == expectedState,
                   Self.matchesAuthor(review.author, login: login),
@@ -194,7 +186,7 @@ struct PRReviewToast: Identifiable, Equatable {
                 return false
             }
             return expectedBody.isEmpty || review.body.trimmingCharacters(in: .whitespacesAndNewlines) == expectedBody
-        }?.submittedAt
+        }
     }
 
     private func commentLanded(in detail: PullRequestDetail, body: String, login: String?, cutoff: Date) -> Bool {
@@ -347,9 +339,7 @@ extension PRsModel {
         }
         toast.phase = .sending
         toast.startedAt = now()
-        if heldJob == nil {
-            toast.submittedAt = reviewControl.wallNow()
-        }
+        toast.submittedAt = reviewControl.wallNow()
         toast.job = heldJob
         removeDrafts(toast.drafts, from: toast.ref)
         withAnimation(AppMotion.swap) { reviewToast = toast }
@@ -699,8 +689,7 @@ extension PRsModel {
         reviewControl.cancelWatchdog()
         reviewControl.cancelReconcile()
         if let answer = toast.answer {
-            let sentAt = detail.flatMap { toast.postedReviewAt(in: $0, login: configuration.login) }
-            noteAnswer(answer, on: toast.ref, head: toast.head, sentAt: sentAt ?? .now)
+            noteAnswer(answer, on: toast.ref, head: toast.head)
         }
         update(id) {
             $0.phase = .done
