@@ -27,25 +27,4 @@ struct PRAIAnswerTests {
         let plain = try JSONDecoder().decode(PRAIFailure.self, from: Data(#"{"error":"boom"}"#.utf8))
         #expect(plain.moved == nil)
     }
-
-    @Test func theReviewCardShowsEachGeneratingSectionBeforeThereIsAnAnswer() throws {
-        #expect(PRReviewCardDetails(job: .idle, hasScope: false, hasSummary: false, keyLineCount: nil) == nil)
-        let card = try #require(PRReviewCardDetails(
-            job: .generating, hasScope: false, hasSummary: false, keyLineCount: nil
-        ))
-        #expect(card.scope == .generating)
-        #expect(card.summary == .generating)
-        #expect(card.keyLines == .generating)
-    }
-
-    @Test func aFailedJobKeepsFinishedSectionsIncludingAnEmptyKeyLinesResult() throws {
-        let card = try #require(PRReviewCardDetails(
-            job: .failed("Review generation timed out."), hasScope: false, hasSummary: true, keyLineCount: 0
-        ))
-        #expect(card.scope == .failed)
-        #expect(card.summary == .ready)
-        #expect(card.keyLines == .ready)
-        #expect(card.keyLineCount == 0)
-        #expect(card.notice == "Review generation timed out.")
-    }
 }

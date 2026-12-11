@@ -11,7 +11,7 @@ import {
   upsertSearchItems,
 } from "./search-index.ts";
 import { worldviewResponse } from "./worldview.ts";
-import { AI_NOT_CONFIGURED, AiJobs, type AiJob } from "./ai-jobs";
+import { AiJobs, type AiJob } from "./ai-jobs";
 import { appLatest } from "./app-latest";
 import { askChat } from "./ask";
 import { heldAsk } from "./ask-held";
@@ -99,7 +99,7 @@ import { LimitName } from "./limits";
 export { AgentContainer, AiJobs, Installation, IpLimit, PrIndex, SignIn, UserAccount };
 
 const PULL_REQUEST_PATH =
-  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|reviewers|detail|summary|write|key-lines-reviewed|key-lines-status|key-lines|rewrite|change-request-check|ask|ask\/linear)$/;
+  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|reviewers|detail|summary|write|key-lines-reviewed|key-lines|rewrite|change-request-check|ask|ask\/linear)$/;
 /** GraphQL's `Int`: a bigger number is no PR, and GitHub would refuse the query for it. */
 const MAX_PR_NUMBER = 2_147_483_647;
 const VERSION = /^[\w.:-]{1,200}$/;
@@ -447,59 +447,6 @@ function aiRoute(
     params.get("retry") === "1",
     env,
   );
-}
-
-function isStoredKeyLinesAnswer(body: string): boolean {
-  try {
-    const answer = JSON.parse(body) as { items?: unknown; context?: unknown } | null;
-    return answer?.context === DEFAULT_CONTEXT && Array.isArray(answer.items);
-  } catch {
-    return false;
-  }
-}
-
-/** Follows the background key-lines job without asking the model to run. */
-async function keyLinesStatus(
-  repo: RepoFullName,
-  number: number,
-  params: URLSearchParams,
-  env: Env,
-): Promise<Response> {
-  const head = parseSha(params.get("head"));
-  if (!head) {
-    return new Response("bad request\n", { status: 400 });
-  }
-  const job: AiJob = {
-    kind: "key_lines",
-    repo,
-    number,
-    head,
-    context: DEFAULT_CONTEXT,
-    choice: aiConfigOf(env).defaults.key_lines,
-  };
-  const headers = { "Cache-Control": "no-store" };
-  const configured = makesAnswers(env);
-  // Read the queue first: if the job just left it, its result is already in R2.
-  const queued = configured && (await aiJobs(env).isQueued(job));
-  const stored = await env.DIFFS.get(aiStoreKey(job, env));
-  if (stored) {
-    const body = await stored.text();
-    const canServe = configured
-      ? !queued || !isStaleFailure(body, stored.uploaded, Date.now())
-      : isStoredKeyLinesAnswer(body);
-    if (canServe) {
-      return new Response(body, { headers: { ...headers, "Content-Type": "application/json" } });
-    }
-  }
-  if (!configured) {
-    return Response.json(
-      { ...AI_NOT_CONFIGURED, error: hostedAiSetupMessage(env) ?? AI_NOT_CONFIGURED.error },
-      { status: 412, headers },
-    );
-  }
-  return queued
-    ? Response.json({ status: "working" }, { status: 202, headers })
-    : new Response(null, { status: 204, headers });
 }
 
 /**
@@ -863,11 +810,6 @@ function pullRequestRead(
   }
   if (kind === "key-lines-reviewed") {
     return reviewedRoute(repo, pr, params, request, env);
-  }
-  if (kind === "key-lines-status") {
-    return request.method === "GET" && pr >= 1 && pr <= MAX_PR_NUMBER
-      ? keyLinesStatus(repo, pr, params, env)
-      : Promise.resolve(new Response("not found\n", { status: 404 }));
   }
   if (kind === "key-lines" || kind === "rewrite") {
     if (!makesAnswers(env)) {

@@ -208,11 +208,6 @@ final class PRSession: Hashable {
     private(set) var isRewriting = false
     var changeRequestCheck = PRChangeRequestCheckState.idle
     let initialChangeRequestInfo: PRChangeRequestInfo?
-    let initiallyQueuedReviewHead: String?
-    var observedReview: (head: String, status: PRReviewJobStatus)?
-    @ObservationIgnored var reviewPollStart: (head: String, time: ContinuousClock.Instant)?
-    @ObservationIgnored var reviewReloadedHead: String?
-    @ObservationIgnored private var keyLinesWorkingHead: String?
     private(set) var keyLines = PRKeyLinesState.working {
         didSet {
             // Another context's list may not hold the key line being looked at.
@@ -238,13 +233,11 @@ final class PRSession: Hashable {
 
     init(
         ref: PullRequestRef, title: String?, content: PRContent?, keyLines: PRKeyLines? = nil,
-        initiallyQueuedReviewHead: String? = nil,
         changeRequestInfo: PRChangeRequestInfo? = nil, changeRequestCheck: PRChangeRequestCheck? = nil,
         tappedAt: CFTimeInterval, model: PRsModel, opening: PROpening? = nil
     ) {
         self.ref = ref
         self.model = model
-        self.initiallyQueuedReviewHead = initiallyQueuedReviewHead
         draftStore = model.draftStore
         rowTitle = title
         initialChangeRequestInfo = changeRequestInfo
@@ -403,6 +396,15 @@ final class PRSession: Hashable {
     func retry() async {
         state = .reading
         await loadIfNeeded()
+    }
+
+    func text(for target: PRComposerTarget) -> Binding<String> {
+        Binding { self.writing[target.key] ?? "" } set: { self.writing[target.key] = $0 }
+    }
+
+    /// Nil while nothing is open there.
+    func openText(for target: PRComposerTarget) -> Binding<String?> {
+        Binding { self.writing[target.key] } set: { self.writing[target.key] = $0 }
     }
 
     func updateBranch() async {
@@ -601,15 +603,6 @@ final class PRSession: Hashable {
 }
 
 extension PRSession {
-    func text(for target: PRComposerTarget) -> Binding<String> {
-        Binding { self.writing[target.key] ?? "" } set: { self.writing[target.key] = $0 }
-    }
-
-    /// Nil while nothing is open there.
-    func openText(for target: PRComposerTarget) -> Binding<String?> {
-        Binding { self.writing[target.key] } set: { self.writing[target.key] = $0 }
-    }
-
     func editDescription() {
         withAnimation(AppMotion.fold) { writing[PRComposerTarget.description.key] = content?.detail.body ?? "" }
     }
@@ -696,19 +689,17 @@ extension PRSession {
         }
         // Read before at this commit and context, on this device: offline too.
         // v5: the AI slop check reads the author's words without the AI trace; one kept before it is asked for again.
-        let key = PRKeyLines.cacheKey(for: ref, head: head, context: context)
+        let key = InboxKey("key-lines-v5-\(ref.repo)/\(ref.number)/\(head)/\(context)")
         if !retry, let saved = model.kept(key, as: PRKeyLines.self) {
             keyLinesByContext[context] = saved
             keyLines = .ready(saved)
             return
         }
-        keyLinesWorkingHead = head
         keyLines = .working
         do {
             let answer: PRKeyLines = try await model.aiAnswer(
                 "key-lines", ref: ref, head: head, context: context, retry: retry, keep: key
             )
-            guard acceptsKeyLinesResult(head: head, context: context) else { return }
             keyLinesByContext[context] = answer
             if context == contextLines {
                 withAnimation(AppMotion.fold) { keyLines = .ready(answer) }
@@ -718,45 +709,23 @@ extension PRSession {
         } catch let error as URLError where error.code == .cancelled {
             return
         } catch is PRAIHeadMoved where !afterMove {
-            guard acceptsKeyLinesResult(head: head, context: context) else { return }
             // The PR has a newer commit: show it, then its key lines. Once, so a PR moving every second can't loop.
             if await readNewestCommit() {
                 await loadKeyLines(afterMove: true)
             } else if context == contextLines {
-                showKeyLinesMoved()
+                keyLines = .failed("This PR has moved on to a newer commit. Open it again to see that one.")
             }
         } catch {
-            if acceptsKeyLinesResult(head: head, context: context), context == contextLines {
+            if context == contextLines {
                 keyLines = .failed(error.localizedDescription)
             }
         }
     }
 
-    private func acceptsKeyLinesResult(head: String, context: Int) -> Bool {
-        if head == content?.detail.head {
-            return true
-        }
-        // A newer copy may arrive while this diff is already open. End this request's spinner without touching a newer request.
-        if context == contextLines, keyLinesWorkingHead == head, case .working = keyLines {
-            showKeyLinesMoved()
-        }
-        return false
-    }
-
-    private func showKeyLinesMoved() {
-        keyLines = .failed("This PR has moved on to a newer commit. Open it again to see that one.")
-    }
-
     /// The PR as GitHub has it now, over the copy on screen, and no key lines kept from the older commit.
-    func readNewestCommit(after previousHead: String? = nil) async -> Bool {
+    func readNewestCommit() async -> Bool {
         guard let fetched = try? await model.fetch(ref, row: nil), case .ready = state else {
             return false
-        }
-        if let previousHead {
-            guard !Task.isCancelled, content?.detail.head == previousHead, fetched.content.detail.head != previousHead else {
-                return false
-            }
-            keyLines = .working
         }
         keyLinesByContext = [:]
         changeRequestCheck = .idle

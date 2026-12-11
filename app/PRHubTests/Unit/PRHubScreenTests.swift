@@ -12,23 +12,9 @@ struct PRHubScreenTests {
 
     @Test func aHostedWorkerWithoutAKeyPointsKeyLinesAtSettings() {
         let selfHosted = PRHubPRHost.configuration(DeviceConfig(features: [.push]))
-        #expect(!selfHosted.isOn(.keyLines) && selfHosted.keyLinesHint == nil && selfHosted.aiSettingsURL == nil)
+        #expect(!selfHosted.isOn(.keyLines) && selfHosted.keyLinesHint == nil)
         let hosted = PRHubPRHost.configuration(DeviceConfig(features: [.push], hosted: true))
         #expect(!hosted.isOn(.keyLines) && hosted.keyLinesHint == PRHubPRHost.anthropicKeyHint)
-        #expect(hosted.aiSettingsURL == PRHubBuild.aiSettingsURL)
-    }
-
-    @Test func aSettingsLinkCanOpenTheAISection() {
-        let navigation = resources.environment().navigation
-        navigation.settingsPath.append("nested")
-        #expect(navigation.openSettingsLink(PRHubBuild.settingsURL))
-        #expect(navigation.selectedTab == .settings && navigation.settingsSection == nil)
-        #expect(navigation.settingsPath.count == 1)
-
-        #expect(PRHubBuild.aiSettingsURL.path() == "/ai")
-        #expect(navigation.openSettingsLink(PRHubBuild.aiSettingsURL))
-        #expect(navigation.selectedTab == .settings && navigation.settingsSection == .ai)
-        #expect(navigation.settingsPath.isEmpty)
     }
 
     @Test func connectingLinearOpensLinearInSettings() {

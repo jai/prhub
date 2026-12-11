@@ -134,50 +134,7 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { !reason.exists && !check.exists })
     }
 
-    func testAIReviewShowsGenerationForAllSections() {
-        launch(["-PRHubReviewGeneration", "pending", "-prhubAlertsDeclined", "YES"])
-        openCheckout()
-
-        let indicator = app.descendants(matching: .any)["pr-review-generating"].firstMatch
-        XCTAssertTrue(indicator.waitForExistence(timeout: 5), "the AI review card appears while work is pending")
-        assertAIReviewStatuses("Generating…")
-        XCTAssertTrue(app.buttons["pr-files-changed"].isHittable, "generation leaves the diff accessible")
-    }
-
-    func testAIReviewShowsFailureForAllSections() {
-        launch(["-PRHubReviewGeneration", "failed", "-prhubAlertsDeclined", "YES"])
-        openCheckout()
-
-        assertAIReviewStatuses("Generation failed")
-        XCTAssertFalse(app.descendants(matching: .any)["pr-review-generating"].firstMatch.exists)
-    }
-
-    func testAIReviewSetupLinkOpensTheKeyFieldInSettings() {
-        app.launch(["-PRHubHosted", "-prhubAlertsDeclined", "YES"], appearance: .light)
-        openCheckout()
-
-        let setup = app.descendants(matching: .any)["pr-review-ai-settings"].firstMatch
-        XCTAssertTrue(app.reveal(setup))
-        setup.tap()
-
-        let field = app.secureTextFields["prhub-anthropic-key-field"]
-        XCTAssertTrue(waitFor { field.exists && app.isClearOfBars(field) }, "the link brings the AI key field into view")
-        XCTAssertTrue(app.buttons["prhub-anthropic-key-save"].exists)
-    }
-
     // MARK: - Helpers
-
-    private func assertAIReviewStatuses(_ expectedValue: String) {
-        let sections = [("scope", "Scope check"), ("summary", "Summary"), ("key-lines", "Key lines")]
-        for (id, name) in sections {
-            let status = app.descendants(matching: .any)["pr-review-\(id)-status"].firstMatch
-            XCTAssertTrue(status.waitForExistence(timeout: 5), "the \(name) status is exposed")
-            XCTAssertTrue(status.label.contains(name), "the status names its section")
-            // SwiftUI can fold a combined element's accessibility value into its label.
-            let value = status.value as? String
-            XCTAssertTrue(value == expectedValue || status.label.contains(expectedValue), "\(name) is \(expectedValue)")
-        }
-    }
 
     private func launch(_ arguments: [String] = []) {
         app.terminate()

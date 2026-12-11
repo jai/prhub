@@ -43,13 +43,6 @@ public struct PRSampleSet: Sendable {
     public var askChat: PRAskChat?
     /// Per-PR Ask AI conversations on sample PRs; overrides `askChat` for those PRs.
     public var askChats: [PullRequestRef: PRAskChat] = [:]
-    /// A sample of the background review job before it has a stored answer.
-    public enum ReviewGeneration: Sendable {
-        case generating
-        case failed
-    }
-
-    public var reviewGeneration: [PullRequestRef: ReviewGeneration] = [:]
     /// How long a review sent from its box takes to answer, as a Worker's would: long enough to see it go.
     public var reviewDelay = Duration.milliseconds(900)
     /// How long a landed review's toast stays before it goes; nil is the app's own time (`ToastStyle.dwell`). A UI test
@@ -114,15 +107,7 @@ public struct PRSampleSet: Sendable {
     public static let listSettingKeys = ["prOrgFilter", "prListPage", "prShowsMerged", "prShowsMergedReviews"]
 
     public var rows: [PullRequestRow] {
-        samples.map { sample in
-            var row = sample.row
-            let ref = PullRequestRef(repo: row.repo, number: row.number)
-            if reviewGeneration[ref] != nil {
-                row.keyLines = nil
-                row.keyLinesQueued = true
-            }
-            return row
-        }
+        samples.map(\.row)
     }
 
     /// The sample's key lines, when its set answers on the phone.

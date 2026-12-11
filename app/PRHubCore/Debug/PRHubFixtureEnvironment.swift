@@ -25,7 +25,6 @@
     ///   and its toast then stays, so the test reads what it says however slowly it looks;
     ///   with `-PRHubPendingAddRefused` a pending comment added on a line is refused, as GitHub refuses one on a line
     ///   outside the diff, so a UI test can show a failed one;
-    ///   with `-PRHubReviewGeneration pending|failed`, the checkout PR has a pending or failed background AI review;
     ///   with `-PRHubHiddenLines` For review starts with a PR whose diff leaves lines out (`PRHubHiddenLineSamples`);
     ///   with `-PRHubFeedback` the Worker serves Feedback, over two sample chats that never leave the device
     ///   (`FeatureSamples.prHub`), with `-PRHubFeedbackPush <chat>` it opens as a tapped push of that feedback
@@ -158,11 +157,6 @@
                 samples.refusesLinePendingAdds = "GitHub didn't take the comment. Its line may no longer be in the diff."
             }
             let askRef = PullRequestRef(repo: "acme/web", number: 412)
-            switch UserDefaults.standard.string(forKey: "PRHubReviewGeneration") {
-            case "pending": samples.reviewGeneration[askRef] = .generating
-            case "failed": samples.reviewGeneration[askRef] = .failed
-            default: break
-            }
             let question = PRAskChat.Message(
                 id: "q1", role: "you", text: "Does the retry button prevent duplicate submissions?", anchor: nil
             )

@@ -57,8 +57,6 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     public let status: Status?
     /// The context key lines are ready at for this head. Nil until they are.
     public var keyLines: Int?
-    /// The Worker queued background key lines for this head. The status route confirms whether the job is still active.
-    public var keyLinesQueued: Bool?
     /// The Linear ticket the row shows, as Linear has it. Absent without one, and from a Worker older than it.
     public var ticket: PRListTicket?
     /// Every ticket the row shows, `ticket` first: each its title names that Linear has. Absent from a Worker older
@@ -73,8 +71,7 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     public init(
         repo: String, number: Int, title: String, head: String, revision: String, diff: DiffAvailability,
         detail: String, status: Status?, keyLines: Int? = nil, ticket: PRListTicket? = nil,
-        tickets: [PRListTicket]? = nil, stack: PullRequestStack? = nil, askChatAt: String? = nil,
-        keyLinesQueued: Bool? = nil
+        tickets: [PRListTicket]? = nil, stack: PullRequestStack? = nil, askChatAt: String? = nil
     ) {
         self.repo = repo
         self.number = number
@@ -85,7 +82,6 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         self.detail = detail
         self.status = status
         self.keyLines = keyLines
-        self.keyLinesQueued = keyLinesQueued
         self.ticket = ticket
         self.tickets = tickets
         self.stack = stack
@@ -103,7 +99,6 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         detail = try container.decode(String.self, forKey: .detail)
         status = try container.decodeIfPresent(Status.self, forKey: .status)
         keyLines = try container.decodeIfPresent(Int.self, forKey: .keyLines)
-        keyLinesQueued = try container.decodeIfPresent(Bool.self, forKey: .keyLinesQueued)
         ticket = try container.decodeIfPresent(PRListTicket.self, forKey: .ticket)
         tickets = try container.decodeIfPresent([PRListTicket].self, forKey: .tickets)
         stack = try? container.decodeIfPresent(PullRequestStack.self, forKey: .stack)
@@ -196,8 +191,7 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
     public func with(_ status: Status) -> PullRequestRow {
         PullRequestRow(
             repo: repo, number: number, title: title, head: head, revision: revision, diff: diff, detail: detail,
-            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack, askChatAt: askChatAt,
-            keyLinesQueued: keyLinesQueued
+            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack, askChatAt: askChatAt
         )
     }
 
@@ -212,8 +206,7 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         }
         return PullRequestRow(
             repo: repo, number: number, title: title, head: head, revision: revision, diff: diff, detail: detail,
-            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack, askChatAt: next,
-            keyLinesQueued: keyLinesQueued
+            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack, askChatAt: next
         )
     }
 

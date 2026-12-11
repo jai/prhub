@@ -212,8 +212,6 @@ export interface Row {
   status: RowStatus | null;
   /** The context the phone can fetch key lines at for this head, once they are ready. */
   keyLines: number | null;
-  /** A background job was queued at this head. Its current state is on the key-lines-status route. */
-  keyLinesQueued?: boolean;
   /** The Linear tickets the row shows (`rowTickets`); empty without one Linear has, or without Linear. */
   tickets: Ticket[];
   /** The first of `tickets`, for an app older than them; null without one. */
@@ -299,14 +297,13 @@ export class PrIndex extends DurableObject<Env> {
   private selectRows(rest: string, ...bindings: unknown[]): Row[] {
     const rows = this.sql
       .exec<
-        Omit<Row, "status" | "ticket" | "tickets" | "stack" | "askChatAt" | "keyLinesQueued"> & {
+        Omit<Row, "status" | "ticket" | "tickets" | "stack" | "askChatAt"> & {
           status: string | null;
           ticket: string | null;
           tickets: string | null;
           stack: string | null;
           change_request_key: string | null;
           change_request_state: string | null;
-          key_lines_queued_for_head: number;
           ask_chat_at: number | null;
         }
       >(
@@ -315,8 +312,6 @@ export class PrIndex extends DurableObject<Env> {
       COALESCE(pull_requests.detail_version, NULLIF(pull_requests.version, ''), pull_requests.updated_at) AS detail,
       pull_requests.status,
       CASE WHEN pull_requests.key_lines_ready = pull_requests.head THEN ${DEFAULT_CONTEXT} END AS keyLines,
-      CASE WHEN pull_requests.key_lines_queued = pull_requests.head
-        AND pull_requests.key_lines_ready IS NOT pull_requests.head THEN 1 ELSE 0 END AS key_lines_queued_for_head,
       pull_requests.ticket, pull_requests.tickets, pull_requests.stack,
       pull_requests.change_request_key, pull_requests.change_request_state,
       ask_chat_activity.at AS ask_chat_at
@@ -327,14 +322,7 @@ export class PrIndex extends DurableObject<Env> {
       )
       .toArray();
     return rows.map(
-      ({
-        stack: rawStack,
-        change_request_key,
-        change_request_state,
-        key_lines_queued_for_head,
-        ask_chat_at,
-        ...row
-      }) => {
+      ({ stack: rawStack, change_request_key, change_request_state, ask_chat_at, ...row }) => {
         const stack = parseStoredStack(rawStack);
         const parsedStatus = parseRowStatus(row.status);
         const changeRequest = attachStoredChangeRequestCheck(
@@ -349,7 +337,6 @@ export class PrIndex extends DurableObject<Env> {
           status,
           ticket: parseStoredTicket(row.ticket),
           tickets: parseStoredTickets(row.tickets),
-          ...(key_lines_queued_for_head === 1 ? { keyLinesQueued: true } : {}),
           ...(stack ? { stack } : {}),
           ...(ask_chat_at !== null ? { askChatAt: new Date(ask_chat_at).toISOString() } : {}),
         };

@@ -34,15 +34,16 @@ extension PRSession {
         model.configuration.isOn(.keyLines)
     }
 
-    /// The PR at a glance from the answer on the phone, read by its diff, or observed from an existing Worker job.
+    /// The PR at a glance, for its page, from key lines this session already holds: the ones on the phone when the PR
+    /// opened, or the ones its diff asked for. The page never asks for them: on an API key, asking is what makes them.
     var summary: PRKeyLines.Summary? {
-        guard offersKeyLines || keyLinesHint != nil else {
+        guard offersKeyLines else {
             return nil
         }
         if case let .ready(lines) = keyLines, let summary = lines.summary {
             return summary
         }
-        return backgroundReviewLines?.summary ?? heldKeyLines?.summary
+        return heldKeyLines?.summary
     }
 
     /// Why key lines are off and how to turn them on, while they are (`PRKitConfiguration.keyLinesHint`).

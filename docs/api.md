@@ -621,13 +621,6 @@ A failed key lines or rewrite answer is `{"error": "…"}`, with `"moved": true`
 commit: the app then reads the PR at its newest commit and asks again, once. The app reads a passing failure (no
 network, a timeout, a `5xx` or `429`) again rather than showing it.
 
-**Following background key lines.** `GET /prs/{owner}/{repo}/{n}/key-lines-status?head=<sha>` reads the job at its
-default context, model and effort. It returns `202` while the job is queued or running, `200` with its stored answer or
-failure, and `204` if there is neither a job nor a result. A queued retry supersedes an earlier stale failure. If AI
-is unavailable, a successful stored answer still returns `200`. Otherwise it returns `412` with `code: "not_configured"`
-and an `error` message. The route never starts a job or retries a failure. A PR row may carry `keyLinesQueued: true`
-when the index queued its current head. Use the status route for the outcome, since the hint can outlive the job.
-
 **Ask sessions.** A Managed Agents session's model and effort are fixed when it starts; they can't change per message.
 So a question at another model or effort than the PR's current session starts a new session, and the chat the app
 shows is that new one; the earlier conversation is no longer shown. `GET …/ask` reports the session's `model` and

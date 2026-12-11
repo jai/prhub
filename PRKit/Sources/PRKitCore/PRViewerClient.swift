@@ -289,27 +289,6 @@ public struct PRViewerClient: Sendable {
         )
     }
 
-    public enum KeyLinesStatus: Sendable {
-        case idle
-        case generating
-        case finished(Data)
-        case notConfigured
-    }
-
-    /// Only observes the Worker's job. The older `/key-lines` route can create a job on a cache miss.
-    public func keyLinesStatus(for ref: PullRequestRef, head: String) async throws -> KeyLinesStatus {
-        let path = "prs/\(ref.repo)/\(ref.number)/key-lines-status"
-        let (data, response) = try await fetch(authorized(path: path, query: ["head": head]), path: path)
-        switch (response as? HTTPURLResponse)?.statusCode {
-        case 404, 204: return .idle
-        case 202: return .generating
-        case 412: return .notConfigured
-        default:
-            try await check(response, body: data, path: path)
-            return .finished(data)
-        }
-    }
-
     /// Nil while the Worker's job is running: a model call takes longer than a request may.
     public func aiAnswer(path: String, head: String, context: Int, retry: Bool) async throws -> Data? {
         var query = ["head": head, "context": String(context)]

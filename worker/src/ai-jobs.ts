@@ -24,11 +24,6 @@ import { type CarriedAskState, readCarriedAskState, writeCarriedAskState } from 
 
 export { type AiJob, aiKey };
 
-export const AI_NOT_CONFIGURED = {
-  code: "not_configured",
-  error: "Sign in and set your Anthropic key to use AI.",
-} as const;
-
 const JOBS_AT_ONCE = 2;
 
 /**
@@ -93,11 +88,6 @@ export class AiJobs extends DurableObject<Env> {
     if ((await this.ctx.storage.getAlarm()) === null) {
       await this.ctx.storage.setAlarm(Date.now());
     }
-  }
-
-  /** The row stays queued while the job runs, until its answer has been stored. */
-  isQueued(job: AiJob): boolean {
-    return this.sql.exec("SELECT 1 FROM jobs WHERE key = ?", aiKey(job)).toArray().length > 0;
   }
 
   /** Ask's queue and chats, for a move to another Worker (`carry.ts`). */
@@ -196,10 +186,10 @@ export class AiJobs extends DurableObject<Env> {
     // A hosted person with no token or key now (signed out, or the key removed) runs nothing: never on anyone else's.
     const env = await this.actingEnv();
     if (!env || !makesAnswers(env)) {
-      const { error } = AI_NOT_CONFIGURED;
+      const error = "Sign in and set your Anthropic key to use AI.";
       await this.env.DIFFS.put(
         aiStoreKey(job, { SIGNED_IN_USER_ID: userId }),
-        JSON.stringify(job.kind === "key_lines" ? AI_NOT_CONFIGURED : { error }),
+        JSON.stringify({ error }),
       );
       if (job.kind === "change_request_check") {
         const indexEnv = env ?? { ...this.env, ...(userId ? { SIGNED_IN_USER_ID: userId } : {}) };

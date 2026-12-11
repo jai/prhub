@@ -384,7 +384,6 @@ final class PRsModel {
         )
         return PRSession(
             ref: ref, title: newer?.title ?? row.title, content: content, keyLines: localKeyLines(row),
-            initiallyQueuedReviewHead: row.keyLinesQueued == true ? row.head : nil,
             changeRequestInfo: (newer ?? row).status?.changeRequest,
             changeRequestCheck: localChangeRequestCheck(newer ?? row) ?? localChangeRequestCheck(row),
             tappedAt: tappedAt, model: self, opening: opening
@@ -424,9 +423,6 @@ final class PRsModel {
         row.keyLinesFileName
             .flatMap { mirror.files.read($0) }
             .flatMap { try? JSONDecoder().decode(PRKeyLines.self, from: $0) }
-            ?? kept(PRKeyLines.cacheKey(
-                for: PullRequestRef(repo: row.repo, number: row.number), head: row.head, context: PRKeyLines.defaultContext
-            ), as: PRKeyLines.self)
     }
 
     /// Nil if iOS cleared the cache under a row: the session then reads the PR live.

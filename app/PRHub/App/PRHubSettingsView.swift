@@ -148,7 +148,6 @@ struct PRHubSettingsView: View {
             }
         }
         AccountKeySection(provider: .anthropic, connection: connection)
-            .id(PRHubSettingsSection.ai)
         AccountKeySection(provider: .linear, connection: connection)
             .id(PRHubSettingsSection.linear)
         PRPageBlock(

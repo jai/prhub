@@ -67,22 +67,6 @@ struct PRScreenModelTests {
         #expect(page.jump?.path == bug.path && page.jump?.line == bug.line)
     }
 
-    @Test func aReviewReadFromTheStatusRouteSurvivesOfflineReopeningBeforeTheListSyncs() throws {
-        let model = PRsModel(
-            client: PRViewerClient(access: .offline, transport: UnexpectedTransport()), storage: .inMemory(),
-            network: PRNetwork(isOnline: false)
-        )
-        model.featureSource = { .everything }
-        var row = try #require(samples().seed(in: model.mirror.files, settings: model.settings).first)
-        row.keyLines = nil
-        let key = PRKeyLines.cacheKey(for: ref, head: row.head, context: PRKeyLines.defaultContext)
-        model.keep(Data(Self.keyLines.utf8), as: key)
-
-        let page = model.session(for: row)
-        #expect(page.summary?.risk == "medium")
-        #expect(page.reviewCardDetails?.keyLines == .ready)
-    }
-
     @Test func aBotsBylineNamesTheHumanAndItsTitleLeavesOutItsTickets() throws {
         var json = try #require(JSONSerialization.jsonObject(with: Data(PRTestPayload.detail().utf8)) as? [String: Any])
         json["author"] = ["login": "hubot", "name": NSNull(), "avatarUrl": NSNull()]
