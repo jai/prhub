@@ -100,6 +100,46 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         try picture("nav-diff-review-sent-list")
     }
 
+    func testIssue135TheGapDoesNotOpenRequestChangesAndTheComposerNamesItsAction() throws {
+        launch()
+        openCheckout()
+        app.buttons["pr-files-changed"].tap()
+        let requestChanges = app.buttons["pr-review-request-changes"].firstMatch
+        let comment = app.buttons["pr-review-comment"].firstMatch
+        XCTAssertTrue(waitForHittable(requestChanges))
+        XCTAssertTrue(waitForHittable(comment))
+
+        let heading = app.staticTexts["pr-request-changes-heading"]
+        let send = app.buttons["inline-composer-send"]
+        tapGap(between: requestChanges, and: comment)
+        XCTAssertFalse(send.waitForExistence(timeout: 1), "the gap opens neither composer")
+
+        requestChanges.tap()
+        XCTAssertTrue(heading.waitForExistence(timeout: 5), "the composer identifies the action before sending")
+        XCTAssertEqual(heading.label, "Request changes")
+        XCTAssertTrue(send.exists)
+        XCTAssertEqual(send.label, "Request changes")
+
+        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        type("One suggestion.", into: field)
+        let cancel = app.buttons["Cancel"]
+        XCTAssertTrue(waitForHittable(cancel))
+        XCTAssertTrue(waitFor { send.isHittable && send.isEnabled })
+        tapGap(between: cancel, and: send)
+        XCTAssertTrue(heading.exists && send.isEnabled, "the gap neither cancels nor sends the review")
+        XCTAssertEqual(field.value as? String, "One suggestion.")
+        try picture("issue-135-request-changes-composer")
+    }
+
+    private func tapGap(between first: XCUIElement, and second: XCUIElement) {
+        let frames = [first.frame, second.frame].sorted { $0.minX < $1.minX }
+        let gapLeft = frames[0].maxX
+        let gapRight = frames[1].minX
+        XCTAssertLessThan(gapLeft, gapRight)
+        let offset = CGVector(dx: (gapLeft + gapRight) / 2 - app.frame.minX, dy: frames[0].midY - app.frame.minY)
+        app.coordinate(withNormalizedOffset: .zero).withOffset(offset).tap()
+    }
+
     /// Submitting a review from the PR info page keeps the toast continuous when swiping back to the list and tapping
     /// back into the PR page.
     func testReviewToastFollowsNavigationBackToListAndIntoPR() {

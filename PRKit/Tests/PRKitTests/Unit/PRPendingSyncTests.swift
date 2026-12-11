@@ -383,11 +383,11 @@ struct PRPendingSyncTests {
 
     // MARK: - Submit
 
-    @Test func aReviewGoesAfterWhatIsStillUnsentAndCarriesOnlyItsWords() async throws {
+    @Test func issue135RequestChangesActionSendsRequestChangesAfterPendingComments() async throws {
         let (kit, host) = kit()
         let session = try session(kit, Self.detail([Self.comment("PRRC_1", "GitHub's")]))
         add(session, "Mine")
-        try session.submitReview("Not yet.", to: PRReviewAction.requestChanges.target(hasDrafts: session.pendingGoing > 0))
+        try session.submitReview("Not yet.", to: PRReviewAction.requestChanges.target)
         try await queued(2, kit, host)
         #expect(payloads(writes(host)) == [
             ["kind": "pending_add", "pullRequest": "PR_1", "path": "src/a.ts", "line": 12, "side": "RIGHT", "body": "Mine"],
@@ -452,7 +452,7 @@ struct PRPendingSyncTests {
         #expect(session.pending.map(\.body) == ["Why twice?"] && session.drafts.count == 1)
         #expect(kit.model.draftStore.load(ref).first?.sync == nil)
 
-        try session.submitReview("", to: PRReviewAction.approve.target(hasDrafts: true))
+        try session.submitReview("", to: PRReviewAction.approve.target)
         try await queued(1, kit, host)
         #expect(payloads(writes(host)) == [[
             "kind": "review", "event": "APPROVE", "body": "", "commit": "h",
@@ -480,5 +480,53 @@ private final class Shared<Value: Sendable>: Sendable {
 
     func change(_ change: (inout Value) -> Void) {
         state.withLock { change(&$0) }
+    }
+}
+
+extension PRPendingSyncTests {
+    private var requestedRow: PullRequestRow {
+        PullRequestRow(
+            repo: ref.repo, number: ref.number, title: "Adjust validation", head: "h", revision: "r", diff: .ready,
+            detail: "d", status: .init(
+                list: "review", author: nil, checks: "passing", review: "required", merge: "clean",
+                jaiReview: nil, jaiReviewedAt: nil
+            )
+        )
+    }
+
+    @Test(arguments: [false, true]) func issue135PlainCommentDoesNotAnswerTheReview(supportsPending: Bool) async throws {
+        let (kit, host) = kit()
+        let session = try session(kit, Self.detail(supportsPending: supportsPending))
+        #expect(session.pending.isEmpty)
+        let row = requestedRow
+        kit.model.rows = [row]
+        let action = PRReviewAction.comment
+        #expect(action.submitTitle(hasDrafts: false) == "Comment")
+        try session.submitReview("One suggestion.", to: action.target(hasDrafts: false))
+        try await queued(1, kit, host)
+        #expect(payloads(writes(host)) == [["kind": "comment", "body": "One suggestion."]])
+        kit.outboxAnswered(id: "job-1", data: Self.detail(supportsPending: supportsPending))
+        try await settle("the comment landed") { kit.model.reviewToast?.phase == .done }
+        #expect(kit.model.localAnswers.isEmpty)
+        #expect(row.answered(kit.model.localAnswers[row.id]).isReviewRequest)
+    }
+
+    @Test func issue135CommentWithPendingLinesSubmitsAReviewAndAnswersTheRequest() async throws {
+        let (kit, host) = kit()
+        let session = try session(kit, Self.detail([Self.comment("PRRC_1", "A pending suggestion")]))
+        let row = requestedRow
+        kit.model.rows = [row]
+        let hasDrafts = session.pendingGoing > 0
+        let action = PRReviewAction.comment
+        let target = action.target(hasDrafts: hasDrafts)
+        #expect(action.submitTitle(hasDrafts: hasDrafts) == "Submit review")
+        try session.submitReview("One suggestion.", to: target)
+        try await queued(1, kit, host)
+        #expect(payloads(writes(host)) == [["kind": "pending_submit", "event": "COMMENT", "body": "One suggestion."]])
+        kit.outboxAnswered(id: "job-1", data: Self.detail())
+        try await settle("the review landed") { kit.model.reviewToast?.phase == .done }
+        let answer = try #require(kit.model.localAnswers[row.id])
+        #expect(answer.review == "commented")
+        #expect(row.answered(answer).isAnswered)
     }
 }
