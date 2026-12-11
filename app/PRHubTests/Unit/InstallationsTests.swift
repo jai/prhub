@@ -107,13 +107,29 @@ struct InstallationsTests {
         #expect(PRHubPRHost.configuration(DeviceConfig(features: []), locale: Self.locale).emptyHint == nil)
     }
 
-    /// Signed in with no Anthropic key, the Key lines page says to add one, and opens Settings to do it.
-    @Test func theHostedWorkerWithNoKeyPointsKeyLinesAtSettings() {
-        let noKey = PRHubPRHost.configuration(DeviceConfig(features: [.push], hosted: true), locale: Self.locale)
+    @Test func theHostedAccountThatRequiresItsOwnKeyPointsKeyLinesAtSettings() {
+        let config = DeviceConfig(
+            features: [.push], hosted: true, account: .init(state: .signedIn, anthropicKey: false), aiKeyRequired: true
+        )
+        let noKey = PRHubPRHost.configuration(config, locale: Self.locale)
         #expect(!noKey.isOn(.keyLines))
         #expect(noKey.keyLinesHint == PRHubPRHost.anthropicKeyHint)
         #expect(noKey.keyLinesHint?.link == PRHubBuild.settingsURL)
-        #expect(PRHubPRHost.configuration(DeviceConfig(features: [.keyLines], hosted: true), locale: Self.locale).keyLinesHint == nil)
+    }
+
+    @Test func aHostedAccountWithSharedAIAndNoOwnKeyHasNoSetupHint() {
+        let config = DeviceConfig(features: [.keyLines], hosted: true, account: .init(state: .signedIn, anthropicKey: false))
+        let sharedAI = PRHubPRHost.configuration(config, locale: Self.locale)
+        #expect(sharedAI.isOn(.keyLines))
+        #expect(sharedAI.keyLinesHint == nil)
+        #expect(sharedAI.aiSettingsURL == nil)
+    }
+
+    @Test func disabledKeyLinesWithoutTheExplicitMissingKeyFlagHasNoSetupHint() {
+        let config = DeviceConfig(features: [.push], hosted: true, account: .init(state: .signedIn, anthropicKey: false))
+        let hosted = PRHubPRHost.configuration(config, locale: Self.locale)
+        #expect(!hosted.isOn(.keyLines))
+        #expect(hosted.keyLinesHint == nil)
         #expect(PRHubPRHost.configuration(DeviceConfig(features: [.push]), locale: Self.locale).keyLinesHint == nil)
     }
 }

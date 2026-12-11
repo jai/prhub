@@ -160,6 +160,7 @@ Auth: a paired secret or `APP_TOKEN`. `Cache-Control: no-store`. The app reads i
 | `login` | the GitHub login the Worker acts as; `null` if GitHub could not be asked | "Your PRs", and whose review a row shows |
 | `orgs` | `GITHUB_ORGS`, comma-separated; absent when unset | The PR filter's default selection |
 | `ai.features.<feature>` | one entry per AI feature that is on (`key_lines`, `rewrite`, `ask`); `ai` is absent when none is | The model picker: `default` is what runs when the app sends no choice; `allowed` is every model and effort it may send ([AI model choice](#ai-model-choice)) |
+| `ai_key_required` | `true` when a signed-in hosted account needs its own Anthropic key to use AI and has no subscription available. Omitted otherwise | Shows how to add the key in Settings |
 | `limits` | always: each limit in force on this Worker, by name, in the unit its name ends with; `null` is off ([Limits](#limits)) | Explains a `429 limit_reached` |
 | `feedback_direct` | `{url}`: FeedbackKit's root, when `FEEDBACKKIT_APP_KEY` and `FEEDBACKKIT_PUBLIC_URL` are set too ([Feedback](#feedback)) | Sends feedback to FeedbackKit itself with a token from `POST /feedback/token` |
 | `app_latest` | the newest PRHub build each TestFlight group can install, `{internal?, public?}`, each `{version, build}`; absent when it could not be read ([App updates](#app-updates)) | Update available, when its group's build is newer than the running one |

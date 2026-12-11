@@ -40,6 +40,18 @@ struct DeviceConfigDecodeTests {
         #expect(again.metricKit, "preserved by encoding and decoding")
     }
 
+    @Test func theMissingAIKeyFlagIsExplicitAndSurvivesCaching() throws {
+        let required = try decode(#"{"features":{},"hosted":true,"ai_key_required":true}"#)
+        let legacy = try decode(#"{"features":{},"hosted":true}"#)
+        #expect(required.aiKeyRequired)
+        #expect(!legacy.aiKeyRequired)
+
+        let saved = try JSONDecoder().decode(DeviceConfig.self, from: JSONEncoder().encode(required))
+        #expect(saved == required)
+        let encodedLegacy = try JSONSerialization.jsonObject(with: JSONEncoder().encode(legacy)) as? [String: Any]
+        #expect(encodedLegacy?["ai_key_required"] == nil)
+    }
+
     @MainActor
     @Test func aiFeatureModelsDecodeRoundTripAndFlowIntoPRKitConfiguration() throws {
         let config = try decode("""

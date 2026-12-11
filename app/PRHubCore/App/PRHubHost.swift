@@ -41,14 +41,14 @@ final class PRHubPRHost: PRKitHost {
 
     /// What the PR screens follow of a Worker's config: its features, its `orgs` as the filter's default (else every
     /// owner), its login, and on the hosted Worker the empty list's pointer to where the GitHub App is missing (or
-    /// Checking GitHub while the installations are read again) and, with no Anthropic key, the Key lines page's pointer
-    /// to Settings.
+    /// Checking GitHub while the installations are read again). An explicit missing-key flag points to AI Settings.
     static func configuration(
         _ config: DeviceConfig?, isCheckingInstallations: Bool = false, locale: Locale = .current
     ) -> PRKitConfiguration {
         let all: [PRKitConfiguration.Feature: DeviceFeature] = [
             .askAI: .askAI, .keyLines: .keyLines, .rewrite: .rewrite, .push: .push,
         ]
+        let needsAIKey = config.map { $0.hosted && $0.aiKeyRequired && !$0.isOn(.keyLines) } == true
         return PRKitConfiguration(
             features: Set(all.filter { config?.isOn($0.value) == true }.keys),
             orgDefault: .following(orgs: config?.orgs),
@@ -59,9 +59,9 @@ final class PRHubPRHost: PRKitHost {
                 }
                 return isCheckingInstallations ? checkingHint : installHint(config, locale: locale)
             },
-            keyLinesHint: config.flatMap { $0.hosted && !$0.isOn(.keyLines) ? anthropicKeyHint : nil },
+            keyLinesHint: needsAIKey ? anthropicKeyHint : nil,
             askModels: config?.ai?.features.ask,
-            aiSettingsURL: config?.hosted == true ? PRHubBuild.aiSettingsURL : nil
+            aiSettingsURL: needsAIKey ? PRHubBuild.aiSettingsURL : nil
         )
     }
 
@@ -74,7 +74,7 @@ final class PRHubPRHost: PRKitHost {
         isChecking: true
     )
 
-    /// The hosted Worker runs key lines on the person's own Anthropic key only.
+    /// The hosted Worker says this account needs its own Anthropic key to run Key lines.
     static let anthropicKeyHint = PREmptyHint(
         title: "Key lines need your Anthropic key",
         message: "PRHub reads each change with your own Anthropic key, billed to your Anthropic account. Add it in "

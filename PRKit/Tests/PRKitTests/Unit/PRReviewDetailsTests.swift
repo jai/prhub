@@ -62,24 +62,28 @@ struct PRReviewDetailsTests {
         #"{"error":"Sign in and set your Anthropic key to use AI."}"#,
         #"{"error":"AI is unavailable.","code":"not_configured"}"#,
     ])
-    func unavailableConfigurationIsDifferentFromFailedGeneration(_ payload: String) async throws {
+    func aHistoricalConfigurationFailureClearsTheQueueHintWithoutAnAISetupPrompt(_ payload: String) async throws {
         await worker.answer(statusPath, body: payload)
-        let model = model()
-        guard case .notConfigured = try await model.reviewJobStatus(for: ref, head: "old") else {
-            Issue.record("Missing configuration was reported as a failed generation")
-            return
-        }
+        let page = try session(model())
+        #expect(page.reviewCardDetails?.keyLines == .generating)
 
+        try await page.watchReviewDetails(#require(page.reviewWatch))
+
+        #expect(page.reviewCardDetails == nil)
+    }
+
+    @Test func aFailedGenerationSurfacesTheWorkerMessage() async throws {
         await worker.answer(statusPath, body: #"{"error":"The model could not review this PR."}"#)
-        guard case let .failed(reason) = try await model.reviewJobStatus(for: ref, head: "old") else {
+        guard case let .failed(reason) = try await model().reviewJobStatus(for: ref, head: "old") else {
             Issue.record("The job's failure was not surfaced")
             return
         }
         #expect(reason == "The model could not review this PR.")
     }
 
-    @Test func anIdleResponseClearsTheGeneratingCardFromAStaleQueueHint() async throws {
-        await worker.answer(statusPath, statuses: [204])
+    @Test(arguments: [204, 412])
+    func anIdleOrUnconfiguredResponseClearsTheGeneratingCardFromAStaleQueueHint(_ status: Int) async throws {
+        await worker.answer(statusPath, statuses: [status])
         let page = try session(model())
         let watch = try #require(page.reviewWatch)
         #expect(watch.wasQueued)

@@ -52,6 +52,8 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
     public internal(set) var feedbackDirect: FeedbackDirectRoot?
     /// `ai`: the models and reasoning levels this Worker allows per AI feature (`docs/api.md`, "AI model choice").
     public internal(set) var ai: AIModels?
+    /// The hosted account needs its own Anthropic key before it can use AI.
+    public internal(set) var aiKeyRequired: Bool
 
     public struct AIModels: Codable, Equatable, Sendable {
         public struct Features: Codable, Equatable, Sendable {
@@ -173,7 +175,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         features: Set<DeviceFeature>, ownerName: String? = nil, appVersionMin: String? = nil, push: String? = nil,
         login: String? = nil, orgs: [String]? = nil, hosted: Bool = false, account: Account? = nil,
         installations: [GitHubInstallation]? = nil, appLatest: AppLatest? = nil, metricKit: Bool = false,
-        feedbackDirect: FeedbackDirectRoot? = nil, ai: AIModels? = nil
+        feedbackDirect: FeedbackDirectRoot? = nil, ai: AIModels? = nil, aiKeyRequired: Bool = false
     ) {
         self.features = features
         self.ownerName = ownerName
@@ -188,6 +190,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         self.metricKit = metricKit
         self.feedbackDirect = feedbackDirect
         self.ai = ai
+        self.aiKeyRequired = aiKeyRequired
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -204,6 +207,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         case metricKit = "metrickit"
         case feedbackDirect = "feedback_direct"
         case ai
+        case aiKeyRequired = "ai_key_required"
     }
 
     /// One entry of `installations`: one this build cannot read is left out, not the whole list.
@@ -259,6 +263,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         feedbackDirect = (try? container.decodeIfPresent(FeedbackDirectRoot.self, forKey: .feedbackDirect))
             .flatMap { $0.url.scheme == "https" ? $0 : nil }
         ai = try? container.decodeIfPresent(AIModels.self, forKey: .ai)
+        aiKeyRequired = (try? container.decodeIfPresent(Bool.self, forKey: .aiKeyRequired)) == true
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -283,6 +288,9 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         }
         try container.encodeIfPresent(feedbackDirect, forKey: .feedbackDirect)
         try container.encodeIfPresent(ai, forKey: .ai)
+        if aiKeyRequired {
+            try container.encode(aiKeyRequired, forKey: .aiKeyRequired)
+        }
     }
 
     public func isOn(_ feature: DeviceFeature) -> Bool {

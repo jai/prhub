@@ -30,6 +30,8 @@ export interface DeviceConfig {
   orgs?: string[];
   /** Model and effort per AI feature that is on. Absent when none is. */
   ai?: { features: Partial<Record<AiFeature, FeatureModels>> };
+  /** A signed-in hosted user needs their own Anthropic key to use AI. */
+  ai_key_required?: true;
   /** Each limit in force in this Worker's mode, in its unit; null is off (docs/api.md, "Limits"). */
   limits: Partial<Record<LimitName, number | null>>;
   /**
@@ -92,6 +94,9 @@ export function featureKitConfigured(env: Env): boolean {
 /** Each feature is on when what serves it is configured; nothing is a separate switch. */
 export function deviceConfig(env: Env, login: string | null, latest?: AppLatest): DeviceConfig {
   const model = makesAnswers(env);
+  // The hosted fallback config has no GitHub grant. Leave setup guidance to an authenticated read.
+  const needsKey =
+    !model && isSet(env.GITHUB_TOKEN) && hostedAiSetupMessage(env) === AI_KEY_REQUIRED;
   const orgs = (env.GITHUB_ORGS ?? "")
     .split(",")
     .map((org) => org.trim())
@@ -129,6 +134,7 @@ export function deviceConfig(env: Env, login: string | null, latest?: AppLatest)
           },
         }
       : {}),
+    ...(needsKey ? { ai_key_required: true as const } : {}),
     limits: limitsConfig(limitsOf(env)),
     ...(direct && featureKitConfigured(env) ? { feedback_direct: { url: direct } } : {}),
     ...(latest ? { app_latest: latest } : {}),

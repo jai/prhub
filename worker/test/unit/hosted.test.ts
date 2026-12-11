@@ -7,11 +7,13 @@ import Anthropic from "@anthropic-ai/sdk";
 import { test, vi } from "vitest";
 import { userIdOf } from "../../src/account-core.ts";
 import { deviceConfig } from "../../src/config.ts";
+import type { Env } from "../../src/env.ts";
 import {
   authenticate,
   canSeeWith,
   configInstallations,
   hostedAccountConfig,
+  userEnv,
 } from "../../src/hosted.ts";
 import { parseRepoFullName, type RepoFullName } from "../../src/ids.ts";
 import type { InstallationAccount } from "../../src/installations.ts";
@@ -811,7 +813,10 @@ test("a person's own Anthropic key turns AI on for them alone, sealed and never 
     webhooks: false,
     search: false,
   });
-  assert.equal(deviceConfig(bobAuth.env, "bob").features.key_lines, false);
+  assert.equal(deviceConfig(aliceAuth.env, "alice").ai_key_required, undefined);
+  const missingKey = deviceConfig(bobAuth.env, "bob");
+  assert.equal(missingKey.features.key_lines, false);
+  assert.equal(missingKey.ai_key_required, true);
   assert.equal(aliceAuth.session.hasAnthropicKey, true);
 
   assert.equal(
@@ -820,6 +825,44 @@ test("a person's own Anthropic key turns AI on for them alone, sealed and never 
   );
   assert.equal((await envOf(alice)).env.ANTHROPIC_API_KEY, undefined);
   assert.equal((await world.route("/account/anthropic-key", { method: "DELETE" })).status, 401);
+});
+
+test("device config only asks for an own key when a signed-in hosted account needs one", async () => {
+  const { world, alice, bob } = await twoOrgs({
+    SERVICE_USER_ID: String(ALICE.id),
+    CLAUDE_CODE_OAUTH_TOKEN: "test-subscription",
+    AGENT: {} as Env["AGENT"],
+  });
+  const envOf = async (secret: string) => {
+    const auth = await authenticate(
+      new Request(`${ORIGIN}/device/config`, bearer(secret)),
+      world.workerEnv,
+      world.services,
+    );
+    assert.ok("env" in auth);
+    assert.equal(auth.session.hasAnthropicKey, false);
+    return auth.env;
+  };
+  const subscription = deviceConfig(await envOf(alice), "alice");
+  assert.equal(subscription.features.key_lines, true);
+  assert.equal(subscription.ai_key_required, undefined);
+
+  const ordinary = await envOf(bob);
+  assert.equal(deviceConfig(ordinary, "bob").ai_key_required, true);
+  assert.equal(
+    deviceConfig({ ...ordinary, AI_ON_API_KEY: "off" }, "bob").ai_key_required,
+    undefined,
+  );
+  assert.equal(
+    deviceConfig(userEnv(world.workerEnv, { userId: "2002", login: "bob", token: "" }), "bob")
+      .ai_key_required,
+    undefined,
+  );
+  assert.equal(
+    deviceConfig({ ...ordinary, HOSTED: undefined, SIGNED_IN_USER_ID: undefined }, "bob")
+      .ai_key_required,
+    undefined,
+  );
 });
 
 test("with the App's key, Ask's resources are made in the person's org and Ask turns on", async () => {

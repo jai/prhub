@@ -167,16 +167,15 @@ extension PRsModel {
             }
         }
         switch try await client.keyLinesStatus(for: ref, head: head) {
-        case .idle: return .idle
+        case .idle, .notConfigured: return .idle
         case .generating: return .generating
-        case .notConfigured: return .notConfigured
         case let .finished(data):
             if let failure = try? JSONDecoder().decode(PRAIFailure.self, from: data) {
                 if failure.moved == true {
                     return .moved
                 }
                 if failure.code == "not_configured" || failure.error == "Sign in and set your Anthropic key to use AI." {
-                    return .notConfigured
+                    return .idle
                 }
                 return .failed(failure.error)
             }

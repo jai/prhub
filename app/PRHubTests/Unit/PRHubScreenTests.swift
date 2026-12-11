@@ -10,10 +10,10 @@ struct PRHubScreenTests {
     private let resources = UnitResources()
     private static let checkout = PullRequestRef(repo: "acme/web", number: 412)
 
-    @Test func aHostedWorkerWithoutAKeyPointsKeyLinesAtSettings() {
+    @Test func theExplicitMissingKeyFlagPointsTheHostedReviewCardAtAISettings() {
         let selfHosted = PRHubPRHost.configuration(DeviceConfig(features: [.push]))
         #expect(!selfHosted.isOn(.keyLines) && selfHosted.keyLinesHint == nil && selfHosted.aiSettingsURL == nil)
-        let hosted = PRHubPRHost.configuration(DeviceConfig(features: [.push], hosted: true))
+        let hosted = PRHubPRHost.configuration(DeviceConfig(features: [.push], hosted: true, aiKeyRequired: true))
         #expect(!hosted.isOn(.keyLines) && hosted.keyLinesHint == PRHubPRHost.anthropicKeyHint)
         #expect(hosted.aiSettingsURL == PRHubBuild.aiSettingsURL)
     }

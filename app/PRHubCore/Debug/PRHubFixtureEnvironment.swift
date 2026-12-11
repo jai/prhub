@@ -474,7 +474,8 @@
                     anthropicKey: now.anthropicKey, reason: now.signedOut ? "revoked" : nil, linearKey: now.linearKey
                 ),
                 installations: now.signedOut ? nil : Self.installations(now),
-                ai: now.anthropicKey ? DeviceConfig.AIModels(features: .init(ask: .sampleAsk)) : nil
+                ai: now.anthropicKey ? DeviceConfig.AIModels(features: .init(ask: .sampleAsk)) : nil,
+                aiKeyRequired: !now.signedOut && !now.anthropicKey
             )
         }
 
