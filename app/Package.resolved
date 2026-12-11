@@ -1,5 +1,5 @@
 {
-  "originHash" : "294e6c380de51c1e0132215e16dfb752b3a862644b66ff17cc95cc52bc709440",
+  "originHash" : "4d41c230dde362218f83a23641fa62809a4eef02147bfad19be8e768e762677c",
   "pins" : [
     {
       "identity" : "agentchatkit",
@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jai/feedbackkit",
       "state" : {
-        "revision" : "97c2a8ca5e829ed99a1f3c305b5392eca0574fa1",
-        "version" : "0.44.0"
+        "revision" : "c46b960bc4692e52f67fec66ecf37896f0314cac",
+        "version" : "0.45.0"
       }
     },
     {
