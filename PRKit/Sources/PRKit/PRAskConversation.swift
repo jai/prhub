@@ -60,7 +60,7 @@ struct PRAskConversation<Extras: View, Footer: View, Composer: View>: View {
                 .padding(.horizontal, Space.lg)
                 .padding(.top, Space.md)
                 .id(Self.endID)
-                .transaction(value: config.messages) { $0.animation = nil }
+                .transaction(value: config.messages) { @Sendable transaction in transaction.animation = nil }
             }
             .followsChatEnd(
                 proxy, endID: Self.endID, readsEnd: config.readsEnd, isLoadingEarlier: false, sent: config.sent

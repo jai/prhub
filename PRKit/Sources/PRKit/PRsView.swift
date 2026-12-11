@@ -479,7 +479,7 @@ struct PRsList: View {
             }
         }
         .pickerStyle(.segmented)
-        .transaction { $0.animation = nil }
+        .transaction { @Sendable transaction in transaction.animation = nil }
         .padding(.horizontal, listHorizontalMargin)
         .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
         .accessibilityIdentifier("pr-list-page")

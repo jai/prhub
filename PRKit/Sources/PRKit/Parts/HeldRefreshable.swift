@@ -44,7 +44,7 @@ private struct HeldRefreshable: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onScrollGeometryChange(for: PRListScrollRest.self) { geometry in
+            .onScrollGeometryChange(for: PRListScrollRest.self) { @Sendable geometry in
                 PRListScrollRest(offsetY: geometry.contentOffset.y, insetTop: geometry.contentInsets.top)
             } action: { _, rest in
                 watch.geometry = rest
