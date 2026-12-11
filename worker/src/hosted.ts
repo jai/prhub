@@ -50,7 +50,7 @@ import {
 } from "./token-crypto.ts";
 import { verifySignature } from "./webhook.ts";
 import { deleteSearchUser, searchUserKeyForHostedId } from "./search-index.ts";
-import { checkAnthropicKey, createAskResources } from "./ask-setup.ts";
+import { askSetupProblem, checkAnthropicKey, createAskResources } from "./ask-setup.ts";
 import { onApiKey } from "./agent-container.ts";
 import type { IpLimit } from "./account.ts";
 
@@ -103,9 +103,9 @@ export function canMintInstallationTokens(env: Env): boolean {
 
 /**
  * The Worker as it acts for one signed-in person: their token and login, their objects (`user:<id>`), their R2 prefix.
- * AI runs on the person's own Anthropic key: key lines and rewrites once they gave it, Ask once Ask's resources
- * exist in their org and the Worker can mint installation tokens. Key lines and rewrites run on the Worker's
- * subscription only for `SUBSCRIPTION_LOGINS`. Never on the Worker's own key, and Feedback stays off; Linear uses only the person’s own key.
+ * Key lines, rewrites and Ask use the person's own Anthropic key when enabled. Ask also needs their own
+ * Managed Agents resources and GitHub installation tokens. The service user can use the subscription before
+ * adding a key. Hosted Linear requests use the person's own Linear key.
  */
 export function userEnv(
   env: Env,
@@ -113,6 +113,7 @@ export function userEnv(
 ): Env {
   const ai = user.ai ?? NO_AI;
   const ask = ai.anthropicKey !== null && canMintInstallationTokens(env) ? ai.ask : null;
+  const hasOwnAiKey = onApiKey(env) && isSet(ai.anthropicKey ?? undefined);
   return {
     ...env,
     GITHUB_TOKEN: user.token,
@@ -126,9 +127,10 @@ export function userEnv(
     HUB_TOKEN: undefined,
     WEBHOOK_SECRET: undefined,
     ANTHROPIC_API_KEY: ai.anthropicKey ?? undefined,
-    CLAUDE_CODE_OAUTH_TOKEN: subscriptionLogins(env).has(user.login.toLowerCase())
-      ? env.CLAUDE_CODE_OAUTH_TOKEN
-      : undefined,
+    CLAUDE_CODE_OAUTH_TOKEN:
+      !hasOwnAiKey && serviceUserIdOf(env) === user.userId
+        ? env.CLAUDE_CODE_OAUTH_TOKEN
+        : undefined,
     METRICKIT: metricKitLogins(env).has(user.login.toLowerCase()) ? "on" : undefined,
     ASK_ANTHROPIC_API_KEY: undefined,
     ASK_AGENT_ID: ask?.agent_id,
@@ -142,16 +144,6 @@ export function userEnv(
     LINEAR_API_KEY: user.linearKey ?? undefined,
     GITHUB_RATE: undefined,
   };
-}
-
-/** The logins whose AI runs on the Worker's subscription (`SUBSCRIPTION_LOGINS`), lowercased. */
-function subscriptionLogins(env: Env): Set<string> {
-  return new Set(
-    (env.SUBSCRIPTION_LOGINS ?? "")
-      .split(",")
-      .map((login) => login.trim().toLowerCase())
-      .filter(Boolean),
-  );
 }
 
 /** What the routes reach: the Durable Objects, R2 and GitHub, so a test can stand in for each. */
@@ -698,19 +690,23 @@ export async function anthropicKeyRoute(
       : errorAnswer(503, "anthropic_unavailable", "Anthropic could not be asked; try again");
   }
   let ask: AskResources | null = null;
+  let askProblem: string | null = null;
   if (canMintInstallationTokens(env)) {
     try {
       ask = await services.anthropic.provisionAsk(key, session.login);
     } catch (error) {
       // The key works for key lines and rewrites; Ask stays off until it is given again.
+      askProblem = askSetupProblem(error);
       console.error("Ask setup failed", error instanceof Error ? error.name : "unknown");
     }
+  } else {
+    askProblem = "PR Hub is missing its GitHub App signing configuration.";
   }
   if (!(await account.setAnthropicKey(key, ask))) {
     return errorAnswer(401, "signed_out", "sign in with GitHub again");
   }
   return Response.json(
-    { anthropic_key: true, ask_ai: ask !== null },
+    { anthropic_key: true, ask_ai: ask !== null, ...(askProblem && { ask_problem: askProblem }) },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
@@ -866,6 +862,11 @@ function timingSafeEqualString(a: string, b: string): boolean {
   return diff === 0;
 }
 
+function serviceUserIdOf(env: Env): string | null {
+  const id = env.SERVICE_USER_ID?.trim() ?? "";
+  return /^[1-9]\d{0,19}$/.test(id) ? id : null;
+}
+
 /**
  * Delegated authentication for trusted same-account Workers bound via Cloudflare Service Binding:
  * `X-PRHub-Service-Token` must match `SERVICE_TOKEN` and `X-PRHub-User-Id` must match the configured `SERVICE_USER_ID`.
@@ -886,8 +887,8 @@ export function servicePrincipal(
   if (!/^\d{1,20}$/.test(userId)) {
     return { answer: errorAnswer(400, "invalid_user", "missing or invalid X-PRHub-User-Id") };
   }
-  const serviceUserId = env.SERVICE_USER_ID?.trim() ?? "";
-  if (!/^[1-9]\d{0,19}$/.test(serviceUserId)) {
+  const serviceUserId = serviceUserIdOf(env);
+  if (serviceUserId === null) {
     return { answer: errorAnswer(503, "not_configured", "service account is not configured") };
   }
   if (userId !== serviceUserId) {

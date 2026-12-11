@@ -25,8 +25,14 @@ import {
 } from "./change-request";
 import { eventRoute, registerRoute, unpairRoute } from "./devices";
 import { metricsRoute } from "./metrickit.ts";
-import { aiConfigOf, askConfigured, deviceConfig, featureKitConfigured } from "./config";
-import { makesAnswers, onSubscription } from "./agent-container";
+import {
+  aiConfigOf,
+  askConfigured,
+  deviceConfig,
+  featureKitConfigured,
+  hostedAiSetupMessage,
+} from "./config";
+import { AI_KEY_REQUIRED, makesAnswers, onSubscription } from "./agent-container";
 import { askEvent } from "./ask-trace";
 import { counted } from "./github-calls";
 import { AgentContainer } from "./agent-container-object";
@@ -192,6 +198,18 @@ async function configRoute(
 
 function notConfigured(what: string): Response {
   return Response.json({ error: `${what} is not set up on this Worker.` }, { status: 404 });
+}
+
+function aiNotConfigured(what: string, env: Env): Response {
+  const guidance = hostedAiSetupMessage(env);
+  if (guidance === AI_KEY_REQUIRED) {
+    console.info("hosted_ai_setup_required", {
+      user_id: env.SIGNED_IN_USER_ID,
+      feature: what,
+      guidance,
+    });
+  }
+  return guidance ? Response.json({ error: guidance }, { status: 404 }) : notConfigured(what);
 }
 
 /** `GET /prs/search`: searches the user's D1 FTS5 PR index, seeding open PRs & triggering backfill once. */
@@ -788,20 +806,20 @@ function pullRequestRead(
   if (kind === "ask") {
     return askConfigured(env)
       ? askRoute(repo, pr, request, env, context)
-      : Promise.resolve(notConfigured("Ask AI"));
+      : Promise.resolve(aiNotConfigured("Ask AI", env));
   }
   if (kind === "key-lines-reviewed") {
     return reviewedRoute(repo, pr, params, request, env);
   }
   if (kind === "key-lines" || kind === "rewrite") {
     if (!makesAnswers(env)) {
-      return Promise.resolve(notConfigured(kind === "rewrite" ? "Rewrite" : "Key lines"));
+      return Promise.resolve(aiNotConfigured(kind === "rewrite" ? "Rewrite" : "Key lines", env));
     }
     return aiRoute(kind === "rewrite" ? "rewrite" : "key_lines", repo, pr, params, env, context);
   }
   if (kind === "change-request-check") {
     if (!makesAnswers(env)) {
-      return Promise.resolve(notConfigured("Change request check"));
+      return Promise.resolve(aiNotConfigured("Change request check", env));
     }
     return changeRequestCheckRoute(repo, pr, params, env, context);
   }

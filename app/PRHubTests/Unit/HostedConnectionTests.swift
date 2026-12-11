@@ -40,6 +40,7 @@ struct HostedConnectionTests {
         let signInResult = Shared(SignInResult(secret: "4242.new", login: "octocat", userId: "4242"))
         let signInError = Shared<SignInError?>(nil)
         let actionError = Shared<AccountClient.Failure?>(nil)
+        let keySet = Shared(AccountClient.KeySet(anthropicKey: true, askAI: true, askProblem: nil))
 
         func record(_ call: String) {
             calls.with { $0.append(call) }
@@ -77,6 +78,7 @@ struct HostedConnectionTests {
             setAnthropicKey: { key in
                 try fake.act("setKey \(key)")
                 fake.config.with { $0.account?.anthropicKey = true }
+                return fake.keySet.with { $0 }
             },
             removeAnthropicKey: {
                 fake.record("removeKey")
@@ -329,6 +331,18 @@ struct HostedConnectionTests {
         #expect(connection.config?.account?.anthropicKey == false)
         fake.actionError.with { $0 = .server("anthropic_key_invalid", 422) }
         await #expect(throws: AccountActionError.keyRefused) { try await connection.setAnthropicKey("bad-key-012345678901") }
+    }
+
+    @Test func aSavedKeyCanReturnAnAskSetupMessage() async throws {
+        let fake = Fake()
+        fake.keySet.with {
+            $0 = .init(anthropicKey: true, askAI: false, askProblem: "Anthropic denied Claude Managed Agents access for this key.")
+        }
+        let connection = try makeConnection(fake, paired: true)
+        await connection.refreshConfig()
+        let message = try await connection.setAnthropicKey("key-0123456789abcdefghij")
+        #expect(message == "Ask isn't available for this key: Anthropic denied Claude Managed Agents access for this key.")
+        #expect(connection.config?.account?.anthropicKey == true)
     }
 
     @Test func aSetupLinkInABuildWithoutSelfHostingSaysSo() async throws {

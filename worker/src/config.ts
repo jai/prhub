@@ -1,6 +1,6 @@
 import { pushMode } from "./apns.ts";
 import type { AppLatest } from "./app-latest.ts";
-import { makesAnswers, onApiKey, onSubscription } from "./agent-container.ts";
+import { AI_KEY_REQUIRED, makesAnswers, onApiKey, onSubscription } from "./agent-container.ts";
 import { type Env, isSet } from "./env.ts";
 import { feedbackDirectURL } from "./feedback-token.ts";
 import { metricKitOn } from "./metrickit.ts";
@@ -57,14 +57,27 @@ export function aiConfigOf(
 }
 
 export function askConfigured(env: Env): boolean {
+  return onSubscription(env) || askApiKeyConfigured(env);
+}
+
+export function askApiKeyConfigured(env: Env): boolean {
   return (
-    onSubscription(env) ||
-    (onApiKey(env) &&
-      [env.ASK_AGENT_ID, env.ASK_ENVIRONMENT_ID, env.ASK_VAULT_ID, env.ASK_CREDENTIAL_ID].every(
-        isSet,
-      ) &&
-      (isSet(env.ASK_ANTHROPIC_API_KEY) || isSet(env.ANTHROPIC_API_KEY)))
+    onApiKey(env) &&
+    [env.ASK_AGENT_ID, env.ASK_ENVIRONMENT_ID, env.ASK_VAULT_ID, env.ASK_CREDENTIAL_ID].every(
+      isSet,
+    ) &&
+    (isSet(env.ASK_ANTHROPIC_API_KEY) || isSet(env.ANTHROPIC_API_KEY))
   );
+}
+
+/** Setup guidance for signed-in hosted users, including clients with an older cached device config. */
+export function hostedAiSetupMessage(env: Env): string | null {
+  if (!isSet(env.SIGNED_IN_USER_ID) || !onApiKey(env) || onSubscription(env)) {
+    return null;
+  }
+  return isSet(env.ANTHROPIC_API_KEY)
+    ? "Ask AI setup is incomplete. Save your Anthropic API key again in Settings > AI."
+    : AI_KEY_REQUIRED;
 }
 
 /** Feedback goes to the FeedbackKit Worker, which keeps every app's. */

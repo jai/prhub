@@ -143,13 +143,26 @@ struct AccountClientTests {
         ])
         let client = Self.client(stub)
         let answer = try await client.setAnthropicKey("key-0123456789abcdefghij")
-        #expect(answer == AccountClient.KeySet(anthropicKey: true, askAI: false))
+        #expect(answer == AccountClient.KeySet(anthropicKey: true, askAI: false, askProblem: nil))
+        #expect(answer.askSetupMessage == "Ask isn't available for this key: PR Hub couldn't finish setting up Claude Managed Agents.")
         try await client.removeAnthropicKey()
         let requests = stub.requests.with { $0 }
         #expect(requests.map(\.httpMethod) == ["PUT", "DELETE"])
         #expect(requests.allSatisfy { $0.url?.path() == "/account/anthropic-key" })
         #expect(requests.allSatisfy { $0.value(forHTTPHeaderField: "Authorization") == "Bearer 4242.session" })
         #expect(try Self.body(requests[0]) == ["key": "key-0123456789abcdefghij"])
+    }
+
+    @Test(arguments: [false, true])
+    func theAskFlagControlsWhetherTheSetupProblemIsShown(_ askAI: Bool) async throws {
+        let stub = StubWorker([
+            .reply(status: 200, body: """
+            {"anthropic_key":true,"ask_ai":\(askAI),"ask_problem":"This workspace uses zero data retention."}
+            """),
+        ])
+        let answer = try await Self.client(stub).setAnthropicKey("key-0123456789abcdefghij")
+        let expected = askAI ? nil : "Ask isn't available for this key: This workspace uses zero data retention."
+        #expect(answer.askSetupMessage == expected)
     }
 
     @Test func signOutAndDeleteAccountUseTheirRoutes() async throws {

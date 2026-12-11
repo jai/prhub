@@ -362,6 +362,7 @@
                 setAnthropicKey: { _ in
                     try await Task.sleep(for: .milliseconds(600))
                     state.setKey(true)
+                    return .init(anthropicKey: true, askAI: true, askProblem: nil)
                 },
                 removeAnthropicKey: { state.setKey(false) },
                 setLinearKey: { _ in state.setLinearKey(true) },

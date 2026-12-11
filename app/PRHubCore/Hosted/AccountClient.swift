@@ -35,10 +35,20 @@ struct AccountClient: Sendable {
     struct KeySet: Decodable, Equatable, Sendable {
         let anthropicKey: Bool
         let askAI: Bool
+        let askProblem: String?
+
+        var askSetupMessage: String? {
+            guard anthropicKey, !askAI else {
+                return nil
+            }
+            let reason = askProblem ?? "PR Hub couldn't finish setting up Claude Managed Agents."
+            return "Ask isn't available for this key: \(reason)"
+        }
 
         private enum CodingKeys: String, CodingKey {
             case anthropicKey = "anthropic_key"
             case askAI = "ask_ai"
+            case askProblem = "ask_problem"
         }
     }
 

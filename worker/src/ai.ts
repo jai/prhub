@@ -7,6 +7,7 @@ import requirementsPrompt from "../prompts/requirements.md";
 import rewriteGuidePrompt from "../prompts/rewrite-guide.md";
 import rewritePrompt from "../prompts/rewrite.md";
 import {
+  AI_KEY_REQUIRED,
   checkOnSubscription,
   onApiKey,
   onSubscription,
@@ -130,6 +131,9 @@ async function ask<Answer>(
   if (!onApiKey(env)) {
     throw new Error("AI runs on the subscription alone for now, and this account has none.");
   }
+  if (!isSet(env.ANTHROPIC_API_KEY)) {
+    throw new Error(AI_KEY_REQUIRED);
+  }
   const fallback = MODEL_SPECS[choice.model].serverFallback
     ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
     : {};
@@ -152,6 +156,7 @@ async function ask<Answer>(
   console.log("ai_run", {
     ...runFor,
     auth: "api_key",
+    harness: "messages_api",
     user_id: env.SIGNED_IN_USER_ID ?? null,
     model: run.model,
     effort: run.effort,
@@ -188,6 +193,7 @@ async function askOnSubscription<Answer>(
   console.log("ai_run", {
     ...runFor,
     auth: "subscription",
+    harness: "subscription",
     user_id: env.SIGNED_IN_USER_ID ?? null,
     model: run.model,
     effort: run.effort,

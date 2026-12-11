@@ -535,9 +535,9 @@ var reads as unset.
 | `PR_ALERTS` | var | Visible alerts: `review_requested`, `approved`, `changes_requested`, comma-separated, or `off`. Unset: `review_requested` |
 | `ANTHROPIC_API_KEY` | secret | Key lines, rewrites; Ask's key when `ASK_ANTHROPIC_API_KEY` is unset |
 | `AI_ON_API_KEY` | var | `on`: key lines, rewrites and Ask may run on an API key (the Worker's or a hosted person's). Unset or anything else: on the subscription alone, and an API key turns no AI on |
-| `CLAUDE_CODE_OAUTH_TOKEN` | secret | A Claude subscription's token (`claude setup-token`), or several accounts' tokens separated by commas. With `AGENT` bound, key lines, rewrites and Ask run on it ([AI on a subscription](#ai-on-a-subscription)) and win over `ANTHROPIC_API_KEY`. A run that one account can't make (its usage limit, a token it no longer takes) goes again on the next; the account that answered is where the next run starts |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret | A Claude subscription token (`claude setup-token`), or several tokens separated by commas. With `AGENT` bound, it serves key lines, rewrites and Ask ([AI on a subscription](#ai-on-a-subscription)). In hosted mode, only the service user can use it while they have no enabled API key. A self-hosted Worker prefers the subscription when both paths are configured. If one subscription cannot run, the Worker tries the next configured subscription |
 | `AGENT` | container binding | `AgentContainer`, the Agent SDK container built from `agent/Dockerfile` |
-| `SUBSCRIPTION_LOGINS` | var | Hosted only: the GitHub logins, comma-separated, whose AI runs on `CLAUDE_CODE_OAUTH_TOKEN`. Unset: nobody's |
+| `SERVICE_USER_ID` | secret | Hosted only: numeric GitHub user ID allowed to use service delegation and the shared Claude subscription. Unset or invalid configuration disables shared access |
 | `METRICKIT` | var | `on`: the phone sends its MetricKit reports ([MetricKit reports](#metrickit-reports)). Unset: off |
 | `METRICKIT_LOGINS` | var | Hosted only: the GitHub logins, comma-separated, whose phones send MetricKit reports. Unset: nobody's |
 | `ASK_AGENT_ID`, `ASK_ENVIRONMENT_ID`, `ASK_VAULT_ID`, `ASK_CREDENTIAL_ID` | var | From `npm run ask-agent` |
@@ -1179,7 +1179,8 @@ Auth: a signed-in session. Body `{"key": "<Anthropic API key>"}`. The Worker ask
 their GitHub token, their R2 prefix, their `AiJobs`, and AI answers kept under `users/<id>/ai/…`.
 
 `200 {"anthropic_key": true, "ask_ai": true}`; `ask_ai` is false when the Worker cannot mint installation tokens or
-Ask's resources could not be made (key lines and rewrites still work). `400 validation_error` for a key that is not
+Ask's resources could not be made. In that case, `ask_problem` explains why and key lines and rewrites still work.
+`400 validation_error` for a key that is not
 20–300 URL-safe characters, `422 anthropic_key_invalid` when Anthropic refuses it, `503 anthropic_unavailable` when it
 could not be asked, `401` as on every route. Giving a key again replaces the key and makes Ask's resources again.
 

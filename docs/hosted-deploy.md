@@ -49,8 +49,10 @@ Secrets, each with `wrangler secret put`, from the password manager:
 
 Before deploying a Worker that uses `SERVICE_USER_ID` with an existing `SERVICE_TOKEN`, provision the private binding with the numeric ID configured on the calling service. A valid service token with a well-formed ID gets `503 not_configured` while that binding is missing or invalid, or `403 forbidden` if it names a different ID.
 
-No `GITHUB_TOKEN` and no `ANTHROPIC_API_KEY`: each person acts with their own token, and AI runs on their own key.
-`CLAUDE_CODE_OAUTH_TOKEN` (a secret) runs key lines and rewrites on Jai's subscription, for `SUBSCRIPTION_LOGINS` only.
+Each person acts with their own GitHub token. With `AI_ON_API_KEY=on`, people can add an Anthropic API key
+in Settings > AI for key lines, rewrites and Ask. Ask also requires Managed Agents resources in their Anthropic
+organization and a GitHub App installation covering the PR. Only the account configured by `SERVICE_USER_ID`
+can use `CLAUDE_CODE_OAUTH_TOKEN` while it has no enabled API key.
 The deploy builds the Agent SDK container from `agent/Dockerfile`, so it needs Docker.
 
 Limits take their hosted defaults ([api.md, "Limits"](api.md#limits)). To change one, add its `LIMIT_*` var to the

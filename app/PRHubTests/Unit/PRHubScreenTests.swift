@@ -34,7 +34,8 @@ struct PRHubScreenTests {
             usage: resources.usage(),
             hosted: WorkerConnection.Hosted(
                 worker: worker, signIn: { throw SignInError.denied }, saveSecret: { _ in }, signOut: {},
-                deleteAccount: {}, setAnthropicKey: { _ in }, removeAnthropicKey: {}
+                deleteAccount: {}, setAnthropicKey: { _ in .init(anthropicKey: true, askAI: true, askProblem: nil) },
+                removeAnthropicKey: {}
             )
         )
         let environment = PRHubEnvironment(

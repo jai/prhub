@@ -69,14 +69,12 @@ export interface Env extends LimitVars {
   ANTHROPIC_API_KEY?: string;
   /**
    * A Claude subscription's token (`claude setup-token`): key lines and rewrites run on it in `AGENT`, the Agent SDK
-   * container, and win over `ANTHROPIC_API_KEY`. On the hosted Worker, only for `SUBSCRIPTION_LOGINS`.
+   * container. Hosted use is limited to the service user when they have no enabled Anthropic API key.
    */
   CLAUDE_CODE_OAUTH_TOKEN?: string;
   AGENT?: DurableObjectNamespace<AgentContainer>;
   /** `on`: key lines, rewrites and Ask may run on an API key. Anything else: on the subscription alone. */
   AI_ON_API_KEY?: string;
-  /** Hosted only: the comma-separated GitHub logins whose AI runs on the Worker's subscription. Unset: nobody's. */
-  SUBSCRIPTION_LOGINS?: string;
   /** `on`: the phone sends its MetricKit reports to `POST /device/metrics` (`metrickit.ts`). Hosted: `METRICKIT_LOGINS`. */
   METRICKIT?: string;
   /** Hosted only: the comma-separated GitHub logins whose phones send MetricKit reports. Unset: nobody's. */
@@ -145,7 +143,7 @@ export interface Env extends LimitVars {
   HOSTED?: string;
   /** Optional shared secret for trusted same-account Service Bindings (`X-PRHub-Service-Token` + `X-PRHub-User-Id`). */
   SERVICE_TOKEN?: string;
-  /** The one numeric GitHub user ID the hosted service token may act for. Missing or invalid configuration yields 503. */
+  /** Hosted account allowed to use service delegation and the shared Claude subscription. */
   SERVICE_USER_ID?: string;
   GITHUB_APP_CLIENT_ID?: string;
   GITHUB_APP_CLIENT_SECRET?: string;

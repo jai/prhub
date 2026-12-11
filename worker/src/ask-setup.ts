@@ -237,6 +237,19 @@ export async function createAskResources(
   };
 }
 
+/** Describe a provisioning failure without exposing Anthropic's raw response. */
+export function askSetupProblem(error: unknown): string {
+  if (error instanceof Anthropic.APIError) {
+    if (/\b(?:zero[\s-]+data[\s-]+retention|zdr)\b/i.test(error.message)) {
+      return "Claude Managed Agents doesn't support this workspace's zero data retention setting.";
+    }
+    if (error.status === 401 || error.status === 403) {
+      return "Anthropic denied Claude Managed Agents access for this key.";
+    }
+  }
+  return "PR Hub couldn't finish setting up Claude Managed Agents.";
+}
+
 /** Whether Anthropic takes the key: one list of models. `invalid` for 401 or 403, `unavailable` for anything else. */
 export async function checkAnthropicKey(
   apiKey: string,

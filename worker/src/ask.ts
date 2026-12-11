@@ -5,6 +5,7 @@ import { type Env, isSet } from "./env";
 import { prId, type RepoFullName } from "./ids";
 import { askGitHubReach, askGrant, askRepoToken, InstallationTokenRefused } from "./app-token";
 import { onApiKey, onSubscription } from "./agent-container";
+import { askApiKeyConfigured, hostedAiSetupMessage } from "./config.ts";
 import { askSubscriptionPrompt } from "./ask-setup";
 import { AskFailure, askEvent } from "./ask-trace";
 import {
@@ -175,6 +176,9 @@ export async function askChat(repo: RepoFullName, number: number, env: Env): Pro
       problem: "This chat ran on an API key, which is off for now. Ask again to start a new one.",
     };
   }
+  if (!askApiKeyConfigured(env)) {
+    return { ...chatOf([], null), problem: hostedAiSetupMessage(env) ?? "Ask AI is not set up." };
+  }
   const events = [];
   for await (const event of client(env).beta.sessions.events.list(record.session)) {
     events.push(event);
@@ -265,8 +269,8 @@ export async function ask(
       linear: (raw) => proposalsOf(raw, async () => keysOf(await prFacts(repo, number, env)), env),
     });
   }
-  if (!onApiKey(env)) {
-    throw new AskRefused("AI runs on the subscription alone for now, and this account has none.");
+  if (!askApiKeyConfigured(env)) {
+    throw new AskRefused(hostedAiSetupMessage(env) ?? "Ask AI is not set up on this Worker.");
   }
   const record = await liveRecord(repo, number, input.head, choice, env);
   await client(env).beta.sessions.events.send(record.session, {

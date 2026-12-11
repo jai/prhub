@@ -67,16 +67,23 @@ test("a person's env acts with their token, under their own objects and R2 prefi
   });
 });
 
-test("only a login in SUBSCRIPTION_LOGINS runs AI on the Worker's subscription", () => {
+test("only the configured numeric user ID has access to the Worker's subscription", () => {
   const base = env({
     CLAUDE_CODE_OAUTH_TOKEN: "oat-test",
-    SUBSCRIPTION_LOGINS: " OctoCat ,hubot",
+    SERVICE_USER_ID: "4242",
     AGENT: {} as Env["AGENT"],
   });
-  const listed = userEnv(base, { userId: "4242", login: "octocat", token: "ghu_x" });
+  const listed = userEnv(base, { userId: "4242", login: "hubot", token: "ghu_x" });
   assert.equal(listed.CLAUDE_CODE_OAUTH_TOKEN, "oat-test");
   assert.equal(deviceConfig(listed, "octocat").features.key_lines, true);
-  const other = userEnv(base, { userId: "5151", login: "mona", token: "ghu_y" });
+  const other = userEnv(base, { userId: "5151", login: "hubot", token: "ghu_y" });
   assert.equal(other.CLAUDE_CODE_OAUTH_TOKEN, undefined);
   assert.equal(deviceConfig(other, "mona").features.key_lines, false);
+  for (const id of [undefined, "", "not-an-id", "4242,5151", "04242"]) {
+    assert.equal(
+      userEnv({ ...base, SERVICE_USER_ID: id }, { userId: "4242", login: "hubot", token: "ghu_x" })
+        .CLAUDE_CODE_OAUTH_TOKEN,
+      undefined,
+    );
+  }
 });

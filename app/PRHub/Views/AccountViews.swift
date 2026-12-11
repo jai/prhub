@@ -17,6 +17,7 @@ struct AccountKeySection: View {
     @State private var key = ""
     @State private var isWorking = false
     @State private var failure: AccountActionError?
+    @State private var askSetupMessage: String?
     @FocusState private var isFocused: Bool
 
     private var hasKey: Bool {
@@ -62,6 +63,7 @@ struct AccountKeySection: View {
                             try await connection.removeLinearKey()
                         } else {
                             try await connection.removeAnthropicKey()
+                            askSetupMessage = nil
                         }
                     }
                 }
@@ -115,9 +117,11 @@ struct AccountKeySection: View {
                 }
                 .transition(.fold)
             }
-            if let failure {
-                ProblemLine(message: failure.message)
-                    .accessibilityIdentifier("prhub-\(provider.rawValue)-key-error")
+            if let message = failure?.message ?? askSetupMessage {
+                ProblemLine(message: message)
+                    .accessibilityIdentifier(
+                        failure == nil ? "prhub-ask-setup-problem" : "prhub-\(provider.rawValue)-key-error"
+                    )
                     .transition(.fold)
             }
         }
@@ -136,7 +140,7 @@ struct AccountKeySection: View {
             if provider == .linear {
                 try await connection.setLinearKey(typed)
             } else {
-                try await connection.setAnthropicKey(typed)
+                askSetupMessage = try await connection.setAnthropicKey(typed)
             }
             key = ""
         }

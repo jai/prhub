@@ -524,7 +524,7 @@ extension WorkerConnection.Hosted {
             saveSecret: { try secrets.save($0) },
             signOut: { try await account.signOut() },
             deleteAccount: { _ = try await account.deleteAccount() },
-            setAnthropicKey: { _ = try await account.setAnthropicKey($0) },
+            setAnthropicKey: { try await account.setAnthropicKey($0) },
             removeAnthropicKey: { try await account.removeAnthropicKey() },
             setLinearKey: { try await account.setLinearKey($0) },
             removeLinearKey: { try await account.removeLinearKey() }

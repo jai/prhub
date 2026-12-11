@@ -41,6 +41,8 @@ export function onApiKey(env: Pick<Env, "AI_ON_API_KEY">): boolean {
   return env.AI_ON_API_KEY?.trim() === "on";
 }
 
+export const AI_KEY_REQUIRED = "Add your Anthropic API key in Settings > AI.";
+
 export interface AgentAnswer {
   output: unknown;
   model: string;

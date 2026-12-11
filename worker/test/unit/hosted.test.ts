@@ -3,6 +3,7 @@
 // sign-in limits.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import Anthropic from "@anthropic-ai/sdk";
 import { test, vi } from "vitest";
 import { userIdOf } from "../../src/account-core.ts";
 import { deviceConfig } from "../../src/config.ts";
@@ -774,7 +775,11 @@ test("a person's own Anthropic key turns AI on for them alone, sealed and never 
   assert.equal(saved.status, 200);
   assert.deepEqual(
     await saved.json(),
-    { anthropic_key: true, ask_ai: false },
+    {
+      anthropic_key: true,
+      ask_ai: false,
+      ask_problem: "PR Hub is missing its GitHub App signing configuration.",
+    },
     "no App key here: no Ask",
   );
   assert.deepEqual(world.anthropic.provisioned, []);
@@ -837,6 +842,46 @@ test("with the App's key, Ask's resources are made in the person's org and Ask t
   assert.equal(auth.env.ASK_ANTHROPIC_API_KEY, undefined);
   assert.equal(deviceConfig(auth.env, "alice").features.ask_ai, true);
 });
+
+test.each([
+  [
+    400,
+    "Managed Agents can't run with Zero Data Retention",
+    "Claude Managed Agents doesn't support this workspace's zero data retention setting.",
+  ],
+  [403, "Access denied", "Anthropic denied Claude Managed Agents access for this key."],
+  [503, "Unavailable", "PR Hub couldn't finish setting up Claude Managed Agents."],
+])(
+  "a provisioning failure (%s) keeps the saved key and returns safe guidance",
+  async (status, error, problem) => {
+    const { world, alice } = await twoOrgs({ GITHUB_APP_ID: "123", GITHUB_APP_PRIVATE_KEY: "pem" });
+    world.anthropic.valid.add(ALICE_KEY);
+    vi.spyOn(world.services.anthropic, "provisionAsk").mockRejectedValue(
+      new Anthropic.APIError(status, undefined, `${error}: ${ALICE_KEY}`, new Headers()),
+    );
+    const saved = await world.route("/account/anthropic-key", {
+      method: "PUT",
+      body: JSON.stringify({ key: ALICE_KEY }),
+      ...bearer(alice),
+    });
+    assert.equal(saved.status, 200);
+    assert.deepEqual(await saved.json(), {
+      anthropic_key: true,
+      ask_ai: false,
+      ask_problem: problem,
+    });
+    const auth = await authenticate(
+      new Request(`${ORIGIN}/prs`, bearer(alice)),
+      world.workerEnv,
+      world.services,
+    );
+    assert.ok("env" in auth);
+    const features = deviceConfig(auth.env, "alice").features;
+    assert.equal(features.ask_ai, false);
+    assert.equal(features.key_lines, true);
+    assert.equal(features.rewrite, true);
+  },
+);
 
 test("signing out of the last phone drops the Anthropic key with the tokens", async () => {
   const { world, alice } = await twoOrgs();

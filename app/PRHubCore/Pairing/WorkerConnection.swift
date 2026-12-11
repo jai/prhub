@@ -34,7 +34,7 @@ public final class WorkerConnection {
         var saveSecret: @Sendable (String) throws -> Void
         var signOut: @Sendable () async throws -> Void
         var deleteAccount: @Sendable () async throws -> Void
-        var setAnthropicKey: @Sendable (String) async throws -> Void
+        var setAnthropicKey: @Sendable (String) async throws -> AccountClient.KeySet
         var removeAnthropicKey: @Sendable () async throws -> Void
         var setLinearKey: @Sendable (String) async throws -> Void = { _ in throw AccountClient.Failure.notConnected }
         var removeLinearKey: @Sendable () async throws -> Void = { throw AccountClient.Failure.notConnected }
@@ -357,9 +357,11 @@ public final class WorkerConnection {
         forget()
     }
 
-    /// Settings' Anthropic key: kept on the Worker, never on the phone; the config then says which AI is on.
-    public func setAnthropicKey(_ key: String) async throws(AccountActionError) {
-        try await accountAction(.anthropicKeySet, done: .anthropicKeySet) { try await $0.setAnthropicKey(key) }
+    /// Returns the setup message when the key was saved but Ask is unavailable.
+    @discardableResult
+    public func setAnthropicKey(_ key: String) async throws(AccountActionError) -> String? {
+        let saved = try await accountAction(.anthropicKeySet, done: .anthropicKeySet) { try await $0.setAnthropicKey(key) }
+        return saved?.askSetupMessage
     }
 
     public func removeAnthropicKey() async throws(AccountActionError) {
@@ -378,14 +380,16 @@ public final class WorkerConnection {
     }
 
     /// `done` is recorded once the Worker has taken the change; a refusal is `account_action_failed`, with why.
-    private func accountAction(
-        _ kind: AccountAction, done: AnalyticsEvent, _ action: (Hosted) async throws -> Void
-    ) async throws(AccountActionError) {
+    @discardableResult
+    private func accountAction<Result>(
+        _ kind: AccountAction, done: AnalyticsEvent, _ action: (Hosted) async throws -> Result
+    ) async throws(AccountActionError) -> Result? {
         guard let hosted else {
-            return
+            return nil
         }
+        let result: Result
         do {
-            try await action(hosted)
+            result = try await action(hosted)
         } catch {
             let error = AccountActionError(error as? AccountClient.Failure ?? .transport)
             usage.record(.accountActionFailed(kind, error))
@@ -394,6 +398,7 @@ public final class WorkerConnection {
         }
         usage.record(done)
         await readConfig()
+        return result
     }
 
     /// The phone forgets the Worker, its config and the bearer. False when the Keychain could not be changed.
