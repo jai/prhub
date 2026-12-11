@@ -1,6 +1,14 @@
+import DurableNetworking
 import PRKitCore
 import PRKitDesign
 import SwiftUI
+
+extension PRKeyLines {
+    /// v5: an answer that includes the title and description's AI slop check.
+    static func cacheKey(for ref: PullRequestRef, head: String, context: Int) -> InboxKey {
+        InboxKey("key-lines-v5-\(ref.repo)/\(ref.number)/\(head)/\(context)")
+    }
+}
 
 /// Where a reviewer should look in a PR, from the model through the Worker (`worker/src/ai.ts`). Every item is a line
 /// the diff shows, so a tap always lands.
@@ -76,6 +84,7 @@ public struct PRRewrite: Decodable, Sendable {
 public struct PRAIFailure: Decodable, Sendable {
     public let error: String
     public let moved: Bool?
+    let code: String?
 }
 
 /// The PR moved on past the commit the answer was asked for: read it again and ask at the newest.

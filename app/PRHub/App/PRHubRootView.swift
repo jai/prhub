@@ -64,8 +64,7 @@ struct PRHubRootView: View {
             wasShowing && !isShowing && connection.isPaired
         }
         .onOpenURL { url in
-            if url == PRHubBuild.settingsURL {
-                environment.navigation.selectedTab = .settings
+            if (environment.sample ?? environment).navigation.openSettingsLink(url) {
                 return
             }
             if environment.openPullRequestLink(url) {

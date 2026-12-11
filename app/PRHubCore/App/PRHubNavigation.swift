@@ -1,4 +1,5 @@
 import FeatureKit
+import Foundation
 import Observation
 import PRKit
 import SwiftUI
@@ -14,6 +15,7 @@ public enum PRHubTab: Hashable, Sendable, CaseIterable {
 
 /// A part of Settings that something else opens Settings at.
 public enum PRHubSettingsSection: Hashable, Sendable {
+    case ai
     case linear
 }
 
@@ -105,6 +107,24 @@ public final class PRHubNavigation {
     public func showLinearSettings() {
         settingsSection = .linear
         selectedTab = .settings
+    }
+
+    /// A Settings link, with an optional jump to the hosted account's AI block.
+    @discardableResult
+    public func openSettingsLink(_ url: URL) -> Bool {
+        switch url {
+        case PRHubBuild.aiSettingsURL:
+            if !settingsPath.isEmpty {
+                settingsPath = NavigationPath()
+            }
+            settingsSection = .ai
+        case PRHubBuild.settingsURL:
+            break
+        default:
+            return false
+        }
+        selectedTab = .settings
+        return true
     }
 
     public func showPullRequest(_ ref: PullRequestRef) {
