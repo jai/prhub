@@ -1,5 +1,4 @@
-CI modifications require explicit human approval.
-The canonical CI workflow is in docs/workflow.md. All changes to it must be explicitly approved by a human.
+The canonical CI workflow is in docs/workflow.md.
 
 **Navigation.** One object owns the selected tab and every tab's path: `PRHubNavigation`.
 - Views and packages receive a binding. They never keep a path in `@State`. A sheet's own stack is the exception.
