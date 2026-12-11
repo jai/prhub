@@ -10,7 +10,7 @@ import XCTest
 /// (release run 48541113652, attempt 1, 2026-12-10).
 @MainActor
 class PRHubMacUITestCase: XCTestCase {
-    let app = XCUIApplication()
+    let app = PRHubMacApplication()
 
     override nonisolated func setUpWithError() throws {
         try super.setUpWithError()
@@ -26,5 +26,38 @@ class PRHubMacUITestCase: XCTestCase {
             testCase.app.terminate()
         }
         try super.tearDownWithError()
+    }
+}
+
+/// PRHub under test. It refuses to launch with launch arguments that leave a bare token.
+///
+/// AppKit reads the launch arguments in pairs: each `-name` takes the token after it as its value, even when that
+/// token is another `-name`. A token left over is a document to open, and a launch that opens a document opens no
+/// PRs window. `["-PRHubPaired", "-PRHubHandedness", "left"]` reads as `-PRHubPaired -PRHubHandedness` plus a
+/// document named `left`: the app ran with no window, and the test waited 30 s for a card that could not appear
+/// (test-ui-mac run 48851095438 on e179aee, both attempts). Put the `-name value` pairs first and the flags without a
+/// value last.
+final class PRHubMacApplication: XCUIApplication {
+    override func launch() {
+        if let token = Self.documentToken(in: launchArguments) {
+            XCTFail(
+                "launch argument \"\(token)\" opens as a document, so PRHub opens no window: put -name value pairs "
+                    + "before flags without a value (\(launchArguments))"
+            )
+            return
+        }
+        super.launch()
+    }
+
+    /// The first token AppKit reads as a document to open, pairing each `-name` with the token after it.
+    static func documentToken(in arguments: [String]) -> String? {
+        var index = arguments.startIndex
+        while index < arguments.endIndex {
+            guard arguments[index].hasPrefix("-") else {
+                return arguments[index]
+            }
+            index += 2
+        }
+        return nil
     }
 }
