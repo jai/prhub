@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { NO_AI } from "../../../src/account-core.ts";
 import type { Env } from "../../../src/env.ts";
 import type { PendingSignIn } from "../../../src/hosted.ts";
@@ -103,24 +103,38 @@ test("a question queued in the real ask queue ends a held read's wait on its PR"
   await runInDurableObject(queue, (_object, state) => state.storage.deleteAlarm());
 });
 
-test("hosted POST /prs/states answers service-authenticated callers and still 404s everyone else", async () => {
+test("hosted service delegation preserves the status and Feedback proxy for only its configured account", async () => {
+  const accountNames: string[] = [];
   const indexNames: string[] = [];
-  const askedRefs: string[][] = [];
+  const queriedMerges: string[] = [];
+  const feedbackCalls: Array<{ method: string; path: string; login: string | null; body: string }> =
+    [];
+  vi.stubGlobal("fetch", async (input: string, init: RequestInit) => {
+    expect(input).toBe("https://api.github.com/graphql");
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer github-grant");
+    const body = JSON.parse(String(init.body)) as { variables: { q: string } };
+    queriedMerges.push(body.variables.q);
+    return Response.json({ data: { search: { nodes: [] } } });
+  });
   const hostedEnv: Env = {
     ...(env as unknown as Env),
     HOSTED: "on",
     GITHUB_APP_CLIENT_ID: "client-id",
     GITHUB_APP_CLIENT_SECRET: "client-secret",
     TOKEN_ENCRYPTION_KEY: "test-key",
-    SERVICE_TOKEN: "svc-secret",
+    SERVICE_TOKEN: "service-grant",
+    SERVICE_USER_ID: "4242",
     USER_ACCOUNTS: {
-      idFromName: (name: string) => name,
+      idFromName: (name: string) => {
+        accountNames.push(name);
+        return name;
+      },
       get: () => ({
         accessToken: async () => ({
           kind: "ok" as const,
-          userId: "1943284",
-          login: "jai",
-          token: "ghu_live",
+          userId: "4242",
+          login: "viewer",
+          token: "github-grant",
           ai: NO_AI,
         }),
       }),
@@ -132,18 +146,32 @@ test("hosted POST /prs/states answers service-authenticated callers and still 40
         return name;
       },
       get: () => ({
-        states: async (refs: string[]) => {
-          askedRefs.push(refs);
-          return {
-            answer: {
-              states: Object.fromEntries(refs.map((ref) => [ref, { state: "open" }])),
-              unanswered: [],
-            },
-            githubCalls: 0,
-          };
-        },
+        rows: async () => ({ prs: [], synced_at: 1 }),
+        states: async (refs: string[]) => ({
+          answer: {
+            states: Object.fromEntries(refs.map((ref) => [ref, { state: "open" }])),
+            unanswered: [],
+          },
+          githubCalls: 0,
+        }),
       }),
     } as unknown as Env["PR_INDEX"],
+    FEEDBACKKIT_APP: "sample-app",
+    FEEDBACKKIT_TOKEN: "feedback-grant",
+    FEEDBACKKIT: {
+      async fetch(url: string, init: RequestInit) {
+        const forwarded = new Request(url, init);
+        expect(forwarded.headers.get("Authorization")).toBe("Bearer feedback-grant");
+        expect(forwarded.headers.get("X-FeedbackKit-App")).toBe("sample-app");
+        feedbackCalls.push({
+          method: forwarded.method,
+          path: new URL(forwarded.url).pathname,
+          login: forwarded.headers.get("X-FeedbackKit-Login"),
+          body: await forwarded.text(),
+        });
+        return Response.json({ forwarded: true });
+      },
+    } as unknown as Env["FEEDBACKKIT"],
   };
   const ctx = {
     waitUntil() {},
@@ -151,53 +179,75 @@ test("hosted POST /prs/states answers service-authenticated callers and still 40
     props: {},
   } as unknown as ExecutionContext;
 
-  const unauth = await worker.fetch(
-    new Request("https://prhub.test/prs/states", {
-      method: "POST",
-      body: JSON.stringify({ refs: ["acme/api#7"] }),
-    }),
-    hostedEnv,
-    ctx,
-  );
-  expect(unauth.status).toBe(404);
+  function call(
+    method: string,
+    path: string,
+    userId?: string,
+    body?: string,
+    token = "service-grant",
+  ) {
+    return worker.fetch(
+      new Request(`https://prhub.test${path}`, {
+        method,
+        body,
+        headers:
+          userId === undefined ? {} : { "X-PRHub-Service-Token": token, "X-PRHub-User-Id": userId },
+      }),
+      hostedEnv,
+      ctx,
+    );
+  }
 
-  const badToken = await worker.fetch(
-    new Request("https://prhub.test/prs/states", {
-      method: "POST",
-      headers: { "X-PRHub-Service-Token": "wrong", "X-PRHub-User-Id": "1943284" },
-      body: JSON.stringify({ refs: ["acme/api#7"] }),
-    }),
-    hostedEnv,
-    ctx,
-  );
-  expect(badToken.status).toBe(401);
+  expect((await call("POST", "/prs/states")).status).toBe(404);
+  expect((await call("POST", "/prs/states", "4242", undefined, "mismatch")).status).toBe(401);
 
-  const selfHostedOnly = await worker.fetch(
-    new Request("https://prhub.test/device/pair", {
+  const status = [
+    { method: "GET", path: "/prs", answer: { prs: [], synced_at: 1 } },
+    { method: "GET", path: "/prs/merged", answer: { prs: [] } },
+    { method: "GET", path: "/prs/merged?of=reviewed", answer: { prs: [] } },
+    {
       method: "POST",
-      headers: { "X-PRHub-Service-Token": "svc-secret", "X-PRHub-User-Id": "1943284" },
-    }),
-    hostedEnv,
-    ctx,
-  );
-  expect(selfHostedOnly.status).toBe(404);
-
-  const ok = await worker.fetch(
-    new Request("https://prhub.test/prs/states", {
-      method: "POST",
-      headers: { "X-PRHub-Service-Token": "svc-secret", "X-PRHub-User-Id": "1943284" },
+      path: "/prs/states",
       body: JSON.stringify({ refs: ["acme/api#7"] }),
-    }),
-    hostedEnv,
-    ctx,
+      answer: { states: { "acme/api#7": { state: "open" } }, unanswered: [] },
+    },
+  ];
+  const feedback = [
+    { method: "GET", path: "/feedback" },
+    { method: "GET", path: "/feedback/sample-chat" },
+    { method: "POST", path: "/feedback", body: '{"text":"New chat"}' },
+    { method: "POST", path: "/feedback/sample-chat", body: '{"text":"Follow-up"}' },
+    { method: "PATCH", path: "/feedback/sample-chat", body: '{"title":"New title"}' },
+  ];
+  const routes = [
+    ...status,
+    ...feedback.map((route) => ({ ...route, answer: { forwarded: true } })),
+  ];
+  for (const { method, path, body, answer } of routes) {
+    const denied = await call(method, path, "4343", body);
+    expect(denied.status, `${method} ${path} for a different account`).toBe(403);
+    const allowed = await call(method, path, "4242", body);
+    expect(allowed.status, `${method} ${path} for the configured account`).toBe(200);
+    expect(await allowed.json()).toEqual(answer);
+  }
+  expect((await call("POST", "/auth/signout", "4343")).status).toBe(403);
+  expect((await call("GET", "/", "4343")).status).toBe(403);
+  expect((await call("GET", "/", "4242")).status).toBe(200);
+  expect((await call("POST", "/device/pair", "4242")).status).toBe(404);
+  expect(accountNames).toEqual(routes.map(() => "user:4242"));
+  expect(indexNames).toEqual(["user:4242", "user:4242"]);
+  expect(queriedMerges).toEqual([
+    expect.stringContaining("author:viewer"),
+    expect.stringContaining("reviewed-by:viewer"),
+  ]);
+  expect(feedbackCalls).toEqual(
+    feedback.map(({ method, path, body }) => ({
+      method,
+      path,
+      body: body ?? "",
+      login: "viewer",
+    })),
   );
-  expect(ok.status).toBe(200);
-  expect(await ok.json()).toEqual({
-    states: { "acme/api#7": { state: "open" } },
-    unanswered: [],
-  });
-  expect(indexNames).toEqual(["user:1943284"]);
-  expect(askedRefs).toEqual([["acme/api#7"]]);
 });
 
 test("POST /prs/.../ask enforces allowed models and efforts and echoes the chosen pair", async () => {

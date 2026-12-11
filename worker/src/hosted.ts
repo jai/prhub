@@ -868,14 +868,13 @@ function timingSafeEqualString(a: string, b: string): boolean {
 
 /**
  * Delegated authentication for trusted same-account Workers bound via Cloudflare Service Binding:
- * `X-PRHub-Service-Token` must match `SERVICE_TOKEN` and `X-PRHub-User-Id` names the signed-in GitHub user id.
+ * `X-PRHub-Service-Token` must match `SERVICE_TOKEN` and `X-PRHub-User-Id` must match the configured `SERVICE_USER_ID`.
  * Returns null when the header is absent so normal hosted session authentication runs.
  */
-export async function authenticateService(
+export function servicePrincipal(
   request: Request,
   env: Env,
-  services: Pick<HostedServices, "account">,
-): Promise<{ env: Env; userId: string } | { answer: Response } | null> {
+): { userId: string } | { answer: Response } | null {
   const sent = request.headers.get("X-PRHub-Service-Token");
   if (sent === null) {
     return null;
@@ -887,9 +886,28 @@ export async function authenticateService(
   if (!/^\d{1,20}$/.test(userId)) {
     return { answer: errorAnswer(400, "invalid_user", "missing or invalid X-PRHub-User-Id") };
   }
+  const serviceUserId = env.SERVICE_USER_ID?.trim() ?? "";
+  if (!/^[1-9]\d{0,19}$/.test(serviceUserId)) {
+    return { answer: errorAnswer(503, "not_configured", "service account is not configured") };
+  }
+  if (userId !== serviceUserId) {
+    return { answer: errorAnswer(403, "forbidden", "service token cannot act for this user") };
+  }
+  return { userId: serviceUserId };
+}
+
+/** Resolve the configured service principal's acting environment for a route that needs a GitHub grant. */
+export async function authenticateService(
+  userId: string,
+  env: Env,
+  services: Pick<HostedServices, "account">,
+): Promise<{ env: Env } | { answer: Response }> {
   const token = await services.account(userId).accessToken();
   if (token.kind === "ok") {
-    return { env: userEnv(env, token), userId };
+    if (token.userId !== userId) {
+      return { answer: errorAnswer(403, "forbidden", "service account does not match") };
+    }
+    return { env: userEnv(env, token) };
   }
   return {
     answer:

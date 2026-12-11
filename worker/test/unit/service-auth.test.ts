@@ -2,14 +2,15 @@ import { describe, expect, it } from "vitest";
 import { NO_AI } from "../../src/account-core.ts";
 import type { AccountApi } from "../../src/account-of.ts";
 import type { Env } from "../../src/env.ts";
-import { authenticateService, publicHostedRoute } from "../../src/hosted.ts";
+import { authenticateService, publicHostedRoute, servicePrincipal } from "../../src/hosted.ts";
 import { APP, hostedWorld, ORIGIN } from "../support/hosted-world.ts";
 
-function fakeEnv(serviceToken?: string): Env {
+function fakeEnv(serviceToken?: string, serviceUserId: string | null = "4242"): Env {
   return {
     GITHUB_TOKEN: "",
     SERVICE_TOKEN: serviceToken,
-    SUBSCRIPTION_LOGINS: "jai",
+    SERVICE_USER_ID: serviceUserId ?? undefined,
+    SUBSCRIPTION_LOGINS: "viewer",
     CLAUDE_CODE_OAUTH_TOKEN: "sub-tok",
   } as unknown as Env;
 }
@@ -23,64 +24,76 @@ function fakeServices(result: Awaited<ReturnType<AccountApi["accessToken"]>>) {
   };
 }
 
-describe("authenticateService", () => {
-  it("returns null when X-PRHub-Service-Token is absent", async () => {
-    const req = new Request("https://prhub.test/prs");
-    const res = await authenticateService(
-      req,
-      fakeEnv("secret-tok"),
-      fakeServices({ kind: "signed_out" }),
-    );
-    expect(res).toBeNull();
+describe("servicePrincipal", () => {
+  function serviceRequest(userId: string, token = "right"): Request {
+    return new Request(`${ORIGIN}/prs`, {
+      headers: { "X-PRHub-Service-Token": token, "X-PRHub-User-Id": userId },
+    });
+  }
+
+  it("returns null when the service header is absent", () => {
+    expect(servicePrincipal(new Request(`${ORIGIN}/prs`), fakeEnv("right"))).toBeNull();
   });
 
-  it("rejects with 401 when SERVICE_TOKEN is unset or mismatched", async () => {
-    const req = new Request("https://prhub.test/prs", {
-      headers: { "X-PRHub-Service-Token": "wrong", "X-PRHub-User-Id": "1943284" },
-    });
-    const r1 = await authenticateService(
-      req,
-      fakeEnv(undefined),
-      fakeServices({ kind: "signed_out" }),
-    );
-    expect(r1 && "answer" in r1 && r1.answer.status).toBe(401);
-    const r2 = await authenticateService(
-      req,
-      fakeEnv("right"),
-      fakeServices({ kind: "signed_out" }),
-    );
-    expect(r2 && "answer" in r2 && r2.answer.status).toBe(401);
-  });
-
-  it("rejects invalid or missing X-PRHub-User-Id with 400", async () => {
-    const req = new Request("https://prhub.test/prs", {
-      headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "not-a-num" },
-    });
-    const r = await authenticateService(
-      req,
-      fakeEnv("right"),
-      fakeServices({ kind: "signed_out" }),
-    );
-    expect(r && "answer" in r && r.answer.status).toBe(400);
-  });
-
-  it("resolves delegated userEnv for a valid service token and signed-in user", async () => {
-    const req = new Request("https://prhub.test/prs", {
-      headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "1943284" },
-    });
-    const r = await authenticateService(
-      req,
-      fakeEnv("right"),
-      fakeServices({ kind: "ok", userId: "1943284", login: "jai", token: "ghu_live", ai: NO_AI }),
-    );
-    expect(r && "env" in r).toBe(true);
-    if (r && "env" in r) {
-      expect(r.userId).toBe("1943284");
-      expect(r.env.SIGNED_IN_USER_ID).toBe("1943284");
-      expect(r.env.GITHUB_LOGIN).toBe("jai");
-      expect(r.env.GITHUB_TOKEN).toBe("ghu_live");
-      expect(r.env.CLAUDE_CODE_OAUTH_TOKEN).toBe("sub-tok");
+  it("rejects with 401 when the service token is unset or mismatched", () => {
+    for (const token of [undefined, "right"]) {
+      const result = servicePrincipal(serviceRequest("4242", "mismatch"), fakeEnv(token));
+      expect(result && "answer" in result && result.answer.status).toBe(401);
     }
+  });
+
+  it("rejects an invalid claimed ID with 400", () => {
+    const result = servicePrincipal(serviceRequest("viewer"), fakeEnv("right"));
+    expect(result && "answer" in result && result.answer.status).toBe(400);
+  });
+
+  it.each([null, "viewer", "004242"])("fails closed for service account config %s", (id) => {
+    const result = servicePrincipal(serviceRequest("4242"), fakeEnv("right", id));
+    expect(result && "answer" in result && result.answer.status).toBe(503);
+  });
+
+  it.each(["4343", "04242"])("forbids a claim other than the configured ID (%s)", (userId) => {
+    const result = servicePrincipal(serviceRequest(userId), fakeEnv("right"));
+    expect(result && "answer" in result && result.answer.status).toBe(403);
+  });
+
+  it("matches the configured numeric ID after trimming configuration whitespace", () => {
+    expect(servicePrincipal(serviceRequest("4242"), fakeEnv("right", " 4242 "))).toEqual({
+      userId: "4242",
+    });
+  });
+});
+
+describe("authenticateService", () => {
+  it("uses the signed-in account's grant in the delegated environment", async () => {
+    const result = await authenticateService(
+      "4242",
+      fakeEnv("right"),
+      fakeServices({
+        kind: "ok",
+        userId: "4242",
+        login: "viewer",
+        token: "github-grant",
+        ai: NO_AI,
+      }),
+    );
+    expect(result).toMatchObject({
+      env: {
+        SIGNED_IN_USER_ID: "4242",
+        GITHUB_LOGIN: "viewer",
+        GITHUB_TOKEN: "github-grant",
+        CLAUDE_CODE_OAUTH_TOKEN: "sub-tok",
+      },
+    });
+  });
+
+  it("rejects a grant whose identity differs from the configured account", async () => {
+    const result = await authenticateService(
+      "4242",
+      fakeEnv("right"),
+      fakeServices({ kind: "ok", userId: "4343", login: "other", token: "other-grant", ai: NO_AI }),
+    );
+    expect("answer" in result && result.answer.status).toBe(403);
   });
 });
 
@@ -99,7 +112,7 @@ describe("publicHostedRoute /prs/states gating", () => {
     const wrongMethod = await publicHostedRoute(
       new Request(`${ORIGIN}/prs/states`, {
         method: "GET",
-        headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "1943284" },
+        headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "4242" },
       }),
       world.workerEnv,
       world.services,
@@ -111,7 +124,7 @@ describe("publicHostedRoute /prs/states gating", () => {
     const selfHostedOnly = await publicHostedRoute(
       new Request(`${ORIGIN}/device/pair`, {
         method: "POST",
-        headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "1943284" },
+        headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "4242" },
       }),
       world.workerEnv,
       world.services,
@@ -126,7 +139,7 @@ describe("publicHostedRoute /prs/states gating", () => {
     const res = publicHostedRoute(
       new Request(`${ORIGIN}/prs/states`, {
         method: "POST",
-        headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "1943284" },
+        headers: { "X-PRHub-Service-Token": "right", "X-PRHub-User-Id": "4242" },
       }),
       world.workerEnv,
       world.services,

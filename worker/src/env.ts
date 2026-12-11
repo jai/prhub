@@ -145,6 +145,8 @@ export interface Env extends LimitVars {
   HOSTED?: string;
   /** Optional shared secret for trusted same-account Service Bindings (`X-PRHub-Service-Token` + `X-PRHub-User-Id`). */
   SERVICE_TOKEN?: string;
+  /** The one numeric GitHub user ID the hosted service token may act for. Missing or invalid configuration yields 503. */
+  SERVICE_USER_ID?: string;
   GITHUB_APP_CLIENT_ID?: string;
   GITHUB_APP_CLIENT_SECRET?: string;
   /**

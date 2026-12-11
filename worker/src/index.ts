@@ -83,6 +83,7 @@ import {
   hostedAccountConfig,
   hostedMode,
   publicHostedRoute,
+  servicePrincipal,
   servicesOf,
   userEnv,
 } from "./hosted";
@@ -943,6 +944,7 @@ async function serveHosted(
   env: Env,
   context: ExecutionContext,
   app: { clientId: string; clientSecret: string },
+  principal: { userId: string } | null,
 ): Promise<Response> {
   const services = servicesOf(env);
   const open = publicHostedRoute(request, env, services, app, (promise) =>
@@ -951,8 +953,8 @@ async function serveHosted(
   if (open) {
     return open;
   }
-  const serviceAuth = await authenticateService(request, env, services);
-  if (serviceAuth !== null) {
+  if (principal) {
+    const serviceAuth = await authenticateService(principal.userId, env, services);
     if ("answer" in serviceAuth) {
       return serviceAuth.answer;
     }
@@ -984,6 +986,11 @@ async function serveHosted(
 export default {
   async fetch(request: Request, env: Env, context: ExecutionContext): Promise<Response> {
     const { pathname } = new URL(request.url);
+    const hosted = hostedMode(env);
+    const principal = hosted.kind === "on" ? servicePrincipal(request, env) : null;
+    if (principal && "answer" in principal) {
+      return principal.answer;
+    }
     if (pathname === "/") {
       return new Response("hello world\n");
     }
@@ -998,7 +1005,6 @@ export default {
         return aboutStatusResponse(env, Date.now());
       }
     }
-    const hosted = hostedMode(env);
     if (hosted.kind === "misconfigured") {
       console.error("HOSTED=on without", hosted.missing);
       return Response.json(
@@ -1007,7 +1013,7 @@ export default {
       );
     }
     if (hosted.kind === "on") {
-      return serveHosted(request, env, context, hosted.app);
+      return serveHosted(request, env, context, hosted.app, principal);
     }
     return serveOwner(request, env, context, false);
   },
