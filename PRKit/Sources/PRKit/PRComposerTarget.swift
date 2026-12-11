@@ -25,7 +25,7 @@ enum PRComposerTarget: Sendable {
     /// Where half-written words wait: one box's text for each place a comment can go.
     var key: String {
         switch self {
-        case .comment: "comment"
+        case .comment, .review(.comment): "comment"
         case let .review(event): "review:\(event.rawValue)"
         case let .line(path, line, side): "line:\(side.rawValue):\(line):\(path)"
         case let .reply(thread): "reply:\(thread.id)"
@@ -36,10 +36,10 @@ enum PRComposerTarget: Sendable {
     /// What this says as Jai's answer to the PR, in the Worker's words. Nil for what isn't an answer, such as a reply.
     var answer: String? {
         switch self {
-        case .comment, .review(.comment): "commented"
+        case .review(.comment): "commented"
         case .review(.approve): "approved"
         case .review(.requestChanges): "changes_requested"
-        case .line, .reply, .description: nil
+        case .comment, .line, .reply, .description: nil
         }
     }
 

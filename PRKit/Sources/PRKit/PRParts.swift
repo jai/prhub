@@ -69,13 +69,18 @@ public struct PRButtonStyle: ButtonStyle {
     public let iconOnly: Bool
     /// Full 44 pt HIG touch height for a screen's primary CTA (`Review changes`).
     public let prominent: Bool
+    private let hitShape: PRButtonHitShape
     @Environment(\.isEnabled) private var isEnabled
 
-    public init(_ kind: Kind, inset: CGFloat = PRStyle.inset, iconOnly: Bool = false, prominent: Bool = false) {
+    public init(
+        _ kind: Kind, inset: CGFloat = PRStyle.inset, iconOnly: Bool = false, prominent: Bool = false,
+        horizontalHitOutset: CGFloat = 6
+    ) {
         self.kind = kind
         self.inset = inset
         self.iconOnly = iconOnly
         self.prominent = prominent
+        hitShape = PRButtonHitShape(horizontalOutset: horizontalHitOutset)
     }
 
     public func makeBody(configuration: Configuration) -> some View {
@@ -99,7 +104,7 @@ public struct PRButtonStyle: ButtonStyle {
                     .allowsHitTesting(false)
             }
         }
-        .contentShape(.rect.inset(by: -6))
+        .contentShape(hitShape)
         .opacity(isEnabled ? (configuration.isPressed ? PRStyle.pressedOpacity : 1) : PRStyle.disabledOpacity)
         .animation(AppMotion.press, value: configuration.isPressed)
     }
@@ -129,6 +134,25 @@ public struct PRButtonStyle: ButtonStyle {
         case .tinted: (AnyShapeStyle(.tint.opacity(PRStyle.tintBorderOpacity)), PRStyle.hairline)
         case .chosen: (AnyShapeStyle(.tint.opacity(PRStyle.tintBorderOpacity)), PRStyle.focusRing)
         }
+    }
+}
+
+private struct PRButtonHitShape: Shape {
+    let horizontalOutset: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(rect.insetBy(dx: -horizontalOutset, dy: -6))
+    }
+}
+
+/// A real hit target in the gap prevents the system from choosing a nearby review action for that touch.
+struct PRControlGap: View {
+    var body: some View {
+        Color.clear
+            .frame(width: Space.sm, height: PRStyle.controlHeight)
+            .contentShape(PRButtonHitShape(horizontalOutset: 0))
+            .onTapGesture {}
+            .accessibilityHidden(true)
     }
 }
 
@@ -284,31 +308,50 @@ public struct InlineComposer: View {
                     .transition(.fold)
             }
             HStack(spacing: Space.sm) {
-                if sendAtLeading {
-                    sendButton
-                }
-                if let ask {
-                    Button("Ask AI", systemImage: AppIcon.askAI.symbol) { ask(trimmed) }
-                        .buttonStyle(PRButtonStyle(.secondary, iconOnly: true))
-                        .accessibilityLabel("Ask AI")
-                        .accessibilityIdentifier("inline-composer-ask")
+                if sendAtLeading || ask != nil {
+                    leadingButtons
                 }
                 Spacer()
-                Button("Cancel", action: cancel)
-                    .buttonStyle(PRButtonStyle(.plain))
-                if let alternate {
-                    Button(alternate.title) { Task { await submit(through: alternate.send) } }
-                        .buttonStyle(PRButtonStyle(.secondary))
-                        .disabled(isSending || trimmed.isEmpty)
-                        .accessibilityIdentifier("inline-composer-alternate")
-                }
-                if !sendAtLeading {
-                    sendButton
-                }
+                trailingButtons
             }
         }
         .sensoryFeedback(.success, trigger: posted)
         .onAppear { isFocused = text.isEmpty }
+    }
+
+    private var leadingButtons: some View {
+        HStack(spacing: 0) {
+            if sendAtLeading {
+                sendButton
+            }
+            if let ask {
+                if sendAtLeading {
+                    PRControlGap()
+                }
+                Button("Ask AI", systemImage: AppIcon.askAI.symbol) { ask(trimmed) }
+                    .buttonStyle(PRButtonStyle(.secondary, iconOnly: true, horizontalHitOutset: 0))
+                    .accessibilityLabel("Ask AI")
+                    .accessibilityIdentifier("inline-composer-ask")
+            }
+        }
+    }
+
+    private var trailingButtons: some View {
+        HStack(spacing: 0) {
+            Button("Cancel", action: cancel)
+                .buttonStyle(PRButtonStyle(.plain, horizontalHitOutset: 0))
+            if let alternate {
+                PRControlGap()
+                Button(alternate.title) { Task { await submit(through: alternate.send) } }
+                    .buttonStyle(PRButtonStyle(.secondary, horizontalHitOutset: 0))
+                    .disabled(isSending || trimmed.isEmpty)
+                    .accessibilityIdentifier("inline-composer-alternate")
+            }
+            if !sendAtLeading {
+                PRControlGap()
+                sendButton
+            }
+        }
     }
 
     private var sendButton: some View {
@@ -323,7 +366,7 @@ public struct InlineComposer: View {
                 Text(buttonTitle)
             }
         }
-        .buttonStyle(PRButtonStyle(.primary))
+        .buttonStyle(PRButtonStyle(.primary, horizontalHitOutset: 0))
         .disabled(isSending || (needsText && trimmed.isEmpty))
         .accessibilityIdentifier("inline-composer-send")
     }

@@ -454,8 +454,8 @@ final class PRsModel {
     }
 
     /// The row reads as answered from now, ahead of the Worker.
-    func noteAnswer(_ review: String, on ref: PullRequestRef, head: String) {
-        let answer = PRLocalAnswer(review: review, sentAt: Date.now.ISO8601Format(), head: head)
+    func noteAnswer(_ review: String, on ref: PullRequestRef, head: String, sentAt: Date = .now) {
+        let answer = PRLocalAnswer(review: review, sentAt: sentAt.ISO8601Format(), head: head)
         let isThisPR = { (row: PullRequestRow) in
             row.repo.caseInsensitiveCompare(ref.repo) == .orderedSame && row.number == ref.number
         }
