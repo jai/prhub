@@ -29,6 +29,7 @@ struct PRDescriptionView: View {
     @Environment(\.calendar) private var calendar
     @Environment(\.timeZone) private var timeZone
     @Environment(\.prReferenceDate) private var referenceDate
+    @Environment(\.scenePhase) private var scenePhase
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -135,9 +136,9 @@ struct PRDescriptionView: View {
                             Task { await session.loadChangeRequestCheck(retry: true) }
                         }
                     }
-                    if let summary = session.summary {
+                    if let review = session.reviewCardDetails {
                         // A bug's tap is its line in the diff, as in Key lines.
-                        PRKeyLinesSummaryCard(summary: summary, onPage: true) { bug in
+                        PRKeyLinesSummaryCard(summary: session.summary, onPage: true, pageReview: review, showKeyLines: reviewChanges) { bug in
                             session.show(bug)
                             showDiff()
                         }
@@ -182,6 +183,11 @@ struct PRDescriptionView: View {
         .titleClearOfThePage()
         .task(id: session.changeRequestTaskKey) {
             await session.loadChangeRequestCheckIfNeeded()
+        }
+        .task(id: scenePhase == .active ? session.reviewWatch : nil) {
+            if scenePhase == .active, let watch = session.reviewWatch {
+                await session.watchReviewDetails(watch)
+            }
         }
     }
 

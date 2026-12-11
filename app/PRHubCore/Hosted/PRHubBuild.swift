@@ -31,6 +31,9 @@ public struct PRHubBuild: Equatable, Sendable {
         #endif
     }()
 
+    /// Opens the hosted account's AI key controls in Settings.
+    public static let aiSettingsURL = settingsURL.appending(path: "ai")
+
     /// A github.com page where the App is installed or its installation changed: `appInstallURL`, or an installation's
     /// settings (`GitHubInstallation.settingsURL`).
     static func isInstallationPage(_ url: URL) -> Bool {

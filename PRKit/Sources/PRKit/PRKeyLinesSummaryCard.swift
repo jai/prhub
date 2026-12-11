@@ -79,14 +79,12 @@ public extension PRKeyLines {
     }
 }
 
-/// The PR at a glance, above its key lines: its risk and why, the bugs found (each a tap to its line), whether it meets
-/// its ticket, whether its description reads as AI slop, and what it does. Up to five parts, each under a heading of an icon and words (DESIGN.md, "A PR at a
-/// glance"): the icons share one column
-/// and every word starts in the next, so a heading reads as a heading and a bullet's second line stays under its first.
-/// A card in both places: above the key lines on the list's page, and on a PR's page as one of its cards.
+/// The PR at a glance. On the PR page the same card also shows the state of its scope check, summary and key lines.
 struct PRKeyLinesSummaryCard: View {
-    let summary: PRKeyLines.Summary
+    let summary: PRKeyLines.Summary?
     var onPage = false
+    var pageReview: PRReviewCardDetails?
+    var showKeyLines: (() -> Void)?
     /// A bug was tapped: show its line in the diff.
     let showBug: (PRKeyLines.Item) -> Void
 
@@ -102,33 +100,17 @@ struct PRKeyLinesSummaryCard: View {
 
     private var parts: some View {
         VStack(alignment: .leading, spacing: Space.md) {
-            part(summary.riskTitle, icon: riskIcon, tone: riskTone, id: "key-lines-summary-risk") {
-                if !summary.riskWhy.isEmpty {
-                    line { Text(summary.riskWhy).foregroundStyle(Color.inkQuiet) }
-                }
+            if let pageReview, [pageReview.scope, pageReview.summary, pageReview.keyLines].contains(.generating) {
+                PRReviewGeneratingLabel()
             }
-            part(
-                summary.bugsTitle, icon: summary.bugs.isEmpty ? .ok : .bugsFound,
-                tone: summary.bugs.isEmpty ? .toneGood : .toneBad, id: "key-lines-summary-bugs"
-            ) {
-                ForEach(summary.bugs) { bug in
-                    Button { showBug(bug.asItem) } label: {
-                        line {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(verbatim: "\(bug.path):\(bug.line)")
-                                    .font(.appCaption.monospaced())
-                                    .foregroundStyle(Color.inkQuiet)
-                                Text(bug.why)
-                                    .foregroundStyle(Color.toneBad)
-                            }
-                        }
-                        .contentShape(.rect)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("key-lines-summary-bug-\(bug.id)")
-                }
+            if let pageReview, let notice = pageReview.notice {
+                reviewNotice(notice, url: pageReview.aiSettingsURL)
+                    .font(.appFootnote)
             }
-            if let requirements = summary.requirements, let title = requirements.title {
+            if let summary {
+                riskAndBugs(summary)
+            }
+            if let requirements = summary?.requirements, let title = requirements.title {
                 part(
                     title, icon: requirementsIcon(requirements.state), tone: requirementsTone(requirements.state),
                     id: "key-lines-summary-requirements"
@@ -137,21 +119,130 @@ struct PRKeyLinesSummaryCard: View {
                         line(mark: "•") { Text(verbatim: gap) }
                     }
                 }
+            } else if let pageReview {
+                sectionStatus(
+                    "Scope check", icon: .requirementsUnchecked, id: "pr-review-scope-status", state: pageReview.scope
+                )
             }
-            if let slop = summary.slop, slop.isSlop {
-                part("Reads as AI slop", icon: .aiSlop, tone: .toneBad, id: "key-lines-summary-slop") {
-                    ForEach(Array(slop.tells.enumerated()), id: \.offset) { _, tell in
-                        line(mark: "•") { Text(verbatim: tell) }
+            if let summary {
+                writingAndPoints(summary)
+            } else if let pageReview {
+                sectionStatus(
+                    "Summary", icon: .whatItDoes, id: "pr-review-summary-status", state: pageReview.summary
+                )
+            }
+            if let pageReview {
+                keyLines(pageReview)
+            }
+        }
+    }
+
+    @ViewBuilder private func reviewNotice(_ notice: String, url: URL?) -> some View {
+        if let url {
+            Link(destination: url) {
+                Text(verbatim: notice)
+                    .underline()
+                    .frame(minHeight: PRStyle.controlHeight)
+                    .contentShape(.rect)
+            }
+            .accessibilityIdentifier("pr-review-ai-settings")
+        } else {
+            Text(verbatim: notice)
+                .foregroundStyle(Color.inkQuiet)
+                .accessibilityIdentifier("pr-review-status")
+        }
+    }
+
+    @ViewBuilder private func riskAndBugs(_ summary: PRKeyLines.Summary) -> some View {
+        part(summary.riskTitle, icon: riskIcon(summary), tone: riskTone(summary), id: "key-lines-summary-risk") {
+            if !summary.riskWhy.isEmpty {
+                line { Text(summary.riskWhy).foregroundStyle(Color.inkQuiet) }
+            }
+        }
+        part(
+            summary.bugsTitle, icon: summary.bugs.isEmpty ? .ok : .bugsFound,
+            tone: summary.bugs.isEmpty ? .toneGood : .toneBad, id: "key-lines-summary-bugs"
+        ) {
+            ForEach(summary.bugs) { bug in
+                Button { showBug(bug.asItem) } label: {
+                    line {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(verbatim: "\(bug.path):\(bug.line)")
+                                .font(.appCaption.monospaced())
+                                .foregroundStyle(Color.inkQuiet)
+                            Text(bug.why)
+                                .foregroundStyle(Color.toneBad)
+                        }
                     }
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("key-lines-summary-bug-\(bug.id)")
+            }
+        }
+    }
+
+    @ViewBuilder private func writingAndPoints(_ summary: PRKeyLines.Summary) -> some View {
+        if let slop = summary.slop, slop.isSlop {
+            part("Reads as AI slop", icon: .aiSlop, tone: .toneBad, id: "key-lines-summary-slop") {
+                ForEach(Array(slop.tells.enumerated()), id: \.offset) { _, tell in
+                    line(mark: "•") { Text(verbatim: tell) }
                 }
             }
-            if !summary.points.isEmpty {
-                part("What this does", icon: .whatItDoes, tone: .inkQuiet, id: "key-lines-summary-points") {
-                    ForEach(Array(summary.points.enumerated()), id: \.offset) { _, point in
-                        line(mark: "•") { Text(verbatim: point) }
-                    }
+        }
+        if !summary.points.isEmpty {
+            part("What this does", icon: .whatItDoes, tone: .inkQuiet, id: "key-lines-summary-points") {
+                ForEach(Array(summary.points.enumerated()), id: \.offset) { _, point in
+                    line(mark: "•") { Text(verbatim: point) }
                 }
             }
+        }
+    }
+
+    @ViewBuilder private func keyLines(_ review: PRReviewCardDetails) -> some View {
+        if review.keyLines == .ready, let count = review.keyLineCount {
+            part("Key lines", icon: .lineNumbers, tone: .inkQuiet, id: "pr-review-key-lines") {
+                if count == 0 {
+                    line { Text("No key lines found").foregroundStyle(Color.inkQuiet) }
+                } else if let showKeyLines {
+                    line {
+                        Button(action: showKeyLines) {
+                            HStack(spacing: Space.xs) {
+                                Text(count == 1 ? "View 1 key line" : "View \(count) key lines")
+                                Image(.drillIn).font(.appCaption).accessibilityHidden(true)
+                            }
+                            .frame(minHeight: PRStyle.controlHeight)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
+                        .accessibilityIdentifier("pr-review-open-key-lines")
+                    }
+                } else {
+                    line { Text(count == 1 ? "1 key line" : "\(count) key lines").foregroundStyle(Color.inkQuiet) }
+                }
+            }
+        } else {
+            sectionStatus("Key lines", icon: .lineNumbers, id: "pr-review-key-lines-status", state: review.keyLines)
+        }
+    }
+
+    @ViewBuilder private func sectionStatus(
+        _ title: String, icon: AppIcon, id: String, state: PRReviewSectionStatus
+    ) -> some View {
+        let status: (words: String, tone: Color)? = switch state {
+        case .ready, .hidden: nil
+        case .generating: ("Generating…", .inkQuiet)
+        case .failed: ("Generation failed", .toneBad)
+        }
+        if let status {
+            part(title, icon: icon, tone: status.tone, id: id) {
+                line { Text(verbatim: status.words).foregroundStyle(Color.inkQuiet) }
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: title))
+            .accessibilityValue(Text(verbatim: status.words))
+            .accessibilityIdentifier(id)
         }
     }
 
@@ -171,11 +262,11 @@ struct PRKeyLinesSummaryCard: View {
         }
     }
 
-    private var riskIcon: AppIcon {
+    private func riskIcon(_ summary: PRKeyLines.Summary) -> AppIcon {
         summary.risk == "low" ? .riskLow : .risk
     }
 
-    private var riskTone: Color {
+    private func riskTone(_ summary: PRKeyLines.Summary) -> Color {
         switch summary.risk {
         case "high": .toneBad
         case "medium": .toneWaiting
