@@ -149,8 +149,7 @@ public struct PRDraftStore: Sendable {
     }
 }
 
-/// Jai's answer to a PR, on the phone from the moment GitHub takes it: the Worker's list only says so a sync later, and
-/// a plain comment never changes it at all.
+/// A submitted review kept on the device until the Worker's list catches up.
 public struct PRLocalAnswer: Codable, Hashable, Sendable {
     public let review: String
     public let sentAt: String
@@ -162,16 +161,22 @@ public struct PRLocalAnswer: Codable, Hashable, Sendable {
         self.head = head
     }
 
-    /// Done with once the Worker's list says the same, or the PR has moved on or gone.
+    /// Done with once the Worker catches up, the head changes, or another review is requested.
     public func isNeeded(by row: PullRequestRow?) -> Bool {
-        row.map { !$0.isAnswered && $0.head == head } ?? false
+        guard let row, !row.isAnswered, row.head == head else {
+            return false
+        }
+        if let requestedAt = row.reviewRequestedAt, let sent = try? Date(sentAt, strategy: .iso8601) {
+            return requestedAt <= sent
+        }
+        return true
     }
 }
 
 public extension PullRequestRow {
     /// This row as read, when Jai has answered the review it asks for.
     func answered(_ answer: PRLocalAnswer?) -> PullRequestRow {
-        guard let answer, isReviewRequest, let status else {
+        guard let answer, isReviewRequest, let status, answer.isNeeded(by: self) else {
             return self
         }
         let read = Status(
