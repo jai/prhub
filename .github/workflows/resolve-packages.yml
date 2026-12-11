@@ -1,7 +1,8 @@
 # A Renovate bump of a kit, made whole: Renovate edits the pins it names and resolves nothing, so a kit that asks more of
 # another kit leaves the lockfiles out of step. This resolves the app's and PRKit's packages on Renovate's branch, commits
-# both lockfiles to it, and starts lint-ios, test-unit-ios and test-unit-prkit on the result. Renovate merges its PR only
-# once every check on the last commit passed (renovate.json); when one fails, the PR stays open.
+# both lockfiles to it, and starts lint-ios, test-unit-ios and test-unit-prkit on the result as the jai-agents App.
+# Renovate merges its PR only once every check on the last commit passed (renovate.json); when one fails, the PR stays
+# open.
 name: resolve-packages
 
 on:
@@ -44,11 +45,20 @@ jobs:
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -q -m 'chore(deps): resolve both lockfiles for this bump'
           git push "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:$GITHUB_REF"
+      # The App's token starts the checks: GitHub sends no workflow_run event for a run that github.token started, so
+      # automerge-renovate would never hear that they ended (2026-12-11: no automerge run on any renovate/* branch).
+      - id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: 5757830
+          private-key: ${{ secrets.JAI_AGENTS_PRIVATE_KEY }}
+          permission-actions: write
       # The commit's status is pending until the checks are on it, and failed if this job is: Renovate merges on every
       # check it sees, and would not know that one never started.
       - name: Start the checks
         env:
           GH_TOKEN: ${{ github.token }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           head=$(git rev-parse HEAD)
           status() {
@@ -58,7 +68,7 @@ jobs:
           trap 'status failure "The checks did not start"' ERR
           status pending 'Starting lint-ios, test-unit-ios and test-unit-prkit'
           for workflow in lint-ios test-unit-ios test-unit-prkit; do
-            gh workflow run "$workflow.yml" -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
+            GH_TOKEN=$APP_TOKEN gh workflow run "$workflow.yml" -R "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
           done
           for _ in $(seq 60); do
             names=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" --jq '.check_runs[].name')
