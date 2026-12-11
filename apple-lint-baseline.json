@@ -4,10 +4,8 @@
     "app/PRHub/Views/OnboardingView.swift": 1
   },
   "system-callback-isolation": {
-    "PRKit/Sources/PRKit/PRAskConversation.swift": 1,
     "PRKit/Sources/PRKit/PRDescriptionView.swift": 1,
     "PRKit/Sources/PRKit/PRKeyLines.swift": 3,
-    "PRKit/Sources/PRKit/PRsView.swift": 2,
-    "PRKit/Sources/PRKit/Parts/HeldRefreshable.swift": 1
+    "PRKit/Sources/PRKit/PRsView.swift": 1
   }
 }
