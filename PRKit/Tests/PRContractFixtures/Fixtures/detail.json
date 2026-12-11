@@ -37,6 +37,13 @@
   "changedFiles": 3,
   "reviewDecision": "REVIEW_REQUIRED",
   "mergeState": "CLEAN",
+  "mergeDetails": {
+    "mergeable": "CONFLICTING",
+    "reviewDecision": "REVIEW_REQUIRED",
+    "checks": [],
+    "queue": null,
+    "branchRules": []
+  },
   "merge": "conflicting",
   "review": "required",
   "mergeMethod": "SQUASH",

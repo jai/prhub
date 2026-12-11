@@ -110,6 +110,30 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { !group.exists }, "check rows hide again when collapsed")
     }
 
+    func testBlockedRowExpandsToShowMergeReasons() throws {
+        launch(["-PRHubBlockedStatus"])
+        openPR("fix: Keep the cart when the app is closed")
+        let blocked = app.buttons["merge-block-header"]
+        XCTAssertTrue(app.reveal(blocked))
+        XCTAssertTrue(blocked.label.contains("Blocked"))
+        XCTAssertEqual(blocked.value as? String, "collapsed")
+        let reason = app.staticTexts["Changes requested by octocat."]
+        let check = app.staticTexts["Required check integration hasn't reported yet."]
+        XCTAssertFalse(reason.exists)
+        XCTAssertFalse(check.exists)
+
+        blocked.tap()
+        XCTAssertEqual(blocked.value as? String, "open")
+        XCTAssertTrue(app.reveal(reason))
+        XCTAssertTrue(app.reveal(check))
+        try picture("pr-page-blocked-expanded")
+
+        XCTAssertTrue(app.reveal(blocked))
+        blocked.tap()
+        XCTAssertEqual(blocked.value as? String, "collapsed")
+        XCTAssertTrue(waitFor { !reason.exists && !check.exists })
+    }
+
     // MARK: - Helpers
 
     private func launch(_ arguments: [String] = []) {

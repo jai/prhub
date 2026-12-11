@@ -146,6 +146,9 @@
             if arguments.contains("-PRHubActiveReviews") {
                 samples = Self.activeReviewSamples(from: samples)
             }
+            if arguments.contains("-PRHubBlockedStatus") {
+                samples = Self.blockedStatusSamples(from: samples)
+            }
             if arguments.contains("-PRHubSlowReview") {
                 samples.reviewDelay = .seconds(10)
                 samples.reviewDwell = .seconds(3600)
@@ -183,6 +186,33 @@
                 break
             }
             return samples
+        }
+
+        /// The cart PR with the merge details a current Worker sends, including a check that hasn't reported.
+        private static func blockedStatusSamples(from base: PRSampleSet) -> PRSampleSet {
+            let samples = base.samples.map { sample -> PRSampleSet.Sample in
+                guard sample.row.repo == "acme/mobile", sample.row.number == 57,
+                      var detail = (try? JSONSerialization.jsonObject(with: Data(sample.detail.utf8))) as? [String: Any]
+                else {
+                    return sample
+                }
+                detail["mergeDetails"] = [
+                    "mergeable": "MERGEABLE", "reviewDecision": "CHANGES_REQUESTED", "queue": NSNull(),
+                    "checks": [["name": "integration", "state": "missing"]], "branchRules": [],
+                ]
+                detail["changeRequesters"] = [PRSampleSet.prHubLogin]
+                guard let data = try? JSONSerialization.data(withJSONObject: detail) else {
+                    return sample
+                }
+                return PRSampleSet.Sample(
+                    row: sample.row, detail: String(decoding: data, as: UTF8.self), diff: sample.diff,
+                    keyLines: sample.keyLines, changeRequestCheck: sample.changeRequestCheck, files: sample.files
+                )
+            }
+            return PRSampleSet(
+                samples: samples, mergedReviewed: base.mergedReviewed, mergedMine: base.mergedMine,
+                answersOnPhone: base.answersOnPhone
+            )
         }
 
         /// Generic `acme/*` stacked-PR fixture for `-PRHubStackedPRs`: clusters disjoint stack members #2 and #4 of a

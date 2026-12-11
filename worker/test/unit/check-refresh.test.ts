@@ -94,6 +94,34 @@ test("a PR whose head or updatedAt moved is read in full", () => {
     null,
   );
   assert.ok(patchedRead(base, prNode() as never, NOW));
+  assert.equal(
+    patchedRead(base, prNode({ reviewDecision: "CHANGES_REQUESTED" }) as never, NOW),
+    null,
+  );
+});
+
+test("refreshing checks updates merge blockers while keeping the standing change requester", () => {
+  const before = read(
+    {
+      reviewDecision: "CHANGES_REQUESTED",
+      latestOpinionatedReviews: {
+        nodes: [{ author: { login: "reviewer-one" }, state: "CHANGES_REQUESTED" }],
+      },
+      commits: contexts(check("test", "FAILURE")),
+    },
+    "APPROVED",
+  );
+  const refreshed = patchedRead(
+    { ...before, peopleAt: NOW - 60_000 },
+    prNode({
+      reviewDecision: "CHANGES_REQUESTED",
+      commits: contexts(check("test", "SUCCESS"), check("lint", null)),
+    }) as never,
+    NOW,
+  );
+  assert.ok(refreshed);
+  assert.deepEqual(refreshed.detail.changeRequesters, ["reviewer-one"]);
+  assert.deepEqual(refreshed.detail.mergeDetails?.checks, [{ name: "lint", state: "pending" }]);
 });
 
 test("a people decision past the policy TTL, or a null one, is never laid over PolicyBot's live status", () => {

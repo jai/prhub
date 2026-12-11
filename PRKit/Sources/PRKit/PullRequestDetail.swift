@@ -185,6 +185,9 @@ public struct PullRequestDetail: Decodable, Sendable {
     public let changedFiles: Int
     public let reviewDecision: String?
     public let mergeState: String
+    let mergeDetails: MergeDetails?
+    let changeRequesters: [String]?
+    let hasUnverifiedCommits: Bool?
     /// These four are absent in a detail stored before they were read.
     public let mergeMethod: String?
     public let policy: Policy?

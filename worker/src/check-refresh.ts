@@ -32,6 +32,7 @@ export function patchedRead(held: HeldRead, node: ChecksNode, now: number): Patc
   if (
     node.headRefOid !== held.head ||
     node.updatedAt !== held.updatedAt ||
+    (held.detail.mergeDetails && held.detail.mergeDetails.reviewDecision !== node.reviewDecision) ||
     held.people === null ||
     now - held.peopleAt >= POLICY_TTL_MS
   ) {

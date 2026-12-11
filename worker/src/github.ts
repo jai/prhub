@@ -83,6 +83,7 @@ interface Comment {
 
 interface Rollup {
   contexts: {
+    pageInfo?: { hasNextPage: boolean };
     nodes: {
       __typename: string;
       name?: string;
@@ -163,6 +164,9 @@ export interface Detail {
   reviewDecision: string | null;
   /** GitHub's raw merge state, which lags a conflict. Kept for app builds before `merge`; read `merge`. */
   mergeState: string;
+  mergeDetails?: MergeDetails;
+  changeRequesters?: string[];
+  hasUnverifiedCommits?: boolean;
   /** Whether GitHub would merge it now, as a row says it (`mergeOf`). */
   merge: MergeState;
   /** The review decision, as a row says it. */
@@ -315,7 +319,51 @@ interface LatestReview {
   commit?: { oid: string } | null;
 }
 
-interface Node extends Pick<PeopleNode, "peopleComments" | "committers"> {
+interface MergeDetails {
+  mergeable: string;
+  reviewDecision: string | null;
+  checks: { name: string; state: "failure" | "pending" | "missing" }[];
+  queue: "queued" | "required" | null;
+  branchRules: (
+    | "signedCommits"
+    | "linearHistory"
+    | "upToDate"
+    | "resolvedConversations"
+    | "other"
+  )[];
+}
+
+interface MergeEvidence {
+  isInMergeQueue?: boolean;
+  isMergeQueueEnabled?: boolean;
+  potentialMergeCommit?: { statusCheckRollup: Rollup | null } | null;
+  mergeBase?: {
+    refUpdateRule: {
+      requiredStatusCheckContexts: string[] | null;
+      requiresSignatures: boolean;
+      requiresLinearHistory: boolean;
+      requiresConversationResolution: boolean;
+    } | null;
+    branchProtectionRule: {
+      requiresStatusChecks: boolean;
+      requiresStrictStatusChecks: boolean;
+      requiresDeployments: boolean;
+      lockBranch: boolean;
+    } | null;
+    rules: {
+      nodes: ({
+        type: string;
+        parameters: {
+          requiredStatusChecks?: { context: string }[];
+          strictRequiredStatusChecksPolicy?: boolean;
+          requiredReviewThreadResolution?: boolean;
+        } | null;
+      } | null)[];
+    } | null;
+  } | null;
+}
+
+interface Node extends MergeEvidence, Pick<PeopleNode, "peopleComments" | "committers"> {
   id: string;
   number: number;
   title: string;
@@ -339,7 +387,7 @@ interface Node extends Pick<PeopleNode, "peopleComments" | "committers"> {
   repository: { nameWithOwner: string; viewerDefaultMergeMethod: string | null };
   assignees?: { nodes: { login: string; name?: string | null; avatarUrl?: string | null }[] };
   /** The last commits' messages, for a co-author trailer naming who asked a bot for the PR. */
-  trailers?: { nodes: { commit: { message: string } }[] };
+  trailers?: { nodes: { commit: { message: string; signature?: { isValid: boolean } | null } }[] };
   reviewRequests: {
     nodes: {
       requestedReviewer: {
@@ -353,6 +401,7 @@ interface Node extends Pick<PeopleNode, "peopleComments" | "committers"> {
   requestEvents: { nodes: RequestEvent[] };
   files: { nodes: { path: string; viewerViewedState: string }[] } | null;
   latestReviews: { nodes: LatestReview[] };
+  latestOpinionatedReviews?: { nodes: (Pick<LatestReview, "author" | "state"> | null)[] } | null;
   labels: { nodes: { name: string; color: string }[] };
   /** On its own, as search reads it: GitHub answers a different `state` when `contexts` is asked for beside it. */
   overall: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
@@ -415,19 +464,35 @@ const SEARCH_QUERY = `query($q: String!, $n: Int!, $after: String) {
 }`;
 const AUTHOR = "author { login ... on Actor { avatarUrl(size: 80) } }";
 const COMMENT = `id ${AUTHOR} body createdAt`;
+const MERGE_RULE_FIELDS = `isInMergeQueue isMergeQueueEnabled
+  mergeBase: baseRef {
+    refUpdateRule {
+      requiredStatusCheckContexts requiresSignatures requiresLinearHistory requiresConversationResolution
+    }
+    branchProtectionRule { requiresStatusChecks requiresStrictStatusChecks requiresDeployments lockBranch }
+    rules(first: 50) { nodes { type parameters {
+      ... on RequiredStatusChecksParameters {
+        requiredStatusChecks { context }
+        strictRequiredStatusChecksPolicy
+      }
+      ... on PullRequestParameters { requiredReviewThreadResolution }
+    } } }
+  }`;
 const FIELDS = `fragment Fields on PullRequest {
   id number title body state isDraft url headRefOid headRefName baseRefName createdAt updatedAt additions deletions
   changedFiles
   reviewDecision mergeable mergeStateStatus
+  ${MERGE_RULE_FIELDS}
   author { __typename login avatarUrl(size: 80) ... on User { name } }
   repository { nameWithOwner }
   assignees(first: 5) { nodes { login name avatarUrl(size: 80) } }
-  trailers: commits(last: 20) { nodes { commit { message } } }
+  trailers: commits(last: 20) { nodes { commit { message signature { isValid } } } }
   reviewRequests(first: 20) { nodes { requestedReviewer {
     ... on User { login avatarUrl(size: 80) }
     ... on Team { name slug avatarUrl(size: 80) }
   } } }
   latestReviews(first: 50) { nodes { ${AUTHOR} state submittedAt commit { oid } } }
+  latestOpinionatedReviews(last: 50, writersOnly: true) { nodes { author { login } state } }
   requestEvents: timelineItems(itemTypes: [REVIEW_REQUESTED_EVENT], last: 20) { nodes {
     ... on ReviewRequestedEvent { createdAt requestedReviewer { ... on User { login } } }
   } }
@@ -462,14 +527,19 @@ const VIEWER_FIELDS = `fragment Viewer on PullRequest {
 }`;
 
 /** A PR's checks. Inline, not in a fragment: only GitHub knows which are required, and it asks for the PR's number. */
-export function contextsOf(number: number): string {
+export function contextsOf(number: number, includeMergeCommit = false): string {
   const required = `isRequired(pullRequestNumber: ${number})`;
-  return `commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
-    __typename
-    ... on CheckRun { name status conclusion detailsUrl startedAt ${required}
-      checkSuite { workflowRun { workflow { name } } } }
-    ... on StatusContext { context state description targetUrl ${required} }
-  } } } } } }`;
+  const rollup = `statusCheckRollup { contexts(first: 100) {
+    pageInfo { hasNextPage }
+    nodes {
+      __typename
+      ... on CheckRun { name status conclusion detailsUrl startedAt ${required}
+        checkSuite { workflowRun { workflow { name } } } }
+      ... on StatusContext { context state description targetUrl ${required} }
+    }
+  } }`;
+  return `commits(last: 1) { nodes { commit { ${rollup} } } }
+    ${includeMergeCommit ? `potentialMergeCommit { ${rollup} }` : ""}`;
 }
 
 /**
@@ -677,16 +747,29 @@ export class GraphqlRefusal extends Error {
   }
 }
 
-export async function graphql<Data>(query: string, variables: object, env: Env): Promise<Data> {
+interface GraphqlReadError {
+  type?: string;
+  message?: string;
+  path?: (string | number)[];
+}
+
+export async function graphql<Data>(
+  query: string,
+  variables: object,
+  env: Env,
+  toleratesError?: (error: GraphqlReadError) => boolean,
+): Promise<Data> {
   const response = await postGraphql(query, variables, env);
   if (!response.ok) {
     throw new Error(`GitHub GraphQL answered ${response.status}`);
   }
   const body = (await response.json()) as {
     data?: Data;
-    errors?: { type?: string; message?: string }[];
+    errors?: GraphqlReadError[];
   };
-  const failure = body.errors?.find((error) => error.type !== "NOT_FOUND");
+  const failure = body.errors?.find(
+    (error) => error.type !== "NOT_FOUND" && !toleratesError?.(error),
+  );
   if (!body.data || failure) {
     throw new GraphqlRefusal(body.errors ?? [], failure ?? null);
   }
@@ -1062,7 +1145,7 @@ export function reviewDueAt(requestedAt: string | null, week: ReviewWeek | null)
 }
 
 /** What a check run or a commit status can move on a PR: its checks, PolicyBot's status among them, its merge state. */
-export interface ChecksNode {
+export interface ChecksNode extends MergeEvidence {
   headRefOid: string;
   updatedAt: string;
   reviewDecision: string | null;
@@ -1078,7 +1161,124 @@ export interface ChecksRead {
   checks: ChecksSummary;
   review: ReviewState;
   merge: MergeState;
-  detail: Pick<Detail, "reviewDecision" | "mergeState" | "merge" | "review" | "policy" | "checks">;
+  detail: Pick<
+    Detail,
+    "reviewDecision" | "mergeState" | "mergeDetails" | "merge" | "review" | "policy" | "checks"
+  >;
+}
+
+// A new or unknown rule may block merging until we can account for it explicitly.
+const EXPLAINED_OR_NON_MERGE_RULES = new Set([
+  "BRANCH_NAME_PATTERN",
+  "CREATION",
+  "DELETION",
+  "MERGE_QUEUE",
+  "NON_FAST_FORWARD",
+  "PULL_REQUEST",
+  "REQUIRED_LINEAR_HISTORY",
+  "REQUIRED_REVIEW_THREAD_RESOLUTION",
+  "REQUIRED_SIGNATURES",
+  "REQUIRED_STATUS_CHECKS",
+  "TAG_NAME_PATTERN",
+]);
+
+function mergeDetailsOf(node: ChecksNode): MergeDetails {
+  const protection = node.mergeBase?.refUpdateRule;
+  const classic = node.mergeBase?.branchProtectionRule;
+  const rules = node.mergeBase?.rules?.nodes ?? [];
+  const checkRules = rules.flatMap((rule) =>
+    rule?.type === "REQUIRED_STATUS_CHECKS" && rule.parameters ? [rule.parameters] : [],
+  );
+  const branchRules: MergeDetails["branchRules"] = [];
+  if (
+    protection?.requiresSignatures ||
+    rules.some((rule) => rule?.type === "REQUIRED_SIGNATURES")
+  ) {
+    branchRules.push("signedCommits");
+  }
+  if (
+    protection?.requiresLinearHistory ||
+    rules.some((rule) => rule?.type === "REQUIRED_LINEAR_HISTORY")
+  ) {
+    branchRules.push("linearHistory");
+  }
+  if (
+    (classic?.requiresStatusChecks && classic.requiresStrictStatusChecks) ||
+    checkRules.some(
+      (rule) => rule.strictRequiredStatusChecksPolicy && rule.requiredStatusChecks?.length,
+    )
+  ) {
+    branchRules.push("upToDate");
+  }
+  if (
+    protection?.requiresConversationResolution ||
+    rules.some(
+      (rule) =>
+        rule?.type === "REQUIRED_REVIEW_THREAD_RESOLUTION" ||
+        (rule?.type === "PULL_REQUEST" && rule.parameters?.requiredReviewThreadResolution),
+    )
+  ) {
+    branchRules.push("resolvedConversations");
+  }
+  if (
+    classic?.requiresDeployments ||
+    classic?.lockBranch ||
+    rules.some((rule) => rule && !EXPLAINED_OR_NON_MERGE_RULES.has(rule.type))
+  ) {
+    branchRules.push("other");
+  }
+  return {
+    mergeable: node.mergeable,
+    reviewDecision: node.reviewDecision,
+    checks: blockingChecksOf(node, [
+      ...(protection?.requiredStatusCheckContexts ?? []),
+      ...checkRules.flatMap(
+        (rule) => rule.requiredStatusChecks?.map((check) => check.context) ?? [],
+      ),
+    ]),
+    queue: node.isInMergeQueue
+      ? "queued"
+      : node.isMergeQueueEnabled || rules.some((rule) => rule?.type === "MERGE_QUEUE")
+        ? "required"
+        : null,
+    branchRules,
+  };
+}
+
+function blockingChecksOf(node: ChecksNode, requiredNames: string[]): MergeDetails["checks"] {
+  // Prefer the test merge result for a check there. Head-only checks are still reported.
+  const head = node.commits.nodes[0]?.commit.statusCheckRollup;
+  const testMerge = node.potentialMergeCommit?.statusCheckRollup;
+  const nameOf = (context: Context) => context.name ?? context.context;
+  const keyOf = (context: Context) => [context.__typename, nameOf(context)].join("\n");
+  const testContexts = testMerge?.contexts.nodes ?? [];
+  const testKeys = new Set(testContexts.map(keyOf));
+  const contexts = [
+    ...(head?.contexts.nodes ?? []).filter((context) => !testKeys.has(keyOf(context))),
+    ...testContexts,
+  ];
+  const blockers = new Map<string, MergeDetails["checks"][number]["state"]>();
+  // A commit status and a check run can share a name. GitHub requires both to pass.
+  for (const kind of ["CheckRun", "StatusContext"]) {
+    for (const context of latestChecks(contexts.filter((check) => check.__typename === kind))) {
+      if (!context.isRequired) continue;
+      const { name, state } = checkOf(context);
+      if (state === "failure" || (state === "pending" && !blockers.has(name))) {
+        blockers.set(name, context.state === "EXPECTED" ? "missing" : state);
+      }
+    }
+  }
+  // An absent context is evidence only when GitHub returned the entire list (or there is no rollup at all).
+  if (
+    (head === null || head?.contexts.pageInfo?.hasNextPage === false) &&
+    (!testMerge || testMerge.contexts.pageInfo?.hasNextPage === false)
+  ) {
+    const reported = new Set(contexts.map(nameOf));
+    for (const name of requiredNames) {
+      if (!reported.has(name)) blockers.set(name, "missing");
+    }
+  }
+  return [...blockers].map(([name, state]) => ({ name, state }));
 }
 
 /** The one reading of a PR's checks, for a full read (`pullRequest`) and a checks-only one (`readChecks`) alike. */
@@ -1093,6 +1293,7 @@ export function checksRead(node: ChecksNode, people: PeopleDecision | null): Che
     detail: {
       reviewDecision: decision,
       mergeState: node.mergeStateStatus,
+      mergeDetails: mergeDetailsOf(node),
       merge,
       review,
       policy,
@@ -1223,6 +1424,15 @@ export function pullRequest(
       changedFiles: node.changedFiles,
       reviewDecision: verdict.reviewDecision,
       mergeState: verdict.mergeState,
+      mergeDetails: verdict.mergeDetails,
+      changeRequesters: node.latestOpinionatedReviews?.nodes.flatMap((review) =>
+        review?.state === "CHANGES_REQUESTED" && review.author ? [review.author.login] : [],
+      ),
+      ...(node.trailers?.nodes.some(
+        ({ commit }) => commit.signature === null || commit.signature?.isValid === false,
+      )
+        ? { hasUnverifiedCommits: true }
+        : {}),
       merge,
       review,
       mergeMethod: node.repository.viewerDefaultMergeMethod,
@@ -1577,21 +1787,33 @@ function prQuery(
   return `query { ${parts.join("\n")} } ${fragments}`;
 }
 
+/** Permission to read branch restrictions varies with the token. Keep the rest of the PR if GitHub withholds them. */
+function optionalMergeField({ type, path }: GraphqlReadError): boolean {
+  return (
+    type === "FORBIDDEN" &&
+    path?.[1] === "pullRequest" &&
+    (path[2] === "mergeBase" ||
+      path[2] === "potentialMergeCommit" ||
+      path[2] === "latestOpinionatedReviews")
+  );
+}
+
 /**
  * The PRs' nodes in one query, as the owner. With a read token, everything but the viewer's fields is read with it, and
  * those alone, a cheaper query (no checks, people or words but the unsent review's), as the owner.
  */
 async function readNodes(refs: PullRequestRef[], env: Env): Promise<Nodes> {
-  const shared = (ref: PullRequestRef) => `...Fields ${contextsOf(ref.number)}`;
+  const shared = (ref: PullRequestRef) => `...Fields ${contextsOf(ref.number, true)}`;
   if (!readToken(env)) {
     return graphql<Nodes>(
       prQuery(refs, (ref) => `${shared(ref)} ...Viewer`, `${FIELDS} ${VIEWER_FIELDS}`),
       {},
       env,
+      optionalMergeField,
     );
   }
   const [data, viewer] = await Promise.all([
-    graphql<Nodes>(prQuery(refs, shared, FIELDS), {}, env),
+    graphql<Nodes>(prQuery(refs, shared, FIELDS), {}, env, optionalMergeField),
     graphql<Record<string, { pullRequest: ViewerNode | null } | null>>(
       prQuery(refs, () => "...Viewer", VIEWER_FIELDS),
       {},
@@ -1766,6 +1988,7 @@ async function readOwnedPullRequests(
 }
 
 const CHECKS_FIELDS = `headRefOid updatedAt reviewDecision mergeable mergeStateStatus
+  ${MERGE_RULE_FIELDS}
   overall: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }`;
 
 /**
@@ -1788,7 +2011,7 @@ async function readOwnedChecks(
   const fields = refs.map((ref, index) => {
     const { owner, name } = repoParts(ref.repo);
     return `p${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
-      pullRequest(number: ${ref.number}) { ${CHECKS_FIELDS} ${contextsOf(ref.number)} } }`;
+      pullRequest(number: ${ref.number}) { ${CHECKS_FIELDS} ${contextsOf(ref.number, true)} } }`;
   });
   const response = await postGraphql(`query { ${fields.join("\n")} }`, {}, env);
   if (!response.ok) {
@@ -1804,7 +2027,7 @@ async function readOwnedChecks(
     if (typeof alias !== "string") {
       throw new Error(`GitHub GraphQL failed: ${error.type ?? "no path"}`);
     }
-    if (error.type !== "NOT_FOUND") {
+    if (error.type !== "NOT_FOUND" && !optionalMergeField(error)) {
       failed.add(alias);
     }
   }

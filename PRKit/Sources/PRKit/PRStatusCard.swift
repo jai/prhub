@@ -2,7 +2,7 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// Checks, review and merge at a glance; the checks start collapsed and open into a list on tap.
+/// Checks, review and merge at a glance, with details that expand in the card.
 struct PRStatusCard: View {
     let session: PRSession
     let detail: PullRequestDetail
@@ -35,9 +35,7 @@ struct PRStatusCard: View {
             }
             reviewers
             Divider()
-            actionRow(symbol: merge.symbol, color: merge.color, text: merge.text) {
-                mergeAction
-            }
+            mergeRow
         }
         .prCard()
         .confirmationDialog("Merge this PR?", isPresented: $isConfirmingMerge, titleVisibility: .visible) {
@@ -55,6 +53,48 @@ struct PRStatusCard: View {
 
     private var mergeTitle: String {
         liveDetail.mergeActionTitle
+    }
+
+    @ViewBuilder private var mergeRow: some View {
+        let status = merge
+        if liveDetail.mergeState == "BLOCKED", liveDetail.state != "merged", liveDetail.state != "closed", !session.isMerged {
+            let isOpen = folds.isFlipped("merge-block")
+            Button { folds.toggle("merge-block") } label: {
+                row(symbol: status.symbol, color: status.color, text: status.text, isCollapsed: !isOpen)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("merge-block-header")
+            .accessibilityValue(isOpen ? "open" : "collapsed")
+            if isOpen {
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    mergeDetailLines(liveDetail.mergeBlockReasons)
+                    let rules = liveDetail.mergeBranchRules
+                    if !rules.isEmpty {
+                        Text("Base branch rules")
+                            .font(.appFootnote.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                            .padding(.top, Space.xs)
+                        mergeDetailLines(rules)
+                    }
+                }
+                .font(.appCaption)
+                .foregroundStyle(Color.inkQuiet)
+                .padding(.horizontal, PRStyle.inset)
+                .padding(.bottom, PRStyle.listRowPadding)
+                .transition(.fold)
+            }
+        } else {
+            actionRow(symbol: status.symbol, color: status.color, text: status.text) {
+                mergeAction
+            }
+        }
+    }
+
+    private func mergeDetailLines(_ lines: [String]) -> some View {
+        ForEach(lines.indices, id: \.self) { index in
+            Text(verbatim: lines[index])
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     /// Nothing for a PR that is merged or closed: its row says so.
