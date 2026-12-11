@@ -18,10 +18,6 @@ final class PRKitHandednessUITests: PRHubUITestCase {
 
     func testHandednessSwitchDiffControlsNextPRAndBarAbsenceOnStandardLayouts() {
         launch()
-        let toggle = app.buttons["pr-handedness-toggle"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "toolbar handedness toggle exists")
-        XCTAssertEqual(toggle.label, "Switch to Left-handed")
-
         openCheckout()
         assertThumbTriageBarAbsentAndActionsReachable()
         recordScreenshot("handedness-pr-right")
@@ -90,10 +86,12 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         XCTAssertLessThan(listRow.frame.maxX, window.midX, "right-handed split view keeps queue on the leading half")
         recordScreenshot("split-pane-right")
 
-        // Flip handedness directly from the PR Queue toolbar toggle and confirm panes swap without losing selection.
-        let toggle = app.buttons["pr-handedness-toggle"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
-        toggle.tap()
+        // Flip handedness in Settings and confirm panes swap without losing selection.
+        app.go(to: .settings)
+        let leftSegment = app.buttons["Left-handed"].firstMatch
+        XCTAssertTrue(app.scrollSettings(to: leftSegment), "Settings shows Handedness picker")
+        leftSegment.tap()
+        app.go(to: .prs)
         XCTAssertTrue(
             waitFor { listRow.exists && listRow.frame.minX >= window.midX - 2 },
             "left-handed split view moves queue to the trailing half"

@@ -3,7 +3,7 @@ import PRKitDesign
 import SwiftUI
 
 public extension AppStorage where Value == Handedness {
-    /// The device's handedness preference, `.right` until someone switches it in Settings, the toolbar, or View menu.
+    /// The device's handedness preference, `.right` until someone switches it in Settings or the macOS View menu.
     init(handednessIn store: UserDefaults? = nil) {
         self.init(wrappedValue: .defaultValue, Handedness.storageKey, store: store)
     }
@@ -112,36 +112,8 @@ public struct HandednessSection: View {
     }
 }
 
-/// Quick toolbar toggle that flips right-handed and left-handed layout in one tap.
-/// Carries both a title and an SF Symbol in `Label` so it renders cleanly in horizontal bars, macOS toolbars,
-/// and iPhone Duo vertical rails and overflow menus.
-public struct HandednessToggleButton: View {
-    @AppStorage(handednessIn: nil) private var handedness
-    private let identifier: String
-
-    public init(identifier: String = "pr-handedness-toggle") {
-        self.identifier = identifier
-    }
-
-    public var body: some View {
-        Button {
-            withAnimation(AppMotion.swap) {
-                handedness = handedness.toggled
-            }
-        } label: {
-            Label(handedness.shortTitle, systemImage: handedness.icon.symbol)
-        }
-        #if os(macOS)
-        .help("\(handedness.switchTitle) (⇧⌘H)")
-        #endif
-        .accessibilityLabel(handedness.switchTitle)
-        .accessibilityValue(handedness.title)
-        .accessibilityIdentifier(identifier)
-    }
-}
-
 #if os(macOS)
-    /// View → Handedness commands (⇧⌘H) synchronized with Settings and the toolbar toggle.
+    /// View → Handedness commands (⇧⌘H) synchronized with Settings.
     public struct MacHandednessCommands: Commands {
         @AppStorage private var handedness: Handedness
 

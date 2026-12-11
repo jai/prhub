@@ -63,12 +63,6 @@ struct PRScreen: View {
         .navigationTitle(session.label)
         .inlineNavigationTitle()
         .macBackButton { opener?.stack.backFromPullRequest() }
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                HandednessToggleButton(identifier: "pr-detail-handedness-toggle")
-            }
-            .duoLowPriority()
-        }
         .pullRequestActions(session, showsAsk: !session.isDiffOnScreen)
         .duoPrefersToolbarItems()
         .onAppear { session.hasShownDescription = true }

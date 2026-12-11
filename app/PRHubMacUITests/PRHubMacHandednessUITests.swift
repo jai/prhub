@@ -1,6 +1,6 @@
 import XCTest
 
-/// macOS parity for switchable handedness and PR action reachability: toolbar toggle, View menu shortcut (⇧⌘H),
+/// macOS parity for switchable handedness and PR action reachability: View menu shortcut (⇧⌘H),
 /// Files | Key lines diff column placement, compact-only thumb triage bar absence, and Next PR via toolbar and
 /// Pull Request → Next PR (⌘]).
 @MainActor
@@ -26,7 +26,7 @@ final class PRHubMacHandednessUITests: PRHubMacUITestCase {
     }
 
     func testHandednessDiffPanelNextPRAndTriageBarAbsenceOnMac() {
-        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-PRHubPaired"]
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-PRHubPaired", "-PRHubHandedness", "left"]
         app.launch()
 
         let firstCard = app.buttons.matching(
@@ -35,16 +35,11 @@ final class PRHubMacHandednessUITests: PRHubMacUITestCase {
         XCTAssertTrue(firstCard.waitForExistence(timeout: 30), "first sample PR card in queue")
         app.activate()
 
-        let toggle = app.buttons["pr-handedness-toggle"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "toolbar handedness toggle")
-        XCTAssertEqual(toggle.label, "Right")
-
-        // Switch to Left-handed from the toolbar and open the first PR in SLA order (acme/api#88).
-        toggle.click()
-        XCTAssertEqual(toggle.label, "Left")
+        XCTAssertFalse(app.buttons["pr-handedness-toggle"].exists, "no handedness control in the queue toolbar")
         firstCard.click()
 
         assertThumbTriageBarAbsentAndActionsReachable()
+        XCTAssertFalse(app.buttons["pr-detail-handedness-toggle"].exists, "no handedness control in the PR toolbar")
         XCTAssertTrue(staticText(containing: "acme/api#88").waitForExistence(timeout: 5), "first PR opened")
 
         // Advance to acme/mobile#57 via the toolbar Next PR button.

@@ -25,13 +25,6 @@ public enum Handedness: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
-    public var shortTitle: String {
-        switch self {
-        case .right: "Right"
-        case .left: "Left"
-        }
-    }
-
     public var switchTitle: String {
         switch self {
         case .right: "Switch to Left-handed"

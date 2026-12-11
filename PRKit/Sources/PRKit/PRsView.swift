@@ -326,8 +326,6 @@ struct PRsList: View {
         .navigationTitle("PRs")
         .shortVerticalNavigationTitle(compactViewport.isShortVertical)
         .toolbar {
-            ToolbarItem(placement: .primaryAction) { HandednessToggleButton() }
-                .duoLowPriority()
             ToolbarItem(placement: .primaryAction) { filterButton }
                 .duoHighPriority()
         }

@@ -1,11 +1,20 @@
 import XCTest
 
-/// Settings handedness picker and toolbar quick switch stay synchronized across tabs and persist cleanly.
 @MainActor
 final class PRHubHandednessUITests: PRHubUITestCase {
-    func testSettingsHandednessPickerSyncsWithPRsToolbarToggle() {
-        app.launch(["-PRHubPaired", "-PRHubSettings"], appearance: .light)
+    func testHandednessIsAvailableInSettingsAndAbsentFromPRToolbars() {
+        app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
 
+        let checkout = "Show a retry button when checkout fails"
+        XCTAssertTrue(app.buttons["pr-org-filter"].firstMatch.waitForExistence(timeout: 15), "PR queue toolbar")
+        XCTAssertFalse(app.buttons["pr-handedness-toggle"].exists, "no handedness control in the queue toolbar")
+
+        app.openPR(checkout)
+        let reference = app.staticTexts["pr-reference"].firstMatch
+        XCTAssertTrue(reference.waitForExistence(timeout: 10), "PR detail opened")
+        XCTAssertFalse(app.buttons["pr-detail-handedness-toggle"].exists, "no handedness control in the PR toolbar")
+
+        app.go(to: .settings)
         let leftSegment = app.buttons["Left-handed"].firstMatch
         let rightSegment = app.buttons["Right-handed"].firstMatch
         XCTAssertTrue(app.scrollSettings(to: leftSegment), "Handedness picker in Settings")
@@ -13,19 +22,16 @@ final class PRHubHandednessUITests: PRHubUITestCase {
 
         leftSegment.tap()
         let summary = app.staticTexts["settings-handedness-summary"].firstMatch
-        XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        XCTAssertTrue(summary.label.contains("left"), "summary reflects Left-handed layout: \(summary.label)")
+        XCTAssertTrue(waitFor { summary.exists && summary.label.contains("left") }, "Settings applies Left-handed")
 
         app.go(to: .prs)
-        let toggle = app.buttons["pr-handedness-toggle"].firstMatch
-        XCTAssertTrue(toggle.waitForExistence(timeout: 10), "toolbar handedness toggle")
-        XCTAssertEqual(toggle.label, "Switch to Right-handed")
-
-        toggle.tap()
-        XCTAssertTrue(waitFor { toggle.label == "Switch to Left-handed" }, "toolbar switches back to Right-handed")
+        XCTAssertTrue(reference.waitForExistence(timeout: 10), "PR stays open after switching handedness")
+        XCTAssertFalse(app.buttons["pr-detail-handedness-toggle"].exists, "no handedness control in Left-handed layout")
 
         app.go(to: .settings)
-        XCTAssertTrue(summary.waitForExistence(timeout: 5))
-        XCTAssertTrue(summary.label.contains("right"), "Settings reflects toolbar switch: \(summary.label)")
+        XCTAssertTrue(app.scrollSettings(to: rightSegment), "Handedness picker in Settings")
+        XCTAssertTrue(waitFor { summary.exists && summary.label.contains("left") }, "Settings keeps the selection")
+        rightSegment.tap()
+        XCTAssertTrue(waitFor { summary.exists && summary.label.contains("right") }, "Settings applies Right-handed")
     }
 }
