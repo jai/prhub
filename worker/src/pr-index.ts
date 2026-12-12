@@ -177,7 +177,7 @@ const CHANGE_REQUEST_CHECKS_PER_PASS = 3;
 const CHANGE_REQUEST_CHECK_STALE_MS = 10 * 60_000;
 const CHANGE_REQUEST_CHECK_MAX_ATTEMPTS = 2;
 /** Raise it when what a row or detail holds changes shape: every held PR is then read again, once. */
-const ROW_SHAPE = 21;
+const ROW_SHAPE = 22;
 /** How often `PrIndex` reconciles Ask chat markers from R2 `ask/` metadata (`ask-index.ts`). */
 const ASK_CHATS_SYNC_MS = 10 * 60_000;
 /** The retention sweep (`retention.ts`) runs at most this often. */
@@ -214,7 +214,7 @@ export interface Row {
   keyLines: number | null;
   /** A background job was queued at this head. Its current state is on the key-lines-status route. */
   keyLinesQueued?: boolean;
-  /** The Linear tickets the row shows (`rowTickets`); empty without one Linear has, or without Linear. */
+  /** The Linear tickets the row shows (`rowTickets`), including unresolved title keys. */
   tickets: Ticket[];
   /** The first of `tickets`, for an app older than them; null without one. */
   ticket: Ticket | null;

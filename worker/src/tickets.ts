@@ -275,33 +275,37 @@ function uniqueFound(keys: readonly string[], issues: ReadonlyMap<string, Ticket
   return found;
 }
 
+/** Keep title keys even without a Linear answer, deduplicating moved tickets by their current identifier. */
+function titleTickets(keys: TicketKeys, issues: ReadonlyMap<string, Ticket>): Map<string, Ticket> {
+  const fromTitle = new Map<string, Ticket>();
+  for (const key of keys.title) {
+    const issue = issues.get(key) ?? unresolved(key);
+    const id = issue.key.toUpperCase();
+    const previous = fromTitle.get(id);
+    // A later alias may resolve an earlier placeholder. Updating the map preserves title order.
+    if (!previous || (previous.found !== true && issue.found === true)) {
+      fromTitle.set(id, issue);
+    }
+  }
+  return fromTitle;
+}
+
 /**
  * The tickets a PR shows: its title's keys as Linear has them, a title's key Linear lacks as Not found, and a key only
  * the branch or description names only once Linear has it, since a branch's `fix-12` may be no ticket at all.
  */
 export function resolvedTickets(keys: TicketKeys, issues: ReadonlyMap<string, Ticket>): Ticket[] {
-  const seen = new Set<string>();
-  const fromTitle: Ticket[] = [];
-  for (const key of keys.title) {
-    const issue = issues.get(key) ?? unresolved(key);
-    const id = issue.key.toUpperCase();
-    if (!seen.has(id)) {
-      seen.add(id);
-      fromTitle.push(issue);
-    }
-  }
-  const linked: Ticket[] = [];
+  const tickets = titleTickets(keys, issues);
   for (const key of [...keys.branch, ...keys.body, ...(keys.mentions ?? [])]) {
     const issue = issues.get(key);
     if (issue?.found === true) {
       const id = issue.key.toUpperCase();
-      if (!seen.has(id)) {
-        seen.add(id);
-        linked.push(issue);
+      if (!tickets.has(id)) {
+        tickets.set(id, issue);
       }
     }
   }
-  return [...fromTitle, ...linked];
+  return [...tickets.values()];
 }
 
 /**
@@ -322,14 +326,12 @@ export function primaryTickets(keys: TicketKeys, issues: ReadonlyMap<string, Tic
 }
 
 /**
- * The tickets a PRs-tab row shows: every ticket its title names that Linear has, in the title's order (matched by
- * requested key so moved tickets stay primary); without one, the first its branch or description names that Linear has.
- * Empty without one.
+ * A row shows its title's tickets in order, including unresolved keys. Only a title without keys falls back to
+ * the first confirmed branch or description ticket.
  */
 export function rowTickets(keys: TicketKeys, issues: ReadonlyMap<string, Ticket>): Ticket[] {
-  const fromTitle = uniqueFound(keys.title, issues);
-  if (fromTitle.length > 0) {
-    return fromTitle;
+  if (keys.title.length > 0) {
+    return [...titleTickets(keys, issues).values()];
   }
   return uniqueFound([...keys.branch, ...keys.body, ...(keys.mentions ?? [])], issues).slice(0, 1);
 }

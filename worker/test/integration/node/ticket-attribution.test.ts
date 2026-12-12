@@ -78,6 +78,34 @@ function testEnv(): Env {
   } as Env;
 }
 
+test("issue131: both row ticket fields keep a missing title key while detail retains related links", async () => {
+  const env = testEnv();
+  const ref = { id: prId(REPO, 131), repo: REPO, number: 131 };
+  stubGitHubAndLinear(
+    {
+      p0: prNode({
+        number: 131,
+        title: "Retry [ENG-404]",
+        headRefName: "core-2-retry",
+        body: "Refs OPS-9",
+      }),
+    },
+    { "ENG-404": null, "CORE-2": issue("CORE-2"), "OPS-9": issue("OPS-9") },
+  );
+
+  const read = await readPullRequests([ref], env, new Set(), (keys) => lookUpTickets(keys, env));
+  const pr = read.get(ref.id);
+  assert.ok(pr);
+  assert.equal(pr.ticket?.key, "ENG-404");
+  assert.equal(pr.ticket.found, false);
+  assert.equal(pr.ticket.url, null);
+  assert.deepEqual(pr.tickets, [pr.ticket]);
+  assert.deepEqual(
+    pr.detail.tickets.map(({ key }) => key),
+    ["ENG-404", "CORE-2", "OPS-9"],
+  );
+});
+
 test("readPullRequests does not attribute a bot PR with an unassigned title ticket to a body-only background ticket", async () => {
   const sql = memorySql();
   createTicketsTable(sql);

@@ -71,7 +71,7 @@ test("without Linear a title's keys show unresolved and a branch's key does not 
   const keys = ticketKeysOf("Retry [ENG-1]", "core-2-retry");
   const issues = await lookUpTickets(allKeys(keys), {} as Env);
   assert.deepEqual(resolvedTickets(keys, issues), [unresolved("ENG-1")]);
-  assert.deepEqual(rowTickets(keys, issues), [], "a row shows no ticket Linear has not confirmed");
+  assert.deepEqual(rowTickets(keys, issues), [unresolved("ENG-1")]);
 });
 
 test("Linear's answer fills each ticket; a key it has no issue for is Not found, a branch's is dropped", async () => {
@@ -130,25 +130,47 @@ test("Linear's answer fills each ticket; a key it has no issue for is Not found,
   ]);
   assert.deepEqual(
     rowTickets(keys, issues).map(({ key }) => key),
-    ["ENG-1"],
+    ["ENG-1", "ENG-404"],
   );
 });
 
-test("a row's tickets: the title's Linear has, else the first of the branch's and the description's", () => {
-  const found = (key: string) => ({ ...unresolved(key), title: key, found: true });
+test("issue131: a row keeps an unresolved title key instead of linking a branch or body ticket", () => {
   const keys = ticketKeysOf("Retry [ENG-404]", "core-2-retry", "Fixes OPS-9");
+  const issues = new Map<string, Ticket>([
+    ["CORE-2", { ...unresolved("CORE-2"), found: true }],
+    ["OPS-9", { ...unresolved("OPS-9"), found: true }],
+  ]);
+  assert.deepEqual(rowTickets(keys, issues), [unresolved("ENG-404")]);
+
+  issues.delete("CORE-2");
+  const missing = { ...unresolved("ENG-404"), found: false };
+  issues.set("ENG-404", missing);
+  assert.deepEqual(rowTickets(keys, issues), [missing]);
+});
+
+test("issue131: a moved title ticket replaces an unresolved duplicate in its original position", () => {
+  const keys = ticketKeysOf("Retry [NEW-20, ENG-1, OLD-10]", "core-2-retry");
+  const moved = {
+    ...unresolved("NEW-20"),
+    found: true,
+    url: "https://linear.app/acme/issue/NEW-20",
+  };
+  const issues = new Map([["OLD-10", moved]]);
+  assert.deepEqual(rowTickets(keys, issues), [moved, unresolved("ENG-1")]);
+});
+
+test("without a title key a row shows the first confirmed branch or description ticket", () => {
+  const found = (key: string) => ({ ...unresolved(key), title: key, found: true });
+  const keys = ticketKeysOf("Retry", "core-2-retry", "Fixes OPS-9");
   const issuesOf = (known: string[]) =>
-    new Map<string, Ticket>([
-      ["ENG-404", { ...unresolved("ENG-404"), found: false }],
-      ...known.map((key) => [key, found(key)] as const),
-    ]);
+    new Map<string, Ticket>(known.map((key) => [key, found(key)] as const));
   const shown = (known: string[]) => rowTickets(keys, issuesOf(known)).map(({ key }) => key);
   assert.deepEqual(shown(["CORE-2", "OPS-9"]), ["CORE-2"]);
   assert.deepEqual(shown(["OPS-9"]), ["OPS-9"]);
   assert.deepEqual(shown([]), []);
 });
 
-test("a title naming several tickets in one bracket shows each Linear has, in the title's order", () => {
+test("a row keeps all title keys in order, including missing tickets", () => {
   const found = (key: string) => ({ ...unresolved(key), title: key, found: true });
   const keys = ticketKeysOf("fix: Do something [DEVOP-1, DEVOP-2]", "devop-3-retry", "Fixes OPS-9");
   const issues = new Map<string, Ticket>(
@@ -161,7 +183,7 @@ test("a title naming several tickets in one bracket shows each Linear has, in th
   issues.set("DEVOP-1", { ...unresolved("DEVOP-1"), found: false });
   assert.deepEqual(
     rowTickets(keys, issues).map(({ key }) => key),
-    ["DEVOP-2"],
+    ["DEVOP-1", "DEVOP-2"],
   );
 });
 

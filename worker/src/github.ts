@@ -285,7 +285,7 @@ export interface PullRequest {
   detail: Detail;
   /** The ticket keys its title, branch and description name, before Linear is asked (`readPullRequests` asks). */
   ticketKeys: TicketKeys;
-  /** The tickets its row shows (`rowTickets`): empty until Linear has one of its keys. */
+  /** The tickets its row shows (`rowTickets`), including unresolved title keys. */
   tickets: Ticket[];
   /** The first of `tickets`, for an app older than them; null without one. */
   ticket: Ticket | null;
