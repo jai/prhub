@@ -1,4 +1,8 @@
 {
+  "no-display-name-key": {
+    "PRKit/Sources/PRKit/PRCheckGroups.swift": 1,
+    "app/PRHubCore/Hosted/HostedSignIn.swift": 1
+  },
   "raw-keyboard-dismissal": {
     "app/PRHub/App/PRHubSettingsView.swift": 1,
     "app/PRHub/Views/OnboardingView.swift": 1
