@@ -97,8 +97,10 @@ class Escapes(unittest.TestCase):
     def setUp(self) -> None:
         # A git hook runs these tests with GIT_DIR, GIT_INDEX_FILE and the like set for the repo being committed to, and
         # git obeys them over `cwd`: the throwaway repo's commits went onto that branch and its `user.name` "t" into that
-        # repo's config (2026-12-12). Without them, git finds the throwaway repo from `cwd`.
+        # repo's config (2026-12-12). Without them, git finds the throwaway repo from `cwd`; nor does it read the host's own
+        # config (signing, hooks).
         outside = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        outside |= {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
         environment = mock.patch.dict(os.environ, outside, clear=True)
         environment.start()
         self.addCleanup(environment.stop)
