@@ -100,7 +100,7 @@ custom_rules:
     included: '.*/(PRKit/Tests/PRKitUITests|app/PRHubUITests|app/PRHubMacUITests)/.*\.swift'
     regex: '\bfor\s+_\s+in\s+[^{\n]*\swhere\s'
     excluded_match_kinds: [comment, doccomment, string]
-    message: "A UI test's retry loop stops once it holds: `guard … else { break }` in the body, not `where`."
+    message: "A UI test's retry loop stops once it holds: `guard … else { break }` in the body, not `where`. A loop that must keep asking says why in `// swiftlint:disable:next ui_test_retry_loop_where`."
     severity: error
   # A value held in @State survives SwiftUI reusing the view, so one seeded from an argument can end up beside a different
   # argument: that showed one PR under another's title. PR screens read from `PRSession`.

@@ -151,7 +151,7 @@ extension XCUIApplication {
     func scrollSettings(to element: XCUIElement, up: Bool = true) -> Bool {
         let page = scrollViews["prhub-settings"]
         for _ in 0 ..< 10 {
-            guard !isClearOfBars(element) else { break }
+            guard !holdsOnceStill(element, { isClearOfBars(element) }) else { break }
             if up {
                 page.swipeUp(velocity: .slow)
             } else {
@@ -174,7 +174,7 @@ extension XCUIApplication {
             notNow.tap()
         }
         for _ in 0 ..< 15 {
-            guard !isTappable(element) else { break }
+            guard !holdsOnceStill(element, { isTappable(element) }) else { break }
             if notNow.exists {
                 notNow.tap()
             }
@@ -187,6 +187,16 @@ extension XCUIApplication {
         }
         waitForStill(element)
         return isTappable(element)
+    }
+
+    /// Whether `condition` holds, and still holds once `element` has stopped moving: a scroll loop stops on that, not on
+    /// a first look that the rest of the scroll can undo.
+    func holdsOnceStill(_ element: XCUIElement, _ condition: () -> Bool) -> Bool {
+        guard condition() else {
+            return false
+        }
+        waitForStill(element)
+        return condition()
     }
 
     func waitForStill(_ element: XCUIElement) {

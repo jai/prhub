@@ -39,7 +39,7 @@ final class PRKitTicketLinkUITests: PRHubUITestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         let ticket = app.buttons.matching(NSPredicate(format: "label CONTAINS 'WEB-31'")).firstMatch
         for _ in 0 ..< 10 {
-            guard !app.isClearOfBars(ticket) else { break }
+            guard !app.holdsOnceStill(ticket, { app.isClearOfBars(ticket) }) else { break }
             app.swipeUp(velocity: .slow)
         }
         app.waitForStill(ticket)
