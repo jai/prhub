@@ -145,11 +145,13 @@ private struct PRButtonHitShape: Shape {
     }
 }
 
-/// A real hit target in the gap prevents the system from choosing a nearby review action for that touch.
+/// A real hit target in the gap prevents the system from choosing a nearby review action for that touch. It takes the
+/// row's full height, so buttons grown by larger text leave no unguarded strip above or below it.
 struct PRControlGap: View {
     var body: some View {
         Color.clear
-            .frame(width: Space.sm, height: PRStyle.controlHeight)
+            .frame(width: Space.sm)
+            .frame(minHeight: PRStyle.controlHeight, maxHeight: .infinity)
             .contentShape(PRButtonHitShape(horizontalOutset: 0))
             .onTapGesture {}
             .accessibilityHidden(true)
@@ -334,6 +336,8 @@ public struct InlineComposer: View {
                     .accessibilityIdentifier("inline-composer-ask")
             }
         }
+        // As tall as its tallest button, so each gap fills the row.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var trailingButtons: some View {
@@ -352,6 +356,8 @@ public struct InlineComposer: View {
                 sendButton
             }
         }
+        // As tall as its tallest button, so each gap fills the row.
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var sendButton: some View {
