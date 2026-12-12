@@ -260,7 +260,7 @@ extension XCUIApplication {
         // On a wide screen, in the list's own column: the PR's page is beside it.
         let list = coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.7))
         for _ in 0 ..< 25 {
-            guard !row.exists || (!isWide && !row.isHittable) else { break }
+            guard !holdsOnceStill(row, { row.exists && (isWide || row.isHittable) }) else { break }
             if isWide {
                 list.press(forDuration: 0.05, thenDragTo: list.withOffset(CGVector(dx: 0, dy: -300)), withVelocity: .slow,
                            thenHoldForDuration: 0.1)

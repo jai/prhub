@@ -20,7 +20,7 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         openCheckout()
         let request = app.buttons["pr-review-request-changes"]
         for _ in 0 ..< 5 {
-            guard !(request.exists && request.isHittable) else { break }
+            guard !app.holdsOnceStill(request, { request.exists && request.isHittable }) else { break }
             app.swipeUp(velocity: .slow)
         }
         request.tap()
