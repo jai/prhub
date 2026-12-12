@@ -1,0 +1,111 @@
+{
+  "_doc": "Which files run in which test layer, per component (scripts/test_pyramid.py). Globs follow the runner that executes them.",
+  "suites": [
+    {
+      "component": "ios",
+      "layer": "unit",
+      "runner": "make test-unit-ios (swift test PRHubUnitTests)",
+      "include": [
+        "app/PRHubTests/Unit/**"
+      ]
+    },
+    {
+      "component": "ios",
+      "layer": "integration",
+      "runner": "make test-integration-ios (swift test PRHubIntegrationTests)",
+      "include": [
+        "app/PRHubTests/Integration/**"
+      ]
+    },
+    {
+      "component": "ios",
+      "layer": "ui",
+      "runner": "make test-ui-ios, test-ui-mac (rendering and UI plans)",
+      "include": [
+        "app/PRHubRenderingTests/**",
+        "app/PRHubUITests/**",
+        "app/PRHubMacUITests/**"
+      ]
+    },
+    {
+      "component": "ios",
+      "layer": "e2e",
+      "runner": "PRHubE2ETests plans (no make target)",
+      "include": [
+        "app/PRHubE2ETests/**",
+        "e2e/tests/**/*.ts"
+      ]
+    },
+    {
+      "component": "prkit",
+      "layer": "unit",
+      "runner": "make test-unit-prkit (swift test PRKitUnitTests)",
+      "include": [
+        "PRKit/Tests/PRKitTests/Unit/**"
+      ]
+    },
+    {
+      "component": "prkit",
+      "layer": "integration",
+      "runner": "make test-integration-prkit (swift test PRKitIntegrationTests; PRKitRenderingTests also compiles into the iOS rendering plan)",
+      "include": [
+        "PRKit/Tests/PRKitTests/Integration/**",
+        "PRKit/Tests/PRKitRenderingTests/**"
+      ]
+    },
+    {
+      "component": "prkit",
+      "layer": "ui",
+      "runner": "make test-ui-prkit (PRKitUITests plan)",
+      "include": [
+        "PRKit/Tests/PRKitUITests/**"
+      ]
+    },
+    {
+      "component": "worker",
+      "layer": "unit",
+      "runner": "make test-unit-worker (vitest project unit, Node)",
+      "include": [
+        "worker/test/unit/**/*.test.ts",
+        "agent/test/unit/**/*.test.mjs"
+      ]
+    },
+    {
+      "component": "worker",
+      "layer": "integration",
+      "runner": "make test-integration-worker (vitest integration-node, integration-runtime in workerd)",
+      "include": [
+        "worker/test/integration/**/*.test.ts",
+        "agent/test/integration/**/*.test.mjs"
+      ]
+    }
+  ],
+  "other": [
+    {
+      "component": "ios",
+      "layer": "performance",
+      "include": [
+        "app/PRHubPerformanceTests/**"
+      ]
+    },
+    {
+      "component": "repo",
+      "layer": "lint-tooling",
+      "include": [
+        "app/Tools/**/*.test.mjs",
+        "release/*.test.mjs",
+        "scripts/test_*.py"
+      ]
+    }
+  ],
+  "exclude": [
+    "**/node_modules/**"
+  ],
+  "selection_maps": [],
+  "baseline": {
+    "ios": {
+      "ui>integration": 29,
+      "e2e>integration": 5
+    }
+  }
+}

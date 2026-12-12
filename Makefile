@@ -55,6 +55,13 @@ fix:
 
 # ---- Lint -----------------------------------------------------------------------------------------------------------
 
+# Each component's test pyramid (scripts/test_pyramid.py, test-layers.json): fails when a layer gets more tests than a
+# lower one beyond the recorded baseline, and when an `RC-Escape:` fix commit lacks a lower-layer test (or, where the
+# repo has a push selection, a change to it). $(1) is the component.
+test-pyramid = python3 -I scripts/test_pyramid.py check --component $(1) && \
+	python3 -I scripts/test_pyramid.py escapes --component $(1)
+SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_test_pyramid.py'
+
 lint-ios:
 	$(SWIFTFORMAT) app --lint
 	$(SWIFTLINT) lint --strict --quiet app/PRHub app/PRHubCore app/PRHubTests app/PRHubUITests app/PRHubMacUITests \
@@ -64,6 +71,8 @@ lint-ios:
 	$(SHELLCHECK) app/ci_scripts/ci_post_clone.sh
 	$(GITLEAKS) app
 	$(GITLEAKS) DESIGN.md
+	$(SCRIPT_TESTS)
+	$(call test-pyramid,ios)
 
 lint-prkit:
 	$(SWIFTFORMAT) PRKit Package.swift --lint
@@ -72,6 +81,7 @@ lint-prkit:
 	node --test app/Tools/design/type-check.test.mjs
 	$(APPLE_LINT)
 	$(GITLEAKS) PRKit
+	$(call test-pyramid,prkit)
 
 lint-worker:
 	$(OXFMT) --check worker agent
@@ -83,6 +93,7 @@ lint-worker:
 	$(GITLEAKS) worker
 	$(GITLEAKS) agent
 	$(GITLEAKS) deploy/hosted
+	$(call test-pyramid,worker)
 
 lint-workflows:
 	$(ACTIONLINT)

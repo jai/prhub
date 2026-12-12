@@ -54,6 +54,12 @@ Each test workflow runs one test layer of one component. Each push workflow runs
 - **An `ios` release confirms that Xcode Cloud started.** GitHub's event for a tag does not always reach Xcode Cloud (`ios-v0.37.0` never built; jai/ci, `docs/xcode-cloud-start`). After the `release` job pushes the `ios-v` tag, `release/confirm-xcode-cloud-run.mjs` asks App Store Connect for a run on that tag for 3 minutes. With none, it deletes the tag and pushes the same tag object again, at most twice; with none after that, the job fails and says what to do. The GitHub Release is made only after a run exists, so a tag that is pushed again never has a Release. Nothing else in this repo starts on an `ios-v` tag. The job can be re-run: it keeps the tag that is there and looks again. `node release/confirm-xcode-cloud-run.mjs <tag> --dry-run` looks once and pushes nothing.
 - This repo is public. Each `lint-<component>` runs gitleaks on its component's files.
 
+## Test pyramid and RC escapes
+
+`scripts/test_pyramid.py` (the same file in each personal repo) counts each component's tests per layer from `test-layers.json`, which maps every test folder to the runner and layer it runs in. Each component's lint fails when a layer gets more tests than a lower one beyond the gaps recorded in its `baseline`, or when a file declares tests that no suite owns. `python3 -I scripts/test_pyramid.py count --files` lists the counts; `suspects` lists files that may sit in the wrong layer; `baseline` records a gap that shrank.
+
+A test that first fails at a release candidate escaped the push checks. Its fix commit carries the trailer `RC-Escape: <TestClass/testMethod>`, adds a test in a lower layer that fails without the fix: a push runs its component's whole UI suite, so there is no selection file to change. Lint checks each such commit of the push (`escapes`).
+
 ## Release order
 
 `generate-release-candidate` tags the current head of `main`. Component paths determine the next version, while the tested source tree includes every current test-host fix. Git-cliff uses `--unreleased` to bump from the newest component release tag even when that tag points to a commit outside the component paths.
@@ -118,6 +124,7 @@ Each names what it changes, why, and Jai's approval.
 - **`notify-update-available` runs `release/app-latest.test.mjs` before each run.** `release/` belongs to no component, so no test workflow covers it. Approved by Jai, 2026-11-29.
 - **The `release` job confirms Xcode Cloud's run before the GitHub Release, and runs `release/confirm-xcode-cloud-run.test.mjs` before it tags an `ios` release.** Part 1 has the tag start Xcode Cloud and checks nothing. Approved by Jai, 2026-11-25 ("Yes, but keep it clean").
 - **`.claude/hooks/fix-edited-file.py`** is a Claude Code hook that Part 1 does not list. Approved by Jai, 2026-11-29.
+- **Test pyramid and RC-escape checks in lint.** Each `lint-<component>` also runs `scripts/test_pyramid.py check` (fails on a new or growing layer inversion against `test-layers.json`) and `escapes` (an `RC-Escape:` fix commit must add a lower-layer test). Part 1 has no such check. Why: iOS RC 1.40.4/1.41.0 failed on a Mac UI test the push selection skipped (2705285b). Approved by Jai, 2026-12-12, Agent Pager question q_01M9KWC921AH03A1706N8WCGMG: "Approve all three changes now".
 
 ## Open questions
 
