@@ -38,6 +38,8 @@ jobs:
       - uses: actions/checkout@v5
       - uses: jdx/mise-action@v5
         with:
+          # make's `mise exec tool@version` asks GitHub with this token, not as the runner's shared IP (60 an hour).
+          persist_github_token: true
           cache: false
       - name: Prepare the job's Simulator
         env:
