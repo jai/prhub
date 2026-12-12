@@ -45,7 +45,8 @@ final class PRHubMacLabelsUITests: PRHubMacUITestCase {
         picture("mac-labels-list")
 
         bug.click()
-        for _ in 0 ..< 50 where !says(bug, "bug, on") {
+        for _ in 0 ..< 50 {
+            guard !says(bug, "bug, on") else { break }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
         }
         XCTAssertTrue(says(bug, "bug, on"), "ticked at once: label \(bug.label), title \(bug.title)")

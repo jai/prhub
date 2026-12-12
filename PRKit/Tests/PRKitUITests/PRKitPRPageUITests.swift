@@ -19,7 +19,8 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         launch([])
         openCheckout()
         let request = app.buttons["pr-review-request-changes"]
-        for _ in 0 ..< 5 where !(request.exists && request.isHittable) {
+        for _ in 0 ..< 5 {
+            guard !(request.exists && request.isHittable) else { break }
             app.swipeUp(velocity: .slow)
         }
         request.tap()
@@ -62,7 +63,8 @@ final class PRKitPRPageUITests: PRHubUITestCase {
             XCTAssertLessThan(button.frame.maxY, checks.frame.minY, "the status is under them")
         }
         let description = app.buttons["pr-edit-description"]
-        for _ in 0 ..< 5 where !description.exists {
+        for _ in 0 ..< 5 {
+            guard !description.exists else { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(description.exists)

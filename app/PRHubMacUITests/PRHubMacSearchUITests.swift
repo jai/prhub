@@ -17,7 +17,8 @@ final class PRHubMacSearchUITests: PRHubMacUITestCase {
         XCTAssertTrue(searchButton.waitForExistence(timeout: 5), "Search is in the PRs window's toolbar")
 
         let window = app.windows["prhub-search"]
-        for _ in 0 ..< 3 where !window.exists {
+        for _ in 0 ..< 3 {
+            guard !window.exists else { break }
             app.activate()
             searchButton.click()
             _ = window.waitForExistence(timeout: 5)

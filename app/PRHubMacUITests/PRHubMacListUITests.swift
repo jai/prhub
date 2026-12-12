@@ -57,7 +57,8 @@ final class PRHubMacListUITests: PRHubMacUITestCase {
     /// How much of `element` differs from `rest`, looked at until `holds` or 3 seconds: a card's lift is animated.
     private func share(of element: XCUIElement, differingFrom rest: Picture, until holds: (Double) -> Bool) throws -> Double {
         var share = try Picture(element).share(differingFrom: rest)
-        for _ in 0 ..< 15 where !holds(share) {
+        for _ in 0 ..< 15 {
+            guard !holds(share) else { break }
             Thread.sleep(forTimeInterval: 0.2)
             share = try Picture(element).share(differingFrom: rest)
         }
@@ -107,7 +108,8 @@ final class PRHubMacListUITests: PRHubMacUITestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
             .withOffset(CGVector(dx: 0, dy: 14)).hover()
         var red = try redUnderTheAvatar(of: late)
-        for _ in 0 ..< 15 where red < 40 {
+        for _ in 0 ..< 15 {
+            guard red < 40 else { break }
             Thread.sleep(forTimeInterval: 0.2)
             red = try redUnderTheAvatar(of: late)
         }

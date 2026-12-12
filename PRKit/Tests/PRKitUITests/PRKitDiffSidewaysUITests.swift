@@ -91,7 +91,8 @@ final class PRKitDiffSidewaysUITests: PRHubUITestCase {
                 .filter { $0.frame.minY >= viewport.minY && $0.frame.maxY < positions.screen.maxY * 0.75 }
                 .sorted { $0.frame.minY > $1.frame.minY }
         }
-        for _ in 0 ..< 3 where bringingUpCode && below.isEmpty {
+        for _ in 0 ..< 3 {
+            guard bringingUpCode && below.isEmpty else { break }
             table.swipeUp(velocity: .slow)
             positions = Positions(app)
         }
