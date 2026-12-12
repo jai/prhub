@@ -29,9 +29,11 @@ struct PRAIAnswerTests {
     }
 
     @Test func theReviewCardShowsEachGeneratingSectionBeforeThereIsAnAnswer() throws {
-        #expect(PRReviewCardDetails(job: .idle, hasScope: false, hasSummary: false, keyLineCount: nil) == nil)
+        #expect(PRReviewCardDetails(
+            job: .idle, hasTicket: false, hasScope: false, hasSummary: false, keyLineCount: nil
+        ) == nil)
         let card = try #require(PRReviewCardDetails(
-            job: .generating, hasScope: false, hasSummary: false, keyLineCount: nil
+            job: .generating, hasTicket: false, hasScope: false, hasSummary: false, keyLineCount: nil
         ))
         #expect(card.scope == .generating)
         #expect(card.summary == .generating)
@@ -40,12 +42,45 @@ struct PRAIAnswerTests {
 
     @Test func aFailedJobKeepsFinishedSectionsIncludingAnEmptyKeyLinesResult() throws {
         let card = try #require(PRReviewCardDetails(
-            job: .failed("Review generation timed out."), hasScope: false, hasSummary: true, keyLineCount: 0
+            job: .failed("Review generation timed out."), hasTicket: true, hasScope: false, hasSummary: true,
+            keyLineCount: 0
         ))
         #expect(card.scope == .failed)
         #expect(card.summary == .ready)
         #expect(card.keyLines == .ready)
         #expect(card.keyLineCount == 0)
         #expect(card.notice == "Review generation timed out.")
+    }
+
+    @Test(arguments: [PRReviewJobStatus.generating, .failed("Review generation failed.")])
+    func aTicketlessSummaryHasNoUnfinishedScopeRow(_ job: PRReviewJobStatus) throws {
+        let card = try #require(PRReviewCardDetails(
+            job: job, hasTicket: false, hasScope: false, hasSummary: true, keyLineCount: nil
+        ))
+        #expect(card.scope == .hidden)
+        #expect(card.summary == .ready)
+        #expect(card.keyLines != .hidden)
+    }
+
+    @Test(arguments: [
+        PRReviewJobStatus.idle, .generating, .failed("Failed."), .moved, .takingLonger,
+        .ready(PRKeyLines(items: [], summary: nil, context: PRKeyLines.defaultContext, leftOut: [])),
+    ])
+    func aCardWithAvailableAIHasNoSettingsLink(_ job: PRReviewJobStatus) throws {
+        let url = try #require(URL(string: "prhub://settings/ai"))
+        let card = try #require(PRReviewCardDetails(
+            job: job, hasTicket: false, hasScope: false, hasSummary: true, keyLineCount: nil, aiSettingsURL: url
+        ))
+        #expect(card.aiSettingsURL == nil)
+    }
+
+    @Test func aCardThatNeedsAKeyShowsTheWorkerPromptAndSettingsLink() throws {
+        let url = try #require(URL(string: "prhub://settings/ai"))
+        let card = try #require(PRReviewCardDetails(
+            job: .notConfigured, hasTicket: false, hasScope: false, hasSummary: false,
+            keyLineCount: nil, aiSettingsURL: url
+        ))
+        #expect(card.aiSettingsURL == url)
+        #expect(card.notice == "Add your Anthropic API key in Settings > AI.")
     }
 }

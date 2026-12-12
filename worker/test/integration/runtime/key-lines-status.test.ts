@@ -1,7 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import worker from "../../../src/index.ts";
+import { FAILURE_KEPT_MS } from "../../../src/ai-run.ts";
 import { prId, repoOf, shaOf } from "../../../src/ids.ts";
 import { DEFAULT_CONTEXT } from "../../../src/key-lines.ts";
 import { type AiJob, aiKey } from "../../../src/models.ts";
@@ -91,6 +92,36 @@ test("unconfigured key lines preserve a stored answer and report that AI is unav
   expect(ready.status).toBe(200);
   expect(ready.headers.get("Cache-Control")).toBe("no-store");
   expect(await ready.json()).toEqual(answer);
+});
+
+test("an expired key setup failure neither masks queued review work nor starts a retry", async () => {
+  const queue = env.AI_JOBS.getByName("runtime-test");
+  const job: AiJob = { kind: "key_lines", repo, number: 7, head, context: DEFAULT_CONTEXT };
+  const key = aiKey(job);
+  const failure = { error: "Add your Anthropic API key in Settings > AI.", code: "not_configured" };
+  const stored = await env.DIFFS.put(key, JSON.stringify(failure));
+  if (stored === null) throw new Error("Expected the setup failure to be stored.");
+  const configured = { ...env, AI_ON_API_KEY: "on", ANTHROPIC_API_KEY: "k" };
+  const read = () =>
+    worker.fetch(
+      new Request(url, { headers: authorization }),
+      configured,
+      createExecutionContext(),
+    );
+  const clock = vi.spyOn(Date, "now").mockReturnValue(stored.uploaded.getTime() + FAILURE_KEPT_MS);
+  try {
+    expect((await read()).status).toBe(204);
+    expect(await queue.isQueued(job)).toBe(false);
+
+    await runInDurableObject(queue, (_, state) => {
+      state.storage.sql.exec("INSERT INTO jobs (key, job) VALUES (?, ?)", key, JSON.stringify(job));
+    });
+    expect((await read()).status).toBe(202);
+    expect(await queue.isQueued(job)).toBe(true);
+    expect(await (await env.DIFFS.get(key))?.json()).toEqual(failure);
+  } finally {
+    clock.mockRestore();
+  }
 });
 
 test("a PR row hints at background key lines only for a queued current head without a ready answer", async () => {

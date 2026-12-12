@@ -756,7 +756,8 @@ extension PRSession {
             guard !Task.isCancelled, content?.detail.head == previousHead, fetched.content.detail.head != previousHead else {
                 return false
             }
-            keyLines = .working
+            // The background status read swaps the PR without starting a diff request.
+            showKeyLinesMoved()
         }
         keyLinesByContext = [:]
         changeRequestCheck = .idle

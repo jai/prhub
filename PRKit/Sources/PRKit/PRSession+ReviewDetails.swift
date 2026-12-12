@@ -33,7 +33,10 @@ struct PRReviewCardDetails {
     let notice: String?
     let aiSettingsURL: URL?
 
-    init?(job: PRReviewJobStatus, hasScope: Bool, hasSummary: Bool, keyLineCount: Int?, aiSettingsURL: URL? = nil) {
+    init?(
+        job: PRReviewJobStatus, hasTicket: Bool, hasScope: Bool, hasSummary: Bool, keyLineCount: Int?,
+        aiSettingsURL: URL? = nil
+    ) {
         let missing: PRReviewSectionStatus = switch job {
         case .generating: .generating
         case .failed: .failed
@@ -41,12 +44,16 @@ struct PRReviewCardDetails {
         }
         notice = switch job {
         case let .failed(reason): reason
-        case .notConfigured: "Add your Anthropic API key in Settings > AI"
+        case .notConfigured: "Add your Anthropic API key in Settings > AI."
         case .takingLonger: "Taking longer than usual"
         case .idle, .generating, .ready, .moved: nil
         }
         guard missing != .hidden || hasScope || hasSummary || keyLineCount != nil || notice != nil else { return nil }
-        scope = hasScope ? .ready : missing
+        scope = if hasScope {
+            .ready
+        } else {
+            hasSummary && !hasTicket ? .hidden : missing
+        }
         summary = hasSummary ? .ready : missing
         keyLines = keyLineCount == nil ? missing : .ready
         self.keyLineCount = keyLineCount
@@ -97,7 +104,8 @@ extension PRSession {
         }
         let summary = self.summary
         return PRReviewCardDetails(
-            job: reviewJob, hasScope: summary?.requirements?.title != nil, hasSummary: summary != nil,
+            job: reviewJob, hasTicket: content?.detail.tickets?.isEmpty == false,
+            hasScope: summary?.requirements?.title != nil, hasSummary: summary != nil,
             keyLineCount: lines?.items.count, aiSettingsURL: model.configuration.aiSettingsURL
         )
     }

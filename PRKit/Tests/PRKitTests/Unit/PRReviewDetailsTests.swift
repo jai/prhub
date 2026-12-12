@@ -159,6 +159,29 @@ struct PRReviewDetailsTests {
         #expect(await worker.count("/detail") == 1)
     }
 
+    @Test func aMovedBackgroundJobEndsLoadingOnAnAlreadyOpenDiff() async throws {
+        await worker.answer("/prs/acme/web/7/key-lines", body: Self.legacyAnswer)
+        await worker.answer(statusPath, body: #"{"error":"The PR moved on.","moved":true}"#)
+        await worker.answer("/prs/acme/web/7/detail", body: PRTestPayload.detail(head: "new"))
+        let page = try session(model())
+        page.isDiffOnScreen = true
+        await page.loadKeyLines()
+        guard case .ready = page.keyLines else {
+            Issue.record("The old head never loaded in the diff")
+            return
+        }
+
+        try await page.watchReviewDetails(#require(page.reviewWatch))
+
+        #expect(page.content?.detail.head == "new")
+        guard case let .failed(reason) = page.keyLines else {
+            Issue.record("The background head refresh left the Key lines panel loading")
+            return
+        }
+        #expect(reason == "This PR has moved on to a newer commit. Open it again to see that one.")
+        #expect(await worker.count("/key-lines") == 1)
+    }
+
     @Test(arguments: [
         legacyAnswer,
         #"{"error":"The model could not review this PR."}"#,

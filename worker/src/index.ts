@@ -485,7 +485,7 @@ async function keyLinesStatus(
   if (stored) {
     const body = await stored.text();
     const canServe = configured
-      ? !queued || !isStaleFailure(body, stored.uploaded, Date.now())
+      ? !isStaleFailure(body, stored.uploaded, Date.now())
       : isStoredKeyLinesAnswer(body);
     if (canServe) {
       return new Response(body, { headers: { ...headers, "Content-Type": "application/json" } });
