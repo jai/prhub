@@ -1,6 +1,6 @@
 # The shared Apple rules, pinned to a release, with DurableNetworking's (no_direct_networking,
 # no_network_framework_import): every request goes through its transports.
-parent_config: https://raw.githubusercontent.com/jai/apple-lint/v1.2.0/swiftlint/common-networking.yml
+parent_config: https://raw.githubusercontent.com/jai/apple-lint/v1.3.0/swiftlint/common-networking.yml
 
 included:
   - PRKit/Sources
