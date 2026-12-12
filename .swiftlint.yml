@@ -93,6 +93,15 @@ custom_rules:
     excluded_match_kinds: [comment, doccomment, string]
     message: "Tests use UnexpectedTransport or a scripted Worker, never the live transport."
     severity: error
+  # A loop's `where` is asked on every pass, also after it holds, and in a UI test each ask reads the screen:
+  # `openPR`'s `for _ in 0 ..< 25 where !row.exists …` asked 25 times however soon the row came: 1,100 reads, 3 minutes,
+  # of one iPhone test-ui-prkit job (2026-12-12). A retry loop stops with `guard … else { break }`.
+  ui_test_retry_loop_where:
+    included: '.*/(PRKit/Tests/PRKitUITests|app/PRHubUITests|app/PRHubMacUITests)/.*\.swift'
+    regex: '\bfor\s+_\s+in\s+[^{\n]*\swhere\s'
+    excluded_match_kinds: [comment, doccomment, string]
+    message: "A UI test's retry loop stops once it holds: `guard … else { break }` in the body, not `where`. A loop that must keep asking says why in `// swiftlint:disable:next ui_test_retry_loop_where`."
+    severity: error
   # A value held in @State survives SwiftUI reusing the view, so one seeded from an argument can end up beside a different
   # argument: that showed one PR under another's title. PR screens read from `PRSession`.
   pr_state_seeded_from_arguments:

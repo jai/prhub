@@ -45,7 +45,8 @@ final class PRHubMacFeedbackUITests: PRHubMacUITestCase {
         // The Feedback window, by its identifier: its title becomes the open chat's. A click that only brought PRHub
         // back to the front, from under another app, is made again.
         let window = app.windows["prhub-feedback"]
-        for _ in 0 ..< 3 where !window.exists {
+        for _ in 0 ..< 3 {
+            guard !window.exists else { break }
             app.activate()
             feedback.click()
             _ = window.waitForExistence(timeout: 5)

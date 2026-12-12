@@ -59,7 +59,8 @@ class PRHubUITestCase: XCTestCase {
     /// focus").
     func type(_ text: String, into field: XCUIElement) {
         let focused = { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }
-        for _ in 0 ..< 3 where !focused() {
+        for _ in 0 ..< 3 {
+            guard !focused() else { break }
             field.tap()
             _ = waitFor(timeout: 3, focused)
         }
@@ -124,7 +125,8 @@ extension XCUIApplication {
         }
         coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         let panel = buttons["key-lines-context-100"]
-        for _ in 0 ..< 20 where panel.exists {
+        for _ in 0 ..< 20 {
+            guard panel.exists else { break }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
         }
     }
@@ -148,7 +150,8 @@ extension XCUIApplication {
     /// only stops it.
     func scrollSettings(to element: XCUIElement, up: Bool = true) -> Bool {
         let page = scrollViews["prhub-settings"]
-        for _ in 0 ..< 10 where !isClearOfBars(element) {
+        for _ in 0 ..< 10 {
+            guard !holdsOnceStill(element, { isClearOfBars(element) }) else { break }
             if up {
                 page.swipeUp(velocity: .slow)
             } else {
@@ -170,7 +173,8 @@ extension XCUIApplication {
         if notNow.exists {
             notNow.tap()
         }
-        for _ in 0 ..< 15 where !isTappable(element) {
+        for _ in 0 ..< 15 {
+            guard !holdsOnceStill(element, { isTappable(element) }) else { break }
             if notNow.exists {
                 notNow.tap()
             }
@@ -183,6 +187,16 @@ extension XCUIApplication {
         }
         waitForStill(element)
         return isTappable(element)
+    }
+
+    /// Whether `condition` holds, and still holds once `element` has stopped moving: a scroll loop stops on that, not on
+    /// a first look that the rest of the scroll can undo.
+    func holdsOnceStill(_ element: XCUIElement, _ condition: () -> Bool) -> Bool {
+        guard condition() else {
+            return false
+        }
+        waitForStill(element)
+        return condition()
     }
 
     func waitForStill(_ element: XCUIElement) {
@@ -245,7 +259,8 @@ extension XCUIApplication {
         XCTAssertTrue(tab(.settings).waitForExistence(timeout: 30))
         // On a wide screen, in the list's own column: the PR's page is beside it.
         let list = coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.7))
-        for _ in 0 ..< 25 where !row.exists || (!isWide && !row.isHittable) {
+        for _ in 0 ..< 25 {
+            guard !holdsOnceStill(row, { row.exists && (isWide || row.isHittable) }) else { break }
             if isWide {
                 list.press(forDuration: 0.05, thenDragTo: list.withOffset(CGVector(dx: 0, dy: -300)), withVelocity: .slow,
                            thenHoldForDuration: 0.1)

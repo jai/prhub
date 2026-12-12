@@ -87,7 +87,8 @@ final class PRHubMacDiffLayoutUITests: PRHubMacUITestCase {
         XCTAssertTrue(pendingEdit.waitForExistence(timeout: 10), "pending comment card in diff")
         let beforeScrollY = pendingEdit.frame.minY
         table.scroll(byDeltaX: 0, deltaY: -160)
-        for _ in 0 ..< 30 where pendingEdit.frame.minY >= beforeScrollY - 10 {
+        for _ in 0 ..< 30 {
+            guard pendingEdit.frame.minY >= beforeScrollY - 10 else { break }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
         }
         XCTAssertLessThan(
@@ -225,7 +226,8 @@ final class PRHubMacDiffLayoutUITests: PRHubMacUITestCase {
         app.typeKey("=", modifierFlags: .command)
         app.typeKey("=", modifierFlags: .command)
         app.typeKey("=", modifierFlags: .command)
-        for _ in 0 ..< 20 where poppedMessage.frame.height <= heightBeforeScale + 10 {
+        for _ in 0 ..< 20 {
+            guard poppedMessage.frame.height <= heightBeforeScale + 10 else { break }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
         }
         XCTAssertGreaterThan(

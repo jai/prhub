@@ -26,7 +26,8 @@ final class PRKitKeyLinesPanelUITests: PRHubUITestCase {
         let finger = app.windows.firstMatch.coordinate(withNormalizedOffset: .zero)
             .withOffset(CGVector(dx: context.frame.midX, dy: app.windows.firstMatch.frame.height * 0.6))
         var place = CGRect.null
-        for _ in 0 ..< 40 where !row.exists || row.frame != place {
+        for _ in 0 ..< 40 {
+            guard !row.exists || row.frame != place else { break }
             place = row.exists ? row.frame : .null
             finger.press(
                 forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: -400)), withVelocity: .fast,

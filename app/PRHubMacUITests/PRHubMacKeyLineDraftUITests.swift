@@ -50,7 +50,8 @@ final class PRHubMacKeyLineDraftUITests: PRHubMacUITestCase {
         send.click()
 
         // The tick is read from the review's pending comments: it says the comment is kept.
-        for _ in 0 ..< 50 where add.value as? String != "added" {
+        for _ in 0 ..< 50 {
+            guard add.value as? String != "added" else { break }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
         }
         XCTAssertEqual(add.value as? String, "added", "kept, and the note's control is ticked")
