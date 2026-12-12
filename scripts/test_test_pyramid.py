@@ -1,11 +1,13 @@
 """Tests of scripts/test_pyramid.py: declaration counting, inversions and the RC-escape rule (on a throwaway git repo)."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_pyramid as tp
@@ -93,6 +95,13 @@ class Escapes(unittest.TestCase):
     """The rule on real commits: a lower-layer test and a selection-map change in the fix commit."""
 
     def setUp(self) -> None:
+        # A git hook runs these tests with GIT_DIR, GIT_INDEX_FILE and the like set for the repo being committed to, and
+        # git obeys them over `cwd`: the throwaway repo's commits went onto that branch and its `user.name` "t" into that
+        # repo's config (2026-12-12). Without them, git finds the throwaway repo from `cwd`.
+        outside = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+        environment = mock.patch.dict(os.environ, outside, clear=True)
+        environment.start()
+        self.addCleanup(environment.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         git(self.root, "init", "-q", "-b", "main")
