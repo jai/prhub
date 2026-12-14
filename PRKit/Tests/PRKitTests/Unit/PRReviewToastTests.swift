@@ -63,15 +63,19 @@ struct PRReviewToastTests {
         #expect(kit.model.reviewToast == nil, "it fades once GitHub has it")
     }
 
-    @Test func anAnswerAfterTheWaitStillLandsTheToast() async throws {
+    @Test func aSlowAnswerShowsNoPartialBarAndStillLandsTheToast() async throws {
         let (kit, host) = kit()
         let sending = submit(kit, approve)
         try await passTheWait(kit)
         await sending.value
         #expect(kit.model.waiting.isEmpty, "the initial answer wait has ended")
-        #expect(kit.model.reviewToast?.phase == .sending, "past the wait it is still sending, never red")
+        let pending = try #require(kit.model.reviewToast)
+        #expect(pending.phase == .sending, "past the wait it is still sending")
+        #expect(pending.icon == nil, "the sending state uses the indeterminate spinner")
+        #expect(!pending.showsProgress, "a slow response must not leave a partly filled bar")
         kit.outboxAnswered(id: host.held.jobs[0].id, data: Self.detail)
         #expect(kit.model.reviewToast?.phase == .done)
+        #expect(kit.model.reviewToast?.showsProgress == true, "only a confirmed send shows the completion bar")
         try await passTheDwell()
         try await settle("late landed toast dismissed") { kit.model.reviewToast == nil }
     }
@@ -124,38 +128,5 @@ struct PRReviewToastTests {
         #expect(kit.model.reviewToast?.phase == .failed("Pull request is locked"))
         kit.model.dismissReviewToast()
         #expect(kit.model.reviewToast == nil)
-    }
-
-    @Test func progressTracksSubmissionClockAndResetsOnlyOnRetry() async throws {
-        let (kit, host) = kit(wait: .seconds(15))
-        let submitStart = clock.now
-        let sending = submit(kit, approve)
-        let initial = try #require(kit.model.reviewToast)
-        #expect(initial.startedAt == submitStart)
-        #expect(initial.progress(at: clock.now) == 0)
-
-        try await settle("outbox registered a waiting review") { !kit.model.waiting.isEmpty }
-        clock.advance(by: .seconds(2))
-        let midToast = try #require(kit.model.reviewToast)
-        #expect(midToast.startedAt == submitStart, "in-flight job updates keep the original start timestamp")
-        let midProgress = midToast.progress(at: clock.now)
-        #expect(midProgress > 0 && midProgress < ToastStyle.progressWhileSending)
-
-        // Failure followed by Retry starts a fresh progress run from the retry timestamp.
-        kit.outboxRefused(id: host.held.jobs[0].id, kind: .write, reason: "Try again")
-        await sending.value
-        clock.advance(by: .seconds(3))
-        let retryStart = clock.now
-        let retry = try #require(kit.model.retryReview())
-        let retried = try #require(kit.model.reviewToast)
-        #expect(retried.startedAt == retryStart)
-        #expect(retried.progress(at: clock.now) == 0)
-
-        try await settle("retry registered in the outbox") { kit.model.waiting.contains("job-2") }
-        clock.advance(by: .seconds(1))
-        #expect(try #require(kit.model.reviewToast).progress(at: clock.now) > 0)
-        kit.outboxAnswered(id: host.held.jobs[1].id, data: Self.detail)
-        await retry.value
-        #expect(try #require(kit.model.reviewToast).progress(at: clock.now) == 1)
     }
 }

@@ -25,8 +25,6 @@ struct PRReviewToast: Identifiable, Equatable {
     var phase = Phase.sending
     /// The outbox's id for it, once saved there: a later answer or refusal finds the toast by it.
     var job: String?
-    /// When the current send attempt started, so every screen renders the bar at the same progress instead of restarting.
-    var startedAt: ContinuousClock.Instant = .now
     /// Wall-clock start of the current send attempt, used to verify whether the review landed during reconciliation.
     var submittedAt: Date = .now
     /// Entry IDs already on the PR before this submit started, so reconciliation never mistakes an older review for it.
@@ -36,7 +34,7 @@ struct PRReviewToast: Identifiable, Equatable {
 
     init(
         ref: PullRequestRef, write: PRWrite, drafts: [PRDraftComment], head: String, answer: String?,
-        phase: Phase = .sending, job: String? = nil, startedAt: ContinuousClock.Instant = .now,
+        phase: Phase = .sending, job: String? = nil,
         submittedAt: Date = .now, knownIDs: Set<String> = [],
         settle: @escaping @MainActor (Phase, PullRequestDetail?) -> Void
     ) {
@@ -47,14 +45,13 @@ struct PRReviewToast: Identifiable, Equatable {
         self.answer = answer
         self.phase = phase
         self.job = job
-        self.startedAt = startedAt
         self.submittedAt = submittedAt
         self.knownIDs = knownIDs
         self.settle = settle
     }
 
     static func == (lhs: PRReviewToast, rhs: PRReviewToast) -> Bool {
-        lhs.id == rhs.id && lhs.phase == rhs.phase && lhs.startedAt == rhs.startedAt
+        lhs.id == rhs.id && lhs.phase == rhs.phase
     }
 
     var words: String {
@@ -87,47 +84,9 @@ struct PRReviewToast: Identifiable, Equatable {
         }
     }
 
-    /// The bar along its foot follows a review going or landed; waiting offline or refused, it has nothing to follow.
+    /// The full bar is a confirmation that GitHub accepted the send.
     var showsProgress: Bool {
-        switch phase {
-        case .sending, .done: true
-        case .waitingForNetwork, .failed: false
-        }
-    }
-
-    /// How far the bar has filled at `now`: eases towards `ToastStyle.progressWhileSending` over
-    /// `ToastStyle.progressDuration` while sending, whole once it has landed, zero otherwise.
-    /// Derived from `startedAt` so every screen and any re-created toast renders the same progress.
-    func progress(at now: ContinuousClock.Instant) -> Double {
-        switch phase {
-        case .sending:
-            let duration = ToastStyle.progressDuration.seconds
-            guard duration > 0 else {
-                return ToastStyle.progressWhileSending
-            }
-            let elapsed = max(0, (now - startedAt).seconds)
-            let fraction = min(1, elapsed / duration)
-            let remaining = 1 - fraction
-            let eased = 1 - remaining * remaining * remaining
-            return eased * ToastStyle.progressWhileSending
-        case .done:
-            return 1
-        case .waitingForNetwork, .failed:
-            return 0
-        }
-    }
-
-    /// How long remains until the sending bar reaches `ToastStyle.progressWhileSending`, or `.zero` once there or not
-    /// sending.
-    func remainingProgressDuration(at now: ContinuousClock.Instant) -> Duration {
-        guard phase == .sending else {
-            return .zero
-        }
-        let elapsed = now - startedAt
-        if elapsed >= ToastStyle.progressDuration {
-            return .zero
-        }
-        return ToastStyle.progressDuration - max(.zero, elapsed)
+        phase == .done
     }
 
     var icon: AppIcon? {
@@ -328,7 +287,7 @@ extension PRsModel {
         reviewControl.cancelAll()
         let toast = PRReviewToast(
             ref: context.ref, write: write, drafts: context.drafts, head: context.head, answer: context.answer,
-            startedAt: now(), submittedAt: reviewControl.wallNow(), knownIDs: context.knownIDs, settle: settle
+            submittedAt: reviewControl.wallNow(), knownIDs: context.knownIDs, settle: settle
         )
         withAnimation(AppMotion.fold) { reviewToast = toast }
         return startReviewSend(toast)
@@ -346,7 +305,6 @@ extension PRsModel {
             outbox?.holds(job: job, about: toast.ref) == true ? job : nil
         }
         toast.phase = .sending
-        toast.startedAt = now()
         if heldJob == nil {
             toast.submittedAt = reviewControl.wallNow()
         }
@@ -393,10 +351,7 @@ extension PRsModel {
         }
         switch toast.phase {
         case .waitingForNetwork:
-            update(toast.id) {
-                $0.phase = .sending
-                $0.startedAt = now()
-            }
+            update(toast.id) { $0.phase = .sending }
             reconcileReviewToastOnForeground()
         case .sending:
             reconcileReviewToastOnForeground()
