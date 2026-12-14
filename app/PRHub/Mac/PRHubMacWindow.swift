@@ -21,6 +21,7 @@ struct PRHubMacWindow: View {
     var body: some View {
         VStack(spacing: 0) {
             PRKitRoot(environment.prs)
+                .macPRListBesideDetail()
                 .environment(\.openAskWindow, OpenAskWindow { ref in
                     openWindow(id: PRHubMacAsk.windowID, value: ref)
                 })

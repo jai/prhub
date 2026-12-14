@@ -30,6 +30,9 @@ final class PRHubMacDiffLayoutUITests: PRHubMacUITestCase {
 
         let review = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(review.waitForExistence(timeout: 15), "the PR's page")
+        XCTAssertTrue(card.isHittable, "the PR list stays visible when a PR is open")
+        XCTAssertLessThanOrEqual(card.frame.maxX, review.frame.minX, "the list is beside the detail")
+        picture("mac-pr-list-and-detail")
         review.click()
 
         let panel = element("diff-panel")
