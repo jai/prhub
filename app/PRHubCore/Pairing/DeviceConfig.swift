@@ -54,6 +54,8 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
     public internal(set) var ai: AIModels?
     /// The hosted account needs its own Anthropic key before it can use AI.
     public internal(set) var aiKeyRequired: Bool
+    /// Explains why Ask AI is unavailable after saving an Anthropic key.
+    public internal(set) var askSetupProblem: String?
 
     public struct AIModels: Codable, Equatable, Sendable {
         public struct Features: Codable, Equatable, Sendable {
@@ -175,7 +177,8 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         features: Set<DeviceFeature>, ownerName: String? = nil, appVersionMin: String? = nil, push: String? = nil,
         login: String? = nil, orgs: [String]? = nil, hosted: Bool = false, account: Account? = nil,
         installations: [GitHubInstallation]? = nil, appLatest: AppLatest? = nil, metricKit: Bool = false,
-        feedbackDirect: FeedbackDirectRoot? = nil, ai: AIModels? = nil, aiKeyRequired: Bool = false
+        feedbackDirect: FeedbackDirectRoot? = nil, ai: AIModels? = nil, aiKeyRequired: Bool = false,
+        askSetupProblem: String? = nil
     ) {
         self.features = features
         self.ownerName = ownerName
@@ -191,6 +194,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         self.feedbackDirect = feedbackDirect
         self.ai = ai
         self.aiKeyRequired = aiKeyRequired
+        self.askSetupProblem = askSetupProblem
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -208,6 +212,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         case feedbackDirect = "feedback_direct"
         case ai
         case aiKeyRequired = "ai_key_required"
+        case askSetupProblem = "ask_problem"
     }
 
     /// One entry of `installations`: one this build cannot read is left out, not the whole list.
@@ -264,6 +269,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
             .flatMap { $0.url.scheme == "https" ? $0 : nil }
         ai = try? container.decodeIfPresent(AIModels.self, forKey: .ai)
         aiKeyRequired = (try? container.decodeIfPresent(Bool.self, forKey: .aiKeyRequired)) == true
+        askSetupProblem = try? container.decodeIfPresent(String.self, forKey: .askSetupProblem)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -291,6 +297,7 @@ public struct DeviceConfig: Codable, Equatable, Sendable {
         if aiKeyRequired {
             try container.encode(aiKeyRequired, forKey: .aiKeyRequired)
         }
+        try container.encodeIfPresent(askSetupProblem, forKey: .askSetupProblem)
     }
 
     public func isOn(_ feature: DeviceFeature) -> Bool {

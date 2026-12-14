@@ -618,7 +618,7 @@ Worker reads the keys its title, branch and description name (as for `tickets`) 
 with no check yet. No `requirements` when the PR names no ticket Linear has, or there is no Linear key, or Linear
 doesn't answer. The answer is of the ticket as it was when the key lines were made.
 
-A failed key lines or rewrite answer is `{"error": "…"}`, with `"moved": true` when the PR had moved past the asked
+A failed key lines or rewrite answer has `error` and a cause `code`, with `"moved": true` when the PR had moved past the asked
 commit: the app then reads the PR at its newest commit and asks again, once. The app reads a passing failure (no
 network, a timeout, a `5xx` or `429`) again rather than showing it.
 
@@ -626,7 +626,9 @@ network, a timeout, a `5xx` or `429`) again rather than showing it.
 default context, model and effort. It returns `202` while the job is queued or running, `200` with its stored answer or
 failure, and `204` if there is neither a job nor a result. A queued retry supersedes an earlier stale failure. If AI
 is unavailable, a successful stored answer still returns `200`. Otherwise it returns `412` with `code: "not_configured"`
-and an `error` message. The route never starts a job or retries a failure. A PR row may carry `keyLinesQueued: true`
+and an `error` message. This route observes the job. For a hosted account using its own key, the app explains the idle
+state and offers Generate. Tapping it requests the default review through `GET …/key-lines`, which uses the same
+job queue and quota as opening the diff. A PR row may carry `keyLinesQueued: true`
 when the index queued its current head. Use the status route for the outcome, since the hint can outlive the job.
 
 **Ask sessions.** A Managed Agents session's model and effort are fixed when it starts; they can't change per message.
@@ -1187,10 +1189,14 @@ Auth: a signed-in session. Body `{"key": "<Anthropic API key>"}`. The Worker ask
 their GitHub token, their R2 prefix, their `AiJobs`, and AI answers kept under `users/<id>/ai/…`.
 
 `200 {"anthropic_key": true, "ask_ai": true}`; `ask_ai` is false when the Worker cannot mint installation tokens or
-Ask's resources could not be made. In that case, `ask_problem` explains why and key lines and rewrites still work.
+Ask's resources could not be made. In that case, `ask_problem` explains why. Signed-in `GET /device/config` also reports
+it for a saved key, and `GET …/ask` reports it as `problem` while Ask is unavailable. Key lines and rewrites can still
+use the key if Anthropic accepts their requests.
 `400 validation_error` for a key that is not
-20–300 URL-safe characters, `422 anthropic_key_invalid` when Anthropic refuses it, `503 anthropic_unavailable` when it
-could not be asked, `401` as on every route. Giving a key again replaces the key and makes Ask's resources again.
+20–300 URL-safe characters, `422 anthropic_key_invalid` when Anthropic refuses it, `422 anthropic_billing` when Anthropic
+reports a billing problem during the check, `503 anthropic_unavailable` when it could not be asked, and `401` as on
+every route. Listing models does not confirm that the account can pay for a model call. Giving a key again replaces the
+key and makes Ask's resources again.
 
 `DELETE /account/anthropic-key`: `204`; AI is off for the person again. Signing out of the last phone, being signed out
 by GitHub, and Delete Account drop the key too.
