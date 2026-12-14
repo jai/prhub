@@ -574,7 +574,7 @@ parts:
   box:    { holds: "groundCard, Radius.md, hairline, ToastStyle's shadow, ToastStyle.maxWidth at most", place: "top of each screen's safe area, just under the nav bar, centred, Space.lg from the sides" }
   mark:   { holds: "a spinner while sending; AppIcon.done toneGood, .offline toneWaiting, .problem toneBad" }
   words:  { font: appFootnote semibold, lines: 3, holds: "Submitting review… (Posting comment…), Approved, Changes requested, Comment posted, Saved on this phone…, Review not sent. <why>" }
-  bar:    { holds: "ToastStyle.progressHeight along its foot: the tint easing to ToastStyle.progressWhileSending while it goes, toneGood and full once landed", only: "sending, done" }
+  bar:    { holds: "ToastStyle.progressHeight along its foot, full width and toneGood after GitHub confirms the send", only: "done" }
   retry:  { holds: PRButtonStyle(.secondary), only: failed }
   close:  { holds: AppIcon.close, only: failed }
 states: [sending, waitingForNetwork, done, failed]
