@@ -222,7 +222,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         let ask = app.buttons["pr-ask"].firstMatch
         XCTAssertTrue(waitForHittable(ask))
         ask.tap()
-        let post = app.buttons["pr-ask-review-post"].firstMatch
+        let post = app.buttons["Post review"].firstMatch
         XCTAssertTrue(waitForHittable(post))
         post.tap()
         let done = app.buttons["Done"].firstMatch
@@ -246,17 +246,10 @@ final class PRKitNavigationUITests: PRHubUITestCase {
 
     private func assertIssue162PendingBar(below sheetToolbar: XCUIElement? = nil) {
         let toasts = app.descendants(matching: .any).matching(identifier: "pr-review-toast")
-        func visibleToasts() -> [XCUIElement] {
-            guard let sheetToolbar else {
-                return toasts.allElementsBoundByIndex
-            }
-            return toasts.allElementsBoundByIndex.filter { $0.frame.minY > sheetToolbar.frame.midY }
-        }
-        XCTAssertTrue(waitFor { visibleToasts().count == 1 }, "One approval toast is visible to the user")
-        let visible = visibleToasts()
-        XCTAssertEqual(visible.count, 1)
-        guard let toast = visible.first else {
-            return
+        XCTAssertTrue(waitFor { toasts.count == 1 }, "There is exactly one approval toast")
+        let toast = toasts.firstMatch
+        if let sheetToolbar {
+            XCTAssertGreaterThan(toast.frame.minY, sheetToolbar.frame.midY, "The toast appears inside Ask")
         }
         let words = toast.descendants(matching: .any)["pr-review-toast-words"].firstMatch
         let indicator = toast.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
