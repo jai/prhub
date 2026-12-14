@@ -163,6 +163,13 @@
             case "failed": samples.reviewGeneration[askRef] = .failed
             default: break
             }
+            configureAskSamples(&samples, for: askRef, arguments: arguments)
+            return samples
+        }
+
+        private static func configureAskSamples(
+            _ samples: inout PRSampleSet, for askRef: PullRequestRef, arguments: [String]
+        ) {
             let question = PRAskChat.Message(
                 id: "q1", role: "you", text: "Does the retry button prevent duplicate submissions?", anchor: nil
             )
@@ -201,7 +208,6 @@
                     messages: [proposed], isWorking: false, activity: nil, problem: nil, costCents: nil
                 )
             }
-            return samples
         }
 
         /// The cart PR with the merge details a current Worker sends, including a check that hasn't reported.
