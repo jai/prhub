@@ -191,6 +191,16 @@
             default:
                 break
             }
+            if arguments.contains("-PRHubIssue162ApprovalDraft") {
+                let draft = PRAskDraft(event: .approve, body: "Sample approval note.", comments: [])
+                let proposed = PRAskChat.Message(
+                    id: "approval-fixture", role: "agent", text: "Here is the approval draft.",
+                    anchor: nil, draft: draft
+                )
+                samples.askChats[askRef] = PRAskChat(
+                    messages: [proposed], isWorking: false, activity: nil, problem: nil, costCents: nil
+                )
+            }
             return samples
         }
 
