@@ -85,7 +85,7 @@ struct PRReviewToast: Identifiable, Equatable {
     }
 
     /// The full bar is a confirmation that GitHub accepted the send.
-    var showsProgress: Bool {
+    var showsConfirmationBar: Bool {
         phase == .done
     }
 

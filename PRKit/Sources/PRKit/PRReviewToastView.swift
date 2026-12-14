@@ -1,19 +1,21 @@
+import Foundation
 import PRKitDesign
 import SwiftUI
 
 extension View {
     /// The review's toast on each screen of a PR stack, the list's included: just under the nav bar, never over it, so
     /// Back stays in reach while a review goes (Jai's feedback, build 305).
-    func reviewToast(_ model: PRsModel) -> some View {
-        overlay(alignment: .top) { PRReviewToastView(model: model) }
+    func reviewToast(_ model: PRsModel, playsFeedback: Bool = true) -> some View {
+        overlay(alignment: .top) { PRReviewToastView(model: model, playsFeedback: playsFeedback) }
     }
 }
 
 /// The review's toast at the top of the screen, under the nav bar, over whatever is open: it slides down from under the
-/// bar, spins while awaiting GitHub, and marks success with a green bar before sliding away. A failure stays, with
-/// the reason, Retry and a way to put it away.
+/// bar, shows activity while awaiting GitHub, and marks success with a green bar before sliding away. A failure stays
+/// with the reason, Retry and a way to put it away.
 struct PRReviewToastView: View {
     let model: PRsModel
+    let playsFeedback: Bool
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -26,7 +28,10 @@ struct PRReviewToastView: View {
         }
         .animation(AppMotion.fold, value: model.reviewToast?.id)
         .sensoryFeedback(trigger: model.reviewToast?.phase) { _, phase in
-            switch phase {
+            guard playsFeedback else {
+                return nil
+            }
+            return switch phase {
             case .done: .success
             case .failed: .error
             default: nil
@@ -38,23 +43,18 @@ struct PRReviewToastView: View {
     }
 }
 
-/// One toast: its status, words, buttons and confirmation bar.
+/// One toast: its status, words, buttons and submission bar.
 private struct PRReviewToastBox: View {
     let toast: PRReviewToast
     let model: PRsModel
 
     var body: some View {
         HStack(spacing: Space.sm) {
-            Group {
-                if let icon = toast.icon {
-                    Image(icon)
-                        .foregroundStyle(toast.tone)
-                } else {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-            .contentTransition(.symbolEffect(.replace))
+            Image(toast.icon ?? .done)
+                .foregroundStyle(toast.tone)
+                .opacity(toast.icon == nil ? 0 : 1)
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
             Text(toast.words)
                 .font(.appFootnote.weight(.semibold))
                 .foregroundStyle(Color.ink)
@@ -75,7 +75,13 @@ private struct PRReviewToastBox: View {
         .padding(.horizontal, PRStyle.inset)
         .padding(.vertical, Space.sm)
         .overlay(alignment: .bottom) {
-            if toast.showsProgress {
+            if toast.phase == .sending {
+                ProgressView()
+                    .progressViewStyle(PRReviewActivityBarStyle())
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("Submission in progress")
+                    .accessibilityIdentifier("pr-review-toast-pending-bar")
+            } else if toast.showsConfirmationBar {
                 Color.toneGood
                     .frame(height: ToastStyle.progressHeight)
                     .accessibilityHidden(true)
@@ -95,5 +101,28 @@ private struct PRReviewToastBox: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pr-review-toast")
         .accessibilityAddTraits(.updatesFrequently)
+    }
+}
+
+/// A segment moves along the track without representing how much work GitHub has completed.
+private struct PRReviewActivityBarStyle: ProgressViewStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration _: Configuration) -> some View {
+        TimelineView(.animation(paused: reduceMotion)) { context in
+            GeometryReader { track in
+                let segmentWidth = track.size.width * 0.3
+                let period = 1.6
+                let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: period) / period
+                let position = reduceMotion ? 0.5 : (1 - cos(phase * 2 * .pi)) / 2
+                Color.line.overlay(alignment: .leading) {
+                    Rectangle()
+                        .fill(Color.accentColor)
+                        .frame(width: segmentWidth)
+                        .offset(x: (track.size.width - segmentWidth) * position)
+                }
+            }
+        }
+        .frame(height: ToastStyle.progressHeight)
     }
 }

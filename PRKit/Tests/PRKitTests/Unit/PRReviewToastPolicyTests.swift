@@ -20,10 +20,10 @@ struct PRReviewToastPolicyTests {
         let toast = { (phase: PRReviewToast.Phase) in
             PRReviewToast(ref: ref, write: approve, drafts: [], head: "h", answer: nil, phase: phase) { _, _ in }
         }
-        #expect(!toast(.sending).showsProgress)
-        #expect(toast(.done).showsProgress)
-        #expect(!toast(.waitingForNetwork).showsProgress)
-        #expect(!toast(.failed("no")).showsProgress)
+        #expect(!toast(.sending).showsConfirmationBar)
+        #expect(toast(.done).showsConfirmationBar)
+        #expect(!toast(.waitingForNetwork).showsConfirmationBar)
+        #expect(!toast(.failed("no")).showsConfirmationBar)
     }
 
     @Test func eachKindSaysWhatLanded() {

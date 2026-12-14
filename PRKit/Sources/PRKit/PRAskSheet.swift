@@ -210,6 +210,7 @@ private struct PRAskChatBody: View {
         )
         .background(Color.groundPage)
         .presentedScrollMargins()
+        .reviewToast(session.model, playsFeedback: false)
         // Follows from each send too: a question sets the agent working after the first read has ended.
         .task(id: followKey) {
             await session.followAsk()
