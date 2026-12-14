@@ -51,9 +51,10 @@ edges=$(
   done
 )
 skip=()
-for sha in $(awk '!($1 in cancelled) { cancelled[$2] = 1; skip[$1] = 1; skip[$2] = 1 } END { for (s in skip) print s }' <<< "$edges"); do
+while read -r sha; do
   skip+=(--skip-commit "$sha")
-done
+done < <(awk 'NF == 2 && !($1 in cancelled) { cancelled[$2] = 1; skip[$1] = 1; skip[$2] = 1 }
+  END { for (s in skip) print s }' <<< "$edges")
 
 # --unreleased: bump from the newest release tag. Without it, git-cliff drops a release whose commits are all
 # skipped types (test:, ci:, ...) and, with nothing to bump, prints the release before it: worker-v0.30.0
