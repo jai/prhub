@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jai/feedbackkit",
       "state" : {
-        "revision" : "bd7261369d9be865152471fa9f964692aa085281",
-        "version" : "0.52.0"
+        "revision" : "637253f86b59fd61b8549ff9b9569884753201bf",
+        "version" : "0.52.1"
       }
     }
   ],
