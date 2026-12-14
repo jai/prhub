@@ -203,7 +203,9 @@ Agents read them with Cloudflare's R2 API: list
 (`https://raw.githubusercontent.com/jai/prhub/ci/app-latest/app-latest.json`). Every hour
 `.github/workflows/notify-update-available.yml` runs `release/app-latest.mjs`, which asks App Store Connect for PRHub's
 processed, unexpired builds and writes the file when it changed: `internal` is the newest build internal testers can
-install, `public` the newest the Public group can (after Beta App Review). Never edit it by hand.
+install, `public` the newest the Public group can (after Beta App Review), and `publicPending`, `{version, build, state}`,
+the newest build external testers still wait for, with its TestFlight external state (the Worker ignores it). Never edit
+it by hand.
 
 - The Worker keeps it 10 minutes per isolate and waits at most 1.5 s for it (`worker/src/app-latest.ts`). A failed
   read answers the last one, or leaves `app_latest` out. `APP_LATEST_URL` reads another file (a fork's app); `off` leaves
