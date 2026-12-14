@@ -430,7 +430,7 @@ struct PRsList: View {
             await model.loadMerged(on: effectivePage)
         }
         let outcome = PRListRefreshOutcome(synced, isOnline: model.network.isOnline)
-        await PullHold.wait(since: start) { [refreshWatch] in refreshWatch.isInteracting }
+        await PullHold.wait(since: start) { [refreshWatch] in refreshWatch.scroll }
         model.onEvent(refreshWatch.ended(outcome, rowsBefore: rowsBefore, rowsAfter: model.rows.count))
         Task { @MainActor [refreshWatch, model] in
             try? await Task.sleep(for: PRListRefreshWatch.settle)

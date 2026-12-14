@@ -2,22 +2,22 @@ import SwiftUI
 
 /// When a pull to refresh may end. UIKit leaves a scroll view pulled down when its refresh ends under the finger or a
 /// moment after it began (build 303: a pull that joined a sync already running ended in 127 ms, and the PR list stayed
-/// 139 pt down). So the spinner stays `shortestSpin` at least and until the finger lets go, but no longer than
-/// `longestHold`.
+/// 139 pt down). Keep the spinner up for at least `shortestSpin` and until the scroll view comes to rest.
+/// A pull can still be gliding after the finger lifts. Cap the hold at `longestHold`.
 enum PullHold {
     static let shortestSpin: Duration = .milliseconds(800)
     static let longestHold: Duration = .seconds(10)
 
-    static func mayEnd(after elapsed: Duration, isInteracting: Bool) -> Bool {
-        elapsed >= longestHold || (elapsed >= shortestSpin && !isInteracting)
+    static func mayEnd(after elapsed: Duration, scroll: PRRefreshScrollState) -> Bool {
+        elapsed >= longestHold || (elapsed >= shortestSpin && scroll == .resting)
     }
 
     /// Waits until `mayEnd`, in a task of its own: SwiftUI can cancel a pull's task as the page changes under it, and a
     /// cancelled sleep would end the spinner at once.
     @MainActor
-    static func wait(since start: ContinuousClock.Instant, isInteracting: @escaping @MainActor () -> Bool) async {
+    static func wait(since start: ContinuousClock.Instant, scroll: @escaping @MainActor () -> PRRefreshScrollState) async {
         await Task { @MainActor in
-            while !mayEnd(after: .now - start, isInteracting: isInteracting()) {
+            while !mayEnd(after: .now - start, scroll: scroll()) {
                 try? await Task.sleep(for: .milliseconds(50))
             }
         }.value
@@ -71,7 +71,7 @@ private struct HeldRefreshable: ViewModifier {
         let start = ContinuousClock.now
         report(watch.began(rows: 0))
         let outcome = await Task { @MainActor in await action() }.value
-        await PullHold.wait(since: start) { watch.isInteracting }
+        await PullHold.wait(since: start) { watch.scroll }
         report(watch.ended(outcome, rowsBefore: 0, rowsAfter: 0))
         Task { @MainActor in
             try? await Task.sleep(for: PRListRefreshWatch.settle)
