@@ -8,6 +8,7 @@ import {
   latestChecks,
   listOf,
   policyOf,
+  pullRequest,
   reviewDecisionOf,
   reviewersOf,
   rowStatus,
@@ -18,7 +19,7 @@ import {
   reviewWeek,
 } from "../../src/github.ts";
 import { revisionOf, type Sha } from "../../src/ids.ts";
-import { policyBot, REVIEW_WEEK } from "../support/pr-node.ts";
+import { policyBot, prNode, REVIEW_WEEK } from "../support/pr-node.ts";
 
 const pr = {
   state: "OPEN",
@@ -430,6 +431,25 @@ test("the review week comes from the three SLA vars, and is off when any is unse
 test("without a review week no request is ever due", () => {
   assert.equal(reviewDueAt("2026-11-05T03:00:00Z", null), null);
 });
+
+test.each(["reviewer", "Reviewer"])(
+  "a review row keeps its SLA when the timeline login has different casing (current request: %s)",
+  (currentReviewer) => {
+    const node = prNode({
+      reviewRequests: { nodes: [{ requestedReviewer: { login: currentReviewer } }] },
+      requestEvents: {
+        nodes: [
+          { createdAt: "2026-11-06T03:00:00Z", requestedReviewer: { login: "Reviewer" } },
+          { createdAt: "2026-11-06T08:00:00Z", requestedReviewer: { login: "other-reviewer" } },
+        ],
+      },
+    });
+    const { status } = pullRequest(node as never, "reviewer", false, REVIEW_WEEK, null);
+    assert.equal(status?.list, "review");
+    assert.equal(status.requestedAt, "2026-11-06T03:00:00Z");
+    assert.equal(status.reviewDueAt, "2026-11-09T03:00:00Z");
+  },
+);
 
 test("the latest request of Jai himself starts the clock; a team's request starts none", () => {
   const events = [
