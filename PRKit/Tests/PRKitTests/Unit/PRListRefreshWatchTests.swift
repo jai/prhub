@@ -134,14 +134,25 @@ struct PRListRefreshWatchTests {
     }
 
     @Test func aQuickRefreshSpinsUntilTheShortestSpin() {
-        #expect(!PullHold.mayEnd(after: .milliseconds(127), isInteracting: false))
-        #expect(PullHold.mayEnd(after: PullHold.shortestSpin, isInteracting: false))
+        #expect(!PullHold.mayEnd(after: .milliseconds(127), scroll: .resting))
+        #expect(PullHold.mayEnd(after: PullHold.shortestSpin, scroll: .resting))
     }
 
-    @Test func aRefreshUnderTheFingerWaitsForItToLetGo() {
-        #expect(!PullHold.mayEnd(after: .seconds(2), isInteracting: true))
-        #expect(PullHold.mayEnd(after: .seconds(2), isInteracting: false))
-        #expect(PullHold.mayEnd(after: PullHold.longestHold, isInteracting: true))
+    @Test func aRefreshUnderTheFingerKeepsSpinning() {
+        #expect(!PullHold.mayEnd(after: .seconds(2), scroll: .dragged))
+        #expect(PullHold.mayEnd(after: .seconds(2), scroll: .resting))
+        #expect(PullHold.mayEnd(after: PullHold.longestHold, scroll: .dragged))
+    }
+
+    @Test func aRefreshWaitsForTheListToStopGlidingAfterTheFingerLifts() {
+        let watch = watch()
+        watch.scrolled(to: PRRefreshScrollState(.interacting))
+        watch.scrolled(to: PRRefreshScrollState(.decelerating))
+        #expect(!PullHold.mayEnd(after: .seconds(1), scroll: watch.scroll))
+        #expect(PullHold.mayEnd(after: PullHold.longestHold, scroll: watch.scroll))
+
+        watch.scrolled(to: PRRefreshScrollState(.idle))
+        #expect(PullHold.mayEnd(after: .seconds(1), scroll: watch.scroll))
     }
 
     @Test func goingToTheBackgroundIsReportedOnlyMidRefresh() {
