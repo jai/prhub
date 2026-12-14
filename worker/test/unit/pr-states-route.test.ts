@@ -38,7 +38,10 @@ test("the states come back with the GitHub calls they cost, and a refusal is a 5
 });
 
 test("a states answer GitHub cut off is asked again one PR at a time, not a 500", async () => {
-  const prsOf = (asked: Asked) => fieldsNamed(asked.graphql?.fields ?? [], "pullRequest").length;
+  const prsOf = (asked: Asked) =>
+    fieldsNamed(asked.graphql?.fields ?? [], "pullRequest").filter((pr) =>
+      pr.spreads.includes("State"),
+    ).length;
   const calls = stubFetch((asked) =>
     prsOf(asked) > 1
       ? new Response('{"data":{"r0":{"p0":{"title":"Unterminated')
