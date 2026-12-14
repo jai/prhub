@@ -3,9 +3,6 @@ import XCTest
 /// The Mac's PR list, which no Simulator shows: each PR is a card (DESIGN.md, PR card), and the card under the pointer
 /// lifts its ground. How a lifted card looks is drawn and measured off screen (`PRRowCardRenderingTests`); only a real
 /// pointer over the app's window shows that a card follows it, and that the card is at rest again once it has left.
-///
-/// The card of the PR open beside the list has no test here: the Mac's window is one stack, so no PR is open beside
-/// its list (`PRsList(model:selected: nil)`); that look is the iPad's split view's.
 @MainActor
 final class PRHubMacListUITests: PRHubMacUITestCase {
     /// A PR's line on its card, by its title: on the Mac it is one button, whose label holds the title.

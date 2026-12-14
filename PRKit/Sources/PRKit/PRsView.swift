@@ -11,6 +11,9 @@ struct PRsView: View {
     let launchOptions: PRKitLaunchOptions
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
+    #elseif os(macOS)
+        @Environment(\.showsMacPRListBesideDetail) private var showsMacPRListBesideDetail
+        @State private var macColumns = NavigationSplitViewVisibility.all
     #endif
 
     var body: some View {
@@ -59,12 +62,50 @@ struct PRsView: View {
             } else {
                 stack
             }
+        #elseif os(macOS)
+            if showsMacPRListBesideDetail {
+                macSplit
+            } else {
+                stack
+            }
         #else
             stack
         #endif
     }
 
     #if os(macOS)
+        private var macSplit: some View {
+            NavigationSplitView(columnVisibility: $macColumns) {
+                PRsList(model: model, navigation: navigation, selected: navigation.selected?.ref)
+                    .opensPullRequestLinks(on: .replacing($navigation.routes))
+                    .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
+            } detail: {
+                macStack {
+                    ContentUnavailableView(
+                        "No PR open", systemImage: AppIcon.openPullRequest.symbol,
+                        description: Text("Pick one from the list.")
+                    )
+                    .reviewToast(model)
+                    .showsPullRequests()
+                }
+            }
+            .navigationSplitViewStyle(.balanced)
+            .onChange(of: navigation.showsDiff, initial: true) { _, showsDiff in
+                macColumns = showsDiff ? .detailOnly : .all
+            }
+        }
+
+        private func macStack<Root: View>(@ViewBuilder root: () -> Root) -> some View {
+            TabStack(path: $navigation.macPath, root: root)
+                .opensPullRequestLinks(
+                    on: .routes($navigation.routes),
+                    nextInQueue: { ref in navigation.nextPR(after: ref, fallbackRows: model.rows) },
+                    replaceWithPullRequest: { routes in
+                        withAnimation(AppMotion.swap) { navigation.routes = routes }
+                    }
+                )
+        }
+
         private var macNextPullRequestAction: MacNextPullRequestAction? {
             guard case let .pullRequest(session) = navigation.routes.last,
                   let nextRef = navigation.nextPR(after: session.ref, fallbackRows: model.rows)
@@ -82,14 +123,7 @@ struct PRsView: View {
 
     private var stack: some View {
         #if os(macOS)
-            TabStack(path: $navigation.macPath) { stackRoot }
-                .opensPullRequestLinks(
-                    on: .routes($navigation.routes),
-                    nextInQueue: { ref in navigation.nextPR(after: ref, fallbackRows: model.rows) },
-                    replaceWithPullRequest: { routes in
-                        withAnimation(AppMotion.swap) { navigation.routes = routes }
-                    }
-                )
+            macStack { stackRoot }
         #else
             TabStack(path: $navigation.routes) { stackRoot }
                 .opensPullRequestLinks(
@@ -133,6 +167,19 @@ struct PRsView: View {
     }
 }
 
+#if os(macOS)
+    private extension EnvironmentValues {
+        @Entry var showsMacPRListBesideDetail = false
+    }
+
+    public extension PRKitRoot {
+        /// Keeps the PR list beside the detail in a Mac window that has room for both.
+        func macPRListBesideDetail() -> some View {
+            environment(\.showsMacPRListBesideDetail, true)
+        }
+    }
+#endif
+
 /// The list of PRs: one row per PR, from the file on disk, and a tap opens it.
 struct PRsList: View {
     let model: PRsModel
@@ -160,6 +207,9 @@ struct PRsList: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.duoVerticalToolbarEdge) private var verticalToolbarEdge
     @Environment(\.compactViewport) private var inheritedViewport
+    #if os(macOS)
+        @Environment(\.showsMacPRListBesideDetail) private var showsMacPRListBesideDetail
+    #endif
 
     private var orgFilter: PROrgFilter {
         savedOrgFilter ?? model.orgDefault.filter(owners: model.orgs)
@@ -465,8 +515,11 @@ struct PRsList: View {
             if showsActiveReviewsPage {
                 let activeCount = count(rows(on: .active).count)
                 #if os(macOS)
-                    Text("Active reviews\(activeCount)")
+                    let activeFull = "Active reviews\(activeCount)"
+                    let activeTitle = showsMacPRListBesideDetail && isTight ? "Active\(activeCount)" : activeFull
+                    Text(activeTitle)
                         .monospacedDigit()
+                        .accessibilityLabel(activeFull)
                         .tag(PRListPage.active)
                 #else
                     Text("Active\(activeCount)")
