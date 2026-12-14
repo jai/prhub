@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { type Env, githubLogin } from "./env.ts";
 import {
   contextsOf,
@@ -25,6 +26,13 @@ export const MAX_REFS = 20;
 const REF = /^([\w.-]+)\/([\w.-]+)#(\d+)$/;
 const AUTHOR_LOGIN_MAX = 39;
 const AUTHOR_NAME_MAX = 100;
+const MAX_ASSIGNEES = 20;
+const actorType = z.string().regex(/^[_A-Za-z][_0-9A-Za-z]*$/);
+const assigneePage = z.object({
+  totalCount: z.number().int().nonnegative(),
+  nodes: z.array(z.object({ login: z.string().regex(/^\S+$/) })).max(MAX_ASSIGNEES),
+  pageInfo: z.object({ hasNextPage: z.literal(false) }),
+});
 const FRAGMENT = `fragment State on PullRequest {
   title state isDraft mergeable mergeStateStatus reviewDecision createdAt updatedAt headRefOid
   author { login ... on User { name } }
@@ -38,6 +46,20 @@ const FRAGMENT = `fragment State on PullRequest {
   overall: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   ${PEOPLE_FIELDS}
 }`;
+// Keep metadata on its own PR alias so an error in GitHub's non-null assignees field cannot null the legacy state.
+const METADATA = `fragment StateMetadata on PullRequest {
+  author { __typename }
+  assignees(first: ${MAX_ASSIGNEES}) { totalCount nodes { login } pageInfo { hasNextPage } }
+}`;
+
+type StateAlias = `p${number}`;
+type MetadataAlias = `m${number}`;
+type StateAliases = Map<PrId, [repo: string, state: StateAlias, metadata: MetadataAlias]>;
+
+type MetadataNode = {
+  author?: { __typename?: unknown } | null;
+  assignees?: unknown;
+};
 
 type StateNode = Parameters<typeof verdictOf>[0] &
   Parameters<typeof jaiReview>[0] &
@@ -65,6 +87,8 @@ export interface PrState {
   review: ReviewState;
   author: string | null;
   author_name: string | null;
+  author_type?: string;
+  assignees?: string[];
   created_at: string;
   updated_at: string | null;
   latest_review_at: string | null;
@@ -133,28 +157,32 @@ export function parseRefs(body: unknown): PrId[] | null {
   return parsed.every((ref) => ref !== null) ? parsed.map((ref) => ref.id) : null;
 }
 
-export function statesQuery(refs: PrId[]): { query: string; aliases: Map<PrId, [string, string]> } {
+export function statesQuery(refs: PrId[]): { query: string; aliases: StateAliases } {
   const byRepo = new Map<RepoFullName, { id: PrId; number: number }[]>();
   for (const ref of refs.map(parseRef)) {
     if (ref) {
       byRepo.set(ref.repo, [...(byRepo.get(ref.repo) ?? []), ref]);
     }
   }
-  const aliases = new Map<PrId, [string, string]>();
+  const aliases: StateAliases = new Map();
   const parts = [...byRepo].map(([repo, named], index) => {
     const { owner, name } = repoParts(repo);
     const fields = named.map(({ id, number }, at) => {
-      aliases.set(id, [`r${index}`, `p${at}`]);
-      return `p${at}: pullRequest(number: ${number}) { ...State ${contextsOf(number)} }`;
+      aliases.set(id, [`r${index}`, `p${at}`, `m${at}`]);
+      return `p${at}: pullRequest(number: ${number}) { ...State ${contextsOf(number)} }
+        m${at}: pullRequest(number: ${number}) { ...StateMetadata }`;
     });
     return `r${index}: repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { ${fields.join(" ")} }`;
   });
-  return { query: `query { ${parts.join(" ")} } ${FRAGMENT}`, aliases };
+  return { query: `query { ${parts.join(" ")} } ${FRAGMENT} ${METADATA}`, aliases };
 }
 
 export interface GraphqlAnswer {
-  data?: Record<string, Record<string, StateNode | null> | null> | null;
-  errors?: { type?: string; path?: string[] }[];
+  data?: Record<
+    string,
+    (Record<StateAlias, StateNode | null> & Record<MetadataAlias, MetadataNode | null>) | null
+  > | null;
+  errors?: { type?: string; path?: (string | number)[] | null }[];
 }
 
 export interface StatesAnswer {
@@ -164,24 +192,53 @@ export interface StatesAnswer {
   unanswered: string[];
 }
 
+/** An error without a path can affect any field. Other errors affect only the path they name. */
+function fieldHasError(
+  errors: NonNullable<GraphqlAnswer["errors"]>,
+  field: readonly string[],
+): boolean {
+  return errors.some(({ path }) => {
+    if (!path?.length) return true;
+    return field.slice(0, path.length).every((part, index) => part === path[index]);
+  });
+}
+
 /** What one query's answer says of each ref. */
 export function statesFrom(
   answer: GraphqlAnswer,
-  aliases: Map<PrId, [string, string]>,
+  aliases: StateAliases,
   login: string,
   week: ReviewWeek | null = null,
   people: ReadonlyMap<string, PeopleDecision | null> = new Map(),
 ): StatesAnswer {
+  const errors = answer.errors ?? [];
   const missing = new Set(
-    (answer.errors ?? [])
+    errors
       .filter((error) => error.type === "NOT_FOUND")
       .map((error) => (error.path ?? []).slice(0, 2).join(".")),
   );
   const result: StatesAnswer = { states: {}, unanswered: [] };
-  for (const [ref, [repo, pull]] of aliases) {
+  for (const [ref, [repo, pull, metadata]] of aliases) {
     const node = answer.data?.[repo]?.[pull];
     if (node) {
-      result.states[ref] = stateOf(node, login, week, people.get(ref) ?? null);
+      const state = stateOf(node, login, week, people.get(ref) ?? null);
+      const info = answer.data?.[repo]?.[metadata];
+      const type = actorType.safeParse(info?.author?.__typename);
+      if (type.success && !fieldHasError(errors, [repo, metadata, "author", "__typename"])) {
+        state.author_type = type.data;
+      }
+      const page = assigneePage.safeParse(info?.assignees);
+      if (
+        page.success &&
+        page.data.totalCount === page.data.nodes.length &&
+        !fieldHasError(errors, [repo, metadata, "assignees"])
+      ) {
+        const logins = page.data.nodes.map(({ login }) => login);
+        if (new Set(logins.map((login) => login.toLowerCase())).size === logins.length) {
+          state.assignees = logins;
+        }
+      }
+      result.states[ref] = state;
     } else if (missing.has(repo) || missing.has(`${repo}.${pull}`)) {
       result.states[ref] = null;
     } else {

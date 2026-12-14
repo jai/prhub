@@ -505,12 +505,31 @@ and a copy sent again does not add a comment the unsent review already holds at 
 ### `POST /prs/states`
 
 The threads hub's read of any PRs' state, with `HUB_TOKEN` as a bearer token: `{"refs": ["owner/repo#7", …]}`, 1 to
-20 refs. It answers `{"states": {"owner/repo#7": {…} | null}, "unanswered": […]}`: null for a PR GitHub has not got,
+20 refs. On the hosted Worker, the route uses the existing service delegation and reads with its configured account's
+GitHub grant. It answers `{"states": {"owner/repo#7": {…} | null}, "unanswered": […]}`: null for a PR GitHub has not got,
 and `unanswered` for one GitHub would not answer for. A state holds `title`, `state`, `checks`, `merge`, `review`,
 `author`, `author_name`, `created_at`, `jai_review`, `jai_reviewed_at`, `jai_review_requested` and `review_due_at`.
 `review_due_at` is when Jai's review is due by the SLA (`REVIEW_SLA_*`), ISO 8601 in UTC (`2026-11-09T03:00:00Z`), the
 same time as a review row's `reviewDueAt`. It is null unless `jai_review_requested` is true, when only a team was
 asked, and when the SLA is unset.
+
+Two optional fields describe the people on a returned PR. Both preserve the existing caller's GitHub visibility.
+
+- `author_type` is the GitHub GraphQL actor type as a string, such as `Bot` or `User`. The existing `author` login
+  keeps GitHub's spelling. A client can identify a bot with `author_type === "Bot"`.
+- `assignees` is a list of GitHub login strings with their original spelling. The Worker requests up to 20 in one
+  page and returns the list only when GitHub confirms the page is complete. `[]` means GitHub confirmed no assignees.
+
+Either field may be omitted on legacy responses or when GitHub leaves it unknown. A partial response that affects
+the field, a truncated assignee connection, or a missing or null field leaves it unknown. For example, a bot with
+known assignees includes `{"author":"BuildAgent","author_type":"Bot","assignees":["DevOne"]}`. A user with no
+assignees includes `{"author":"KnownUser","author_type":"User","assignees":[]}`. A legacy response may include
+only `{"author":"BuildAgent"}` among those fields. Clients can keep reading the existing fields and should treat
+absent or null metadata as unknown.
+
+The Worker reads this metadata from GitHub alongside the state, without a separate request or a result cache.
+An error reading the metadata can leave the rest of the PR state available. `updated_at` is GitHub's PR modification
+time. Clients refresh by requesting the same refs again.
 
 The PR index reads them, with its own cache of `.policy.yml` texts and team and org memberships, so a repeat from any
 isolate is a cache hit or a free `304`. Each answer's `Server-Timing: github;desc="github calls";dur=<n>` counts the
