@@ -5,7 +5,7 @@
 #                                 shellcheck, gitleaks
 #   make lint-prkit               SwiftFormat, SwiftLint with the DESIGN.md token rules, typography check, apple-lint, gitleaks
 #   make lint-worker              oxfmt, oxlint, tsc, shellcheck, gitleaks (needs `npm ci` in worker/ and agent/)
-#   make lint-workflows           actionlint
+#   make lint-workflows           actionlint, shellcheck on release/next-candidate.sh
 #   make build-ios                compiles the app for the iOS Simulator and the Mac (lint-ios.yml's build job)
 #   make test-unit-ios            swift test on PRHubUnitTests
 #   make test-integration-ios     swift test on PRHubIntegrationTests: app persistence and Keychain
@@ -97,6 +97,7 @@ lint-worker:
 
 lint-workflows:
 	$(ACTIONLINT)
+	$(SHELLCHECK) release/next-candidate.sh
 
 lint: lint-ios lint-prkit lint-worker lint-workflows
 

@@ -4,7 +4,7 @@ name: lint-workflows
 on:
   push:
     branches: [main]
-    paths: [".github/workflows/**", ".github/actionlint.yaml", "cliff.toml", "release/candidate-version.test.mjs"]
+    paths: [".github/workflows/**", ".github/actionlint.yaml", "cliff.toml", "release/candidate-version.test.mjs", "release/next-candidate.sh", "release/next-candidate.test.mjs"]
   workflow_dispatch:
 
 permissions:
@@ -21,4 +21,4 @@ jobs:
           # make's `mise exec tool@version` asks GitHub with this token, not as the runner's shared IP (60 an hour).
           persist_github_token: true
       - run: make lint-workflows
-      - run: npx --yes --package git-cliff@2.14.2 -c 'node --test release/candidate-version.test.mjs'
+      - run: npx --yes --package git-cliff@2.14.2 -c 'node --test release/candidate-version.test.mjs release/next-candidate.test.mjs'
