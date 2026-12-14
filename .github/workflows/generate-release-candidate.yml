@@ -1,9 +1,9 @@
 # Generate a release candidate for each component (docs/workflow.md): ios, worker and prkit. jai/ci's release-clock
 # starts it every 3 hours, through workflow_dispatch. For each component, git-cliff gets the next version from the
 # conventional commits that change the component's files since its newest release tag (feat: minor, fix or perf: patch,
-# a breaking change: major; nothing else releases), and nothing is cut while those files match that tag
-# (release/next-candidate.sh). The RC tag is rc-<component>-v<version>-<short hash>, on the current head of main,
-# including fixes to its test host. Its push starts release.yml.
+# a breaking change: major; nothing else releases), skipping reverted commits and their reverts; nothing is cut while
+# those files match that tag (release/next-candidate.sh). The RC tag is rc-<component>-v<version>-<short hash>, on
+# the current head of main, including fixes to its test host. Its push starts release.yml.
 name: generate-release-candidate
 
 on:

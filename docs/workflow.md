@@ -62,7 +62,7 @@ A test that first fails at a release candidate escaped the push checks. Its fix 
 
 ## Release order
 
-`generate-release-candidate` tags the current head of `main`. Component paths determine the next version, while the tested source tree includes every current test-host fix. Git-cliff uses `--unreleased` to bump from the newest component release tag even when that tag points to a commit outside the component paths. Nothing is cut while the component paths match that tag (`release/next-candidate.sh`): a change and its revert since the last release count as no change, though git-cliff still counts the change's commit.
+`generate-release-candidate` tags the current head of `main`. Component paths determine the next version, while the tested source tree includes every current test-host fix. Git-cliff uses `--unreleased` to bump from the newest component release tag even when that tag points to a commit outside the component paths. Nothing is cut while the component paths match that tag (`release/next-candidate.sh`), and git-cliff skips each revert since that tag together with the commit it reverts, so a change and its revert bump nothing even after later commits on shared paths such as `Makefile`.
 
 `release` runs the checks of the RC's component in its own run, cheapest first. Lint and unit tests start together; integration waits for its unit tests. On a `prkit` RC, `test-ui-prkit` waits for `lint-prkit`, `test-unit-prkit` and `test-integration-prkit`. On an `ios` RC, `test-ui-ios` and `test-ui-mac` run beside each other after `lint-ios`, `test-unit-ios` and `test-integration-ios` pass, without re-running PRKit's suites. Worker RCs skip all UI workflows. The final `release` job requires every check that ran to pass.
 

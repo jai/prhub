@@ -32,9 +32,9 @@ fi
 # Each revert since the last release cancels the commit it reverts, so that a ci: commit on a shared path (Makefile,
 # .github/workflows) after a change and its revert does not bring the change's bump back. A revert is a commit whose
 # subject starts with "revert" or "Reapply" (git's subject for a revert of a revert); the commits it reverts are the
-# hashes in its message that name a commit since the last release (git revert's "This reverts commit <hash>.", and
-# this repo's "Revert <hash> ..." or "(<hash>)"). Newest first, a revert counts only while nothing newer reverts it:
-# reverting a revert brings the change back.
+# commits since the last release that its message names as git revert does ("This reverts commit <hash>."), as this
+# repo's revert messages do ("Revert <hash> ..."), or in parentheses in its subject. Newest first, a revert counts
+# only while nothing newer reverts it: reverting a revert brings the change back.
 range=HEAD
 if [ -n "$last" ]; then range="$last..HEAD"; fi
 since=$(git rev-list "$range")
@@ -42,10 +42,13 @@ edges=$(
   git log --format='%H %s' "$range" | while read -r sha subject; do
     case $subject in
       [Rr]evert* | Reapply*)
-        for token in $(git log -1 --format=%B "$sha" | grep -oE '\b[0-9a-f]{7,40}\b' || true); do
-          if reverted=$(git rev-parse -q --verify "$token^{commit}" 2> /dev/null) && grep -qx "$reverted" <<< "$since"; then
-            echo "$sha $reverted"
-          fi
+        tokens=$({
+          git log -1 --format=%B "$sha" | grep -oE '[Rr]everts? (commit )?[0-9a-f]{7,40}\b'
+          grep -oE '\([0-9a-f]{7,40}\)' <<< "$subject"
+        } | grep -oE '[0-9a-f]{7,40}' || true)
+        for token in $tokens; do
+          reverted=$(git rev-parse -q --verify "$token^{commit}" 2> /dev/null) || continue
+          if grep -qx "$reverted" <<< "$since"; then echo "$sha $reverted"; fi
         done
         ;;
     esac

@@ -75,6 +75,17 @@ test("jai/prhub#174: reverting the revert brings the change back", (t) => {
   assert.equal(repo.candidate("worker"), `rc-worker-v0.53.1-${head}`);
 });
 
+test("jai/prhub#174: a revert cancels only the commit it names as reverted", (t) => {
+  const repo = fixture(t);
+  repo.commit("fix(ai): explain missing AI summaries (#173)", { "app/Account.swift": "account v2\n" });
+  const reverted = repo.git("rev-parse", "HEAD");
+  const kept = repo.commit("fix(mac): keep the list beside details", { "app/List.swift": "list v2\n" });
+  repo.git("revert", "--no-commit", reverted);
+  repo.git("commit", "--quiet", "-m", `Revert #173\n\nThis reverts commit ${reverted}. ${kept} stays.`);
+  const head = repo.git("rev-parse", "--short", "HEAD");
+  assert.equal(repo.candidate("ios"), `rc-ios-v0.59.5-${head}`);
+});
+
 test("jai/prhub#174: a real change still cuts every component it touches", (t) => {
   const repo = fixture(t);
   const head = repo.commit("fix(ai): explain missing AI summaries (#173)", change);
