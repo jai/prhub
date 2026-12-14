@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths: ["app/**", "PRKit/**", "Package.swift", "Package.resolved", "Makefile", ".github/workflows/test-integration-ios.yml"]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

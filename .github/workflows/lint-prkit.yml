@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths: ["PRKit/**", "Package.swift", "Package.resolved", ".swiftlint.yml", ".apple-lint.json", "apple-lint-baseline.json", "scripts/apple-lint.mjs", ".gitleaks.toml", "Makefile", ".github/workflows/lint-prkit.yml"]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

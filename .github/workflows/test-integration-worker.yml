@@ -10,6 +10,7 @@ on:
     branches: [main]
     paths: ["worker/**", "agent/**", "deploy/hosted/**", "PRKit/Tests/PRContractFixtures/Fixtures/**", "Makefile", ".github/workflows/test-integration-worker.yml"]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

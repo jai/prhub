@@ -9,6 +9,7 @@ on:
     branches: [main]
     paths: ["worker/**", "agent/**", "deploy/hosted/**", "scripts/ask-trace.sh", ".gitleaks.toml", "Makefile", ".github/workflows/lint-worker.yml"]
   workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read
