@@ -24,8 +24,11 @@ jobs:
         with:
           node-version: 24
       - run: node --test release/app-latest.test.mjs
-      - run: node release/app-latest.mjs
+      # Only main writes ci/app-latest: a dispatch on any other branch is a dry run.
+      - run: |
+          if [ "$WRITE" = true ]; then node release/app-latest.mjs; else node release/app-latest.mjs --dry-run; fi
         env:
+          WRITE: ${{ github.ref == 'refs/heads/main' }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}

@@ -5,9 +5,12 @@
 // It asks App Store Connect for PRHub's processed, unexpired builds: `internal` is the newest internal testers can
 // install (every build, as release builds go to the Internal group too), `public` the newest external testers can
 // (the Public group, once Beta App Review approved it). It writes them to app-latest.json on the branch ci/app-latest,
-// which the Workers read (worker/src/app-latest.ts), and only when they changed.
+// which the Workers read (worker/src/app-latest.ts), and only when they changed, with `publicPending`, the build external
+// testers wait for and its state. It logs each recent build's external state, and fails, after writing, when the newest
+// build external testers wait for waits on a person rather than on Apple (stuck()).
 // Needs ASC_KEY_P8 (the .p8 key's PEM text), ASC_KEY_ID and ASC_ISSUER_ID, and, to write, GITHUB_TOKEN with contents
-// write and GITHUB_REPOSITORY. --dry-run prints the file and writes nothing. Exits non-zero only when an API fails.
+// write and GITHUB_REPOSITORY. --dry-run prints the file and writes nothing. Exits non-zero when an API fails or a build
+// is stuck.
 import { createPrivateKey, sign } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
@@ -80,8 +83,10 @@ export async function recentBuilds(request) {
   const query = [
     `filter[app]=${APP_ID}`, "filter[preReleaseVersion.platform]=IOS", "filter[processingState]=VALID",
     "filter[expired]=false", "sort=-uploadedDate",
-    "limit=50", "include=preReleaseVersion,buildBetaDetail", "fields[builds]=version,preReleaseVersion,buildBetaDetail",
+    "limit=50", "include=preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission", "limit[betaGroups]=10",
+    "fields[builds]=version,uploadedDate,preReleaseVersion,buildBetaDetail,betaGroups,betaAppReviewSubmission",
     "fields[preReleaseVersions]=version", "fields[buildBetaDetails]=internalBuildState,externalBuildState",
+    "fields[betaGroups]=name,isInternalGroup", "fields[betaAppReviewSubmissions]=betaReviewState,submittedDate",
   ].join("&");
   const document = await request("GET", `builds?${query}`);
   const included = new Map((document.included ?? []).map((item) => [`${item.type}/${item.id}`, item.attributes]));
@@ -91,13 +96,33 @@ export async function recentBuilds(request) {
   };
   return document.data.map((build) => {
     const detail = related(build, "buildBetaDetail");
+    const review = related(build, "betaAppReviewSubmission");
+    const groups = (build.relationships?.betaGroups?.data ?? [])
+      .map((group) => included.get(`${group.type}/${group.id}`))
+      .filter((group) => group && !group.isInternalGroup)
+      .map((group) => group.name);
     return {
+      id: build.id,
       version: related(build, "preReleaseVersion")?.version ?? null,
       build: build.attributes.version,
       internal: detail?.internalBuildState === AVAILABLE,
       external: detail?.externalBuildState === AVAILABLE,
+      externalState: detail?.externalBuildState ?? null,
+      externalGroups: groups,
+      review: review?.betaReviewState ?? null,
+      submitted: review?.submittedDate ?? null,
+      uploaded: build.attributes.uploadedDate ?? null,
     };
   });
+}
+
+/** One line per build for the job's log: version, number, dates, states and external group names; nothing secret. */
+export function describeBuilds(builds, count = 8) {
+  return builds.slice(0, count).map((build) => [
+    `${build.version} (${build.build})`, `uploaded=${build.uploaded ?? "?"}`, `external=${build.externalState ?? "?"}`,
+    `review=${build.review ?? "none"}`, `submitted=${build.submitted ?? "never"}`,
+    `externalGroups=${build.externalGroups?.length ? build.externalGroups.join("+") : "none"}`,
+  ].join(" "));
 }
 
 /** The newest build by number among those `group` can install: { version, build }, or undefined. */
@@ -108,11 +133,52 @@ function newestOf(builds, group) {
     .map(({ version, build }) => ({ version, build }))[0];
 }
 
-/** The file's text: `{internal?, public?}`, each `{version, build}`, in a fixed order so an unchanged one is equal. */
+/** Builds newer than the public one that external testers cannot install yet, newest first. */
+function waiting(builds) {
+  const published = newestOf(builds, "external");
+  return builds
+    .filter((build) => !build.external && build.version && /^\d+$/.test(build.build))
+    .filter((build) => !published || Number(build.build) > Number(published.build))
+    .sort((a, b) => Number(b.build) - Number(a.build));
+}
+
+/**
+ * The file's text: `{internal?, public?, publicPending?}` in a fixed order so an unchanged one is equal. `publicPending`
+ * is the newest build external testers are still waiting for, `{version, build, state}` with its externalBuildState
+ * (WAITING_FOR_BETA_REVIEW while Apple's Beta App Review has it). The Workers read only `internal` and `public`.
+ */
 export function latestFile(builds) {
   const internal = newestOf(builds, "internal");
   const published = newestOf(builds, "external");
-  return `${JSON.stringify({ ...(internal ? { internal } : {}), ...(published ? { public: published } : {}) }, null, 2)}\n`;
+  const next = waiting(builds)[0];
+  const pending = next && { version: next.version, build: next.build, state: next.externalState ?? "UNKNOWN" };
+  return `${JSON.stringify({
+    ...(internal ? { internal } : {}), ...(published ? { public: published } : {}),
+    ...(pending ? { publicPending: pending } : {}),
+  }, null, 2)}\n`;
+}
+
+/** How long Xcode Cloud gets to send a processed build to Beta App Review before an unsent one counts as stuck. */
+export const SUBMIT_GRACE_MS = 2 * 60 * 60_000;
+
+/**
+ * The newest build external testers wait for, when it will not reach them without a person (jai/prhub#168): Apple
+ * rejected it, or it was never sent to Beta App Review (Apple's limit of six submissions in 24 hours refuses the
+ * submission, and the build stays READY_FOR_BETA_SUBMISSION), or it lacks its export compliance answer. Xcode Cloud
+ * sends every build for review, so an unsent one counts only once SUBMIT_GRACE_MS has passed since its upload. Only
+ * the newest counts: a newer release supersedes a stuck build. Returns one message, or none.
+ */
+export function stuck(builds, now = Date.now()) {
+  const build = waiting(builds)[0];
+  if (!build) return [];
+  const name = `${build.version} (${build.build})`;
+  const state = build.externalState;
+  if (state === "BETA_REJECTED") return [`${name} was rejected by Beta App Review`];
+  const unsent = state === "READY_FOR_BETA_SUBMISSION" || state === "MISSING_EXPORT_COMPLIANCE";
+  const age = now - Date.parse(build.uploaded ?? "");
+  if (!unsent || age < SUBMIT_GRACE_MS) return [];
+  const when = Number.isNaN(age) ? ", upload time unknown" : ` ${Math.round(age / 3_600_000)} h after upload`;
+  return [`${name} is ${state}: it was not sent to Beta App Review${when}`];
 }
 
 /**
@@ -157,13 +223,22 @@ async function main() {
   const request = client({
     keyPEM: process.env.ASC_KEY_P8, keyID: process.env.ASC_KEY_ID, issuerID: process.env.ASC_ISSUER_ID,
   });
-  const text = latestFile(await recentBuilds(request));
+  const builds = await recentBuilds(request);
+  for (const line of describeBuilds(builds)) console.error(line);
+  const text = latestFile(builds);
   if (dryRun) {
     process.stdout.write(text);
-    return;
+  } else {
+    const github = githubClient({ token: process.env.GITHUB_TOKEN, repository: process.env.GITHUB_REPOSITORY });
+    console.log(`${await publish(github, text)}: ${JSON.stringify(JSON.parse(text))}`);
   }
-  const github = githubClient({ token: process.env.GITHUB_TOKEN, repository: process.env.GITHUB_REPOSITORY });
-  console.log(`${await publish(github, text)}: ${JSON.stringify(JSON.parse(text))}`);
+  // After the file is written, so that a stuck build fails the run but never holds back the other builds.
+  const problems = stuck(builds);
+  for (const problem of problems) {
+    console.error(`::error::${problem}. External testers will not get it until a person submits it in App Store `
+      + "Connect or a newer release supersedes it.");
+  }
+  if (problems.length) process.exit(1);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
