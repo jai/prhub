@@ -31,16 +31,17 @@ fi
 
 # Each revert since the last release cancels the commit it reverts, so that a ci: commit on a shared path (Makefile,
 # .github/workflows) after a change and its revert does not bring the change's bump back. A revert is a commit whose
-# subject starts with "revert"; the commits it reverts are the hashes in its message that name a commit since the
-# last release (git revert's "This reverts commit <hash>.", and this repo's "Revert <hash> ..." or "(<hash>)").
-# Newest first, a revert counts only while nothing newer reverts it: reverting a revert brings the change back.
+# subject starts with "revert" or "Reapply" (git's subject for a revert of a revert); the commits it reverts are the
+# hashes in its message that name a commit since the last release (git revert's "This reverts commit <hash>.", and
+# this repo's "Revert <hash> ..." or "(<hash>)"). Newest first, a revert counts only while nothing newer reverts it:
+# reverting a revert brings the change back.
 range=HEAD
 if [ -n "$last" ]; then range="$last..HEAD"; fi
 since=$(git rev-list "$range")
 edges=$(
   git log --format='%H %s' "$range" | while read -r sha subject; do
     case $subject in
-      [Rr]evert*)
+      [Rr]evert* | Reapply*)
         for token in $(git log -1 --format=%B "$sha" | grep -oE '\b[0-9a-f]{7,40}\b' || true); do
           if reverted=$(git rev-parse -q --verify "$token^{commit}" 2> /dev/null) && grep -qx "$reverted" <<< "$since"; then
             echo "$sha $reverted"
