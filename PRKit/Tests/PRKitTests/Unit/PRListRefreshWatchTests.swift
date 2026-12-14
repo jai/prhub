@@ -144,6 +144,17 @@ struct PRListRefreshWatchTests {
         #expect(PullHold.mayEnd(after: PullHold.longestHold, isInteracting: true))
     }
 
+    @Test func aRefreshWaitsForTheListToStopGlidingAfterTheFingerLifts() {
+        let watch = watch()
+        watch.scrolled(to: PRRefreshScrollState(.interacting))
+        watch.scrolled(to: PRRefreshScrollState(.decelerating))
+        #expect(!PullHold.mayEnd(after: .seconds(1), scroll: watch.scroll))
+        #expect(PullHold.mayEnd(after: PullHold.longestHold, scroll: watch.scroll))
+
+        watch.scrolled(to: PRRefreshScrollState(.idle))
+        #expect(PullHold.mayEnd(after: .seconds(1), scroll: watch.scroll))
+    }
+
     @Test func goingToTheBackgroundIsReportedOnlyMidRefresh() {
         let watch = watch()
         #expect(watch.backgrounded() == nil)
@@ -152,5 +163,12 @@ struct PRListRefreshWatchTests {
             Issue.record("not reported")
             return
         }
+    }
+}
+
+// Red-phase adapter only. This is the same mapping the current refresh call sites use.
+private extension PullHold {
+    static func mayEnd(after elapsed: Duration, scroll: PRRefreshScrollState) -> Bool {
+        mayEnd(after: elapsed, isInteracting: scroll == .dragged)
     }
 }
