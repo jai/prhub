@@ -20,10 +20,22 @@ struct PRReviewToastPolicyTests {
         let toast = { (phase: PRReviewToast.Phase) in
             PRReviewToast(ref: ref, write: approve, drafts: [], head: "h", answer: nil, phase: phase) { _, _ in }
         }
-        #expect(!toast(.sending).showsProgress)
-        #expect(toast(.done).showsProgress)
-        #expect(!toast(.waitingForNetwork).showsProgress)
-        #expect(!toast(.failed("no")).showsProgress)
+        #expect(!toast(.sending).showsConfirmationBar)
+        #expect(toast(.done).showsConfirmationBar)
+        #expect(!toast(.waitingForNetwork).showsConfirmationBar)
+        #expect(!toast(.failed("no")).showsConfirmationBar)
+    }
+
+    @Test func issue162PendingSegmentMovesWithoutFillingTheTrack() {
+        let start = PRReviewActivityBarStyle.segment(trackWidth: 100, time: 0, reduceMotion: false)
+        let turnaround = PRReviewActivityBarStyle.segment(trackWidth: 100, time: 0.8, reduceMotion: false)
+        let loop = PRReviewActivityBarStyle.segment(trackWidth: 100, time: 1.6, reduceMotion: false)
+        let stillStart = PRReviewActivityBarStyle.segment(trackWidth: 100, time: 0, reduceMotion: true)
+        let stillTurnaround = PRReviewActivityBarStyle.segment(trackWidth: 100, time: 0.8, reduceMotion: true)
+        #expect(start.width == 30 && turnaround.width == start.width)
+        #expect(start.offset == 0 && turnaround.offset == 70 && loop.offset == start.offset)
+        #expect(stillStart.width == start.width && stillStart.offset == stillTurnaround.offset)
+        #expect(stillStart.offset == 35)
     }
 
     @Test func eachKindSaysWhatLanded() {

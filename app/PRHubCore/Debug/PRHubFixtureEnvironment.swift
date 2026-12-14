@@ -163,6 +163,13 @@
             case "failed": samples.reviewGeneration[askRef] = .failed
             default: break
             }
+            configureAskSamples(&samples, for: askRef, arguments: arguments)
+            return samples
+        }
+
+        private static func configureAskSamples(
+            _ samples: inout PRSampleSet, for askRef: PullRequestRef, arguments: [String]
+        ) {
             let question = PRAskChat.Message(
                 id: "q1", role: "you", text: "Does the retry button prevent duplicate submissions?", anchor: nil
             )
@@ -191,7 +198,16 @@
             default:
                 break
             }
-            return samples
+            if arguments.contains("-PRHubIssue162ApprovalDraft") {
+                let draft = PRAskDraft(event: .approve, body: "Sample approval note.", comments: [])
+                let proposed = PRAskChat.Message(
+                    id: "approval-fixture", role: "agent", text: "Here is the approval draft.",
+                    anchor: nil, draft: draft
+                )
+                samples.askChats[askRef] = PRAskChat(
+                    messages: [proposed], isWorking: false, activity: nil, problem: nil, costCents: nil
+                )
+            }
         }
 
         /// The cart PR with the merge details a current Worker sends, including a check that hasn't reported.

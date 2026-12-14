@@ -572,9 +572,9 @@ purpose: A review on its way after its box closed. It follows the review to GitH
   under the nav bar.
 parts:
   box:    { holds: "groundCard, Radius.md, hairline, ToastStyle's shadow, ToastStyle.maxWidth at most", place: "top of each screen's safe area, just under the nav bar, centred, Space.lg from the sides" }
-  mark:   { holds: "a spinner while sending; AppIcon.done toneGood, .offline toneWaiting, .problem toneBad" }
+  mark:   { holds: "AppIcon.done toneGood, .offline toneWaiting, .problem toneBad" }
   words:  { font: appFootnote semibold, lines: 3, holds: "Submitting review… (Posting comment…), Approved, Changes requested, Comment posted, Saved on this phone…, Review not sent. <why>" }
-  bar:    { holds: "ToastStyle.progressHeight along its foot, full width and toneGood after GitHub confirms the send", only: "done" }
+  bar:    { holds: "ToastStyle.progressHeight along its foot, moving segment while sending, full width and toneGood after GitHub confirms the send", only: "sending, done" }
   retry:  { holds: PRButtonStyle(.secondary), only: failed }
   close:  { holds: AppIcon.close, only: failed }
 states: [sending, waitingForNetwork, done, failed]

@@ -191,7 +191,7 @@
         private func detailPane(queueToggle: QueueToggleMode) -> some View {
             NavigationStack(path: $navigation.detailRoutes) {
                 detailRoot(queueToggle: queueToggle)
-                    .reviewToast(model)
+                    .reviewToast(model, isVisible: navigation.selected?.isShowingAsk != true)
                     .showsPullRequests()
             }
             .readableContentWidth()

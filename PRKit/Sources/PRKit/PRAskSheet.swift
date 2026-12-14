@@ -84,7 +84,7 @@ struct PRAskSheet: View {
             VStack(spacing: 0) {
                 macHeader
                 Divider()
-                PRAskChatBody(session: session)
+                chatWithReviewToast
             }
             .prKitMacTextScaled(defaultStyle: .footnote)
             .frame(minWidth: 560, minHeight: 560)
@@ -95,7 +95,7 @@ struct PRAskSheet: View {
             .onDisappear { session.askSheetClosed() }
         #else
             NavigationStack {
-                PRAskChatBody(session: session)
+                chatWithReviewToast
                     .inlineNavigationTitle()
                     .navigationTitle(Text(verbatim: sheetTitle))
                     .toolbar {
@@ -107,6 +107,11 @@ struct PRAskSheet: View {
             .presentationDetents([.medium, .large])
             .onDisappear { session.askSheetClosed() }
         #endif
+    }
+
+    private var chatWithReviewToast: some View {
+        PRAskChatBody(session: session)
+            .reviewToast(session.model, isPrimaryHost: false)
     }
 
     #if os(macOS)

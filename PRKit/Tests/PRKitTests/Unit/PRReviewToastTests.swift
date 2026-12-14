@@ -71,11 +71,11 @@ struct PRReviewToastTests {
         #expect(kit.model.waiting.isEmpty, "the initial answer wait has ended")
         let pending = try #require(kit.model.reviewToast)
         #expect(pending.phase == .sending, "past the wait it is still sending")
-        #expect(pending.icon == nil, "the sending state uses the indeterminate spinner")
-        #expect(!pending.showsProgress, "a slow response must not leave a partly filled bar")
+        #expect(pending.icon == nil, "sending has no result icon")
+        #expect(!pending.showsConfirmationBar, "a slow response must not show confirmation")
         kit.outboxAnswered(id: host.held.jobs[0].id, data: Self.detail)
         #expect(kit.model.reviewToast?.phase == .done)
-        #expect(kit.model.reviewToast?.showsProgress == true, "only a confirmed send shows the completion bar")
+        #expect(kit.model.reviewToast?.showsConfirmationBar == true, "only a confirmed send shows the completion bar")
         try await passTheDwell()
         try await settle("late landed toast dismissed") { kit.model.reviewToast == nil }
     }

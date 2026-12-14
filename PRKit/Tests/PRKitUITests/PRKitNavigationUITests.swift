@@ -184,6 +184,84 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor(timeout: 20) { words.label == "Approved" }, "review lands and toast says Approved")
     }
 
+    func testIssue162ApprovalShowsAProgressBarWhileSubmitting() {
+        launch(["-PRHubSlowReview"])
+        openCheckout()
+        app.buttons["pr-files-changed"].tap()
+        XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5))
+        submitIssue162Approval()
+        assertIssue162PendingBar()
+    }
+
+    func testIssue162ApprovalWithANoteShowsAProgressBarOnThePRPage() {
+        launch(["-PRHubSlowReview"])
+        openCheckout()
+        submitIssue162Approval(note: "Sample approval note.")
+        assertIssue162PendingBar()
+    }
+
+    func testIssue162ApprovalAfterSwipingToReviewShowsAProgressBar() {
+        launch(["-PRHubSlowReview"])
+        let row = app.staticTexts[checkout]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeRight()
+        let review = app.buttons["pr-swipe-review"].firstMatch
+        XCTAssertTrue(waitForHittable(review))
+        review.tap()
+        assertOnDiffWithKeyLinesOpen()
+        if !isWide {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        }
+        submitIssue162Approval()
+        assertIssue162PendingBar()
+    }
+
+    func testIssue162ApprovalFromTheAskSheetShowsAProgressBarInTheSheet() {
+        launch(["-PRHubSlowReview", "-PRHubIssue162ApprovalDraft"])
+        openCheckout()
+        let ask = app.buttons["pr-ask"].firstMatch
+        XCTAssertTrue(waitForHittable(ask))
+        ask.tap()
+        let post = app.buttons["Post review"].firstMatch
+        XCTAssertTrue(waitForHittable(post))
+        post.tap()
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.exists, "The Ask sheet remains open after posting")
+        assertIssue162PendingBar(below: done)
+    }
+
+    private func submitIssue162Approval(note: String? = nil) {
+        let approve = app.buttons["pr-review-approve"].firstMatch
+        XCTAssertTrue(waitForHittable(approve))
+        approve.tap()
+        let send = app.buttons["inline-composer-send"].firstMatch
+        XCTAssertTrue(waitForHittable(send))
+        if let note {
+            let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            type(note, into: field)
+        }
+        send.tap()
+    }
+
+    private func assertIssue162PendingBar(below sheetToolbar: XCUIElement? = nil) {
+        let toasts = app.descendants(matching: .any).matching(identifier: "pr-review-toast")
+        XCTAssertTrue(waitFor { toasts.count == 1 }, "There is exactly one approval toast")
+        let toast = toasts.firstMatch
+        if let sheetToolbar {
+            XCTAssertGreaterThan(toast.frame.minY, sheetToolbar.frame.midY, "The toast appears inside Ask")
+        }
+        let words = toast.descendants(matching: .any)["pr-review-toast-words"].firstMatch
+        let indicator = toast.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
+        XCTAssertEqual(words.label, "Submitting review…")
+        XCTAssertTrue(indicator.waitForExistence(timeout: 2), "The pending approval has an accessible progress bar")
+        XCTAssertEqual(indicator.label, "Submission in progress")
+        XCTAssertGreaterThan(indicator.frame.height, 0)
+        XCTAssertGreaterThan(indicator.frame.width, indicator.frame.height)
+        XCTAssertGreaterThanOrEqual(indicator.frame.width, toast.frame.width / 2)
+        XCTAssertEqual(words.label, "Submitting review…", "Check the indicator before approval is confirmed")
+    }
+
     func testSwipingARowRightOffersReviewChanges() throws {
         launch()
         let row = app.staticTexts[checkout]
