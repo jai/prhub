@@ -209,6 +209,9 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertTrue(waitForHittable(review))
         review.tap()
         assertOnDiffWithKeyLinesOpen()
+        if !isWide {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+        }
         submitIssue162Approval()
         assertIssue162PendingBar()
     }
@@ -242,17 +245,27 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     }
 
     private func assertIssue162PendingBar(below sheetToolbar: XCUIElement? = nil) {
-        let toast = app.descendants(matching: .any)["pr-review-toast"].firstMatch
+        let toasts = app.descendants(matching: .any).matching(identifier: "pr-review-toast")
+        func visibleToasts() -> [XCUIElement] {
+            guard let sheetToolbar else {
+                return toasts.allElementsBoundByIndex
+            }
+            return toasts.allElementsBoundByIndex.filter { $0.frame.minY > sheetToolbar.frame.midY }
+        }
+        XCTAssertTrue(waitFor { visibleToasts().count == 1 }, "One approval toast is visible to the user")
+        let visible = visibleToasts()
+        XCTAssertEqual(visible.count, 1)
+        guard let toast = visible.first else {
+            return
+        }
         let words = toast.descendants(matching: .any)["pr-review-toast-words"].firstMatch
         let indicator = toast.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
-        XCTAssertTrue(toast.waitForExistence(timeout: 5))
         XCTAssertEqual(words.label, "Submitting review…")
         XCTAssertTrue(indicator.waitForExistence(timeout: 2), "The pending approval has an accessible progress bar")
+        XCTAssertEqual(indicator.label, "Submission in progress")
+        XCTAssertGreaterThan(indicator.frame.height, 0)
         XCTAssertGreaterThan(indicator.frame.width, indicator.frame.height)
         XCTAssertGreaterThanOrEqual(indicator.frame.width, toast.frame.width / 2)
-        if let sheetToolbar {
-            XCTAssertGreaterThan(indicator.frame.minY, sheetToolbar.frame.midY, "The bar is visible below the sheet toolbar")
-        }
         XCTAssertEqual(words.label, "Submitting review…", "Check the indicator before approval is confirmed")
     }
 
