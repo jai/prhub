@@ -6,7 +6,7 @@ PRHub's CI follows Jai's personal CI standard ([personal-ci-standard.md](https:/
 
 - **GitHub-hosted Ubuntu** runs everything that needs no Mac: `lint-ios` and `lint-prkit` (on `ubuntu-24.04`: SwiftLint's Linux build needs libxml2.so.2), `lint-worker`, `lint-workflows`, `test-unit-worker`, `test-integration-worker`, `generate-release-candidate`, the `release` job of `release`, `deploy-worker` and `notify-update-available`. GitHub discards each VM after its job.
 - **GitHub-hosted Macs** (`runs-on: xcode-27`) run the Mac work: `build-ios`, the `swift test` workflows, `test-ui-ios`, `test-ui-prkit` and `test-ui-mac`. GitHub discards each VM after its job (see "Disk use").
-- Only pushes to `main`, RC tags, the clock and a dispatch of `test-ui-mac` or `test-ui-prkit` (on a branch, to prove a change before it lands) start workflows. A push runs the UI tests of the component it changed: `app/**` runs `test-ui-ios` and `test-ui-mac`, `PRKit/**` runs `test-ui-prkit`, on every device, as a release candidate does. Each app or kit runs only its own UI tests (Jai, 2026-12-03). No workflow runs on a pull request, so no fork's code reaches the home lab.
+- Only pushes to `main`, RC tags, the clock and a dispatch (on a branch, to prove a change before it lands) start workflows. Every lint and test workflow that a push to `main` runs can also be dispatched (see "Lanes before a merge"). A push runs the UI tests of the component it changed: `app/**` runs `test-ui-ios` and `test-ui-mac`, `PRKit/**` runs `test-ui-prkit`, on every device, as a release candidate does. Each app or kit runs only its own UI tests (Jai, 2026-12-03). No workflow runs on a pull request, so no fork's code reaches the home lab.
 - **This repo is public, so every job runs on GitHub's runners, never on Jai's Macs** (Jai, 2026-11-25). That includes the Mac UI tests, which control the screen of the Mac they run on.
 
 ## Components
@@ -59,6 +59,10 @@ Each test workflow runs one test layer of one component. Each push workflow runs
 `scripts/test_pyramid.py` (the same file in each personal repo) counts each component's tests per layer from `test-layers.json`, which maps every test folder to the runner and layer it runs in. Each component's lint fails when a layer gets more tests than a lower one beyond the gaps recorded in its `baseline`, or when a file declares tests that no suite owns. `python3 -I scripts/test_pyramid.py count --files` lists the counts; `suspects` lists files that may sit in the wrong layer; `baseline` records a gap that shrank.
 
 A test that first fails at a release candidate escaped the push checks. Its fix commit carries the trailer `RC-Escape: <TestClass/testMethod>`, adds a test in a lower layer that fails without the fix: a push runs its component's whole UI suite, so there is no selection file to change. Lint checks each such commit of the push (`escapes`).
+
+## Lanes before a merge
+
+A merge runs on `main` every workflow whose push filter matches its diff, so those are the lanes to pass on the branch first. `node release/pr-lanes.mjs <base> <head>` lists them from each workflow's own `on.push` filter, never from a typed list; `--dispatch <branch>` also starts each one on the branch with `gh workflow run`, and starts none unless every lane is a `test-*` or `lint-*` workflow with `workflow_dispatch`. A filter it cannot read fails the run instead of dropping a lane. `release/pr-lanes.test.mjs` (in `lint-workflows`) fails when a lane that a push to `main` runs has no `workflow_dispatch`. Why: #173 merged after six hand-picked lanes passed, but `test-ui-ios`, which could not be dispatched, failed on `main` (jai/prhub#168). Jai, 2026-12-14.
 
 ## Release order
 
