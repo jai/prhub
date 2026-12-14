@@ -1,19 +1,20 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-// release/next-candidate.sh with generate-release-candidate.yml's component paths, on a fixture repo. Needs git-cliff
-// on PATH (lint-workflows.yml runs it under `npx --package git-cliff@2.14.2`).
+// release/next-candidate.sh with generate-release-candidate.yml's component tags and paths, on a fixture repo. Needs
+// git-cliff on PATH (lint-workflows.yml runs it under `npx --package git-cliff@2.14.2`).
 const script = fileURLToPath(new URL("next-candidate.sh", import.meta.url));
-const components = {
-  ios: ["ios-v", "app", "PRKit", "Package.swift", "Package.resolved", "Makefile", ".github/workflows", "cliff.toml"],
-  prkit: ["v", "PRKit", "Package.swift", "Package.resolved", "Makefile", ".github/workflows", "cliff.toml"],
-  worker: ["worker-v", "worker", "agent", "Makefile", ".github/workflows", "cliff.toml"],
-};
+const workflow = readFileSync(new URL("../.github/workflows/generate-release-candidate.yml", import.meta.url), "utf8");
+const components = Object.fromEntries(
+  [...workflow.matchAll(/- component: (\w+)\n\s+tag: (\S+)\n\s+paths: (.+)\n/g)]
+    .map(([, component, tag, paths]) => [component, [tag, ...paths.trim().split(/\s+/)]]),
+);
+assert.deepEqual(Object.keys(components).sort(), ["ios", "prkit", "worker"]);
 
 function fixture(t) {
   const cwd = mkdtempSync(join(tmpdir(), "next-candidate-"));
@@ -34,7 +35,7 @@ function fixture(t) {
     return git("rev-parse", "--short", "HEAD");
   };
   const candidate = (component) => execFileSync("bash", [script, component, ...components[component]], {
-    cwd, encoding: "utf8", env: { ...process.env, GIT_CLIFF: "git-cliff" }, stdio: ["ignore", "pipe", "ignore"],
+    cwd, encoding: "utf8", env: { ...process.env, GIT_CLIFF: "git-cliff" }, stdio: ["ignore", "pipe", "inherit"],
   }).trim();
   commit("fix: last release", {
     "app/Account.swift": "account v1\n",
@@ -54,6 +55,24 @@ test("jai/prhub#174: a change and its revert since the last release cut nothing"
   repo.commit("fix(ai): explain missing AI summaries (#173)", change);
   repo.git("revert", "--no-edit", "HEAD");
   for (const component of ["ios", "prkit", "worker"]) assert.equal(repo.candidate(component), "", component);
+});
+
+test("jai/prhub#174: a ci: commit on a shared path after a change and its revert cuts nothing", (t) => {
+  const repo = fixture(t);
+  repo.commit("fix(ai): explain missing AI summaries (#173)", change);
+  repo.git("revert", "--no-edit", "HEAD");
+  repo.commit("ci(release): cut no candidate while a component matches its last release", { Makefile: "lint:\n" });
+  for (const component of ["ios", "prkit", "worker"]) assert.equal(repo.candidate(component), "", component);
+});
+
+test("jai/prhub#174: reverting the revert brings the change back", (t) => {
+  const repo = fixture(t);
+  repo.commit("fix(ai): explain missing AI summaries (#173)", change);
+  repo.git("revert", "--no-edit", "HEAD");
+  repo.git("revert", "--no-edit", "HEAD");
+  const head = repo.git("rev-parse", "--short", "HEAD");
+  assert.equal(repo.candidate("ios"), `rc-ios-v0.59.5-${head}`);
+  assert.equal(repo.candidate("worker"), `rc-worker-v0.53.1-${head}`);
 });
 
 test("jai/prhub#174: a real change still cuts every component it touches", (t) => {

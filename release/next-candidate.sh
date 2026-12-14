@@ -14,24 +14,52 @@ prefix=$2
 shift 2
 paths=("$@")
 read -ra cliff <<< "${GIT_CLIFF:-npx --yes git-cliff@2.14.2}"
-config="$(cd "$(dirname "$0")/.." && pwd)/cliff.toml"
+config="$(dirname "$0")/../cliff.toml"
 
 include=()
 for path in "${paths[@]}"; do
   if [ -d "$path" ]; then include+=(--include-path "$path/**"); else include+=(--include-path "$path"); fi
 done
 pattern="^${prefix}[0-9]+\.[0-9]+\.[0-9]+$"
-last=$(git tag --list "${prefix}*" --sort=-v:refname | awk -v p="$pattern" '$0 ~ p { print; exit }')
+last=$(git tag --list "${prefix}*" --sort=-v:refname | awk -v p="$pattern" '$0 ~ p && !found { print; found = 1 }')
 # Content, not commits: a change and its revert leave the component as it was released, but git-cliff still counts
 # the change (the revert is not a conventional commit) and would bump to a release identical to the last one (#174).
 if [ -n "$last" ] && git diff --quiet "$last" HEAD -- "${paths[@]}"; then
   echo "nothing cut: $component is unchanged since $last" >&2
   exit 0
 fi
+
+# Each revert since the last release cancels the commit it reverts, so that a ci: commit on a shared path (Makefile,
+# .github/workflows) after a change and its revert does not bring the change's bump back. A revert is a commit whose
+# subject starts with "revert"; the commits it reverts are the hashes in its message that name a commit since the
+# last release (git revert's "This reverts commit <hash>.", and this repo's "Revert <hash> ..." or "(<hash>)").
+# Newest first, a revert counts only while nothing newer reverts it: reverting a revert brings the change back.
+range=HEAD
+if [ -n "$last" ]; then range="$last..HEAD"; fi
+since=$(git rev-list "$range")
+edges=$(
+  git log --format='%H %s' "$range" | while read -r sha subject; do
+    case $subject in
+      [Rr]evert*)
+        for token in $(git log -1 --format=%B "$sha" | grep -oE '\b[0-9a-f]{7,40}\b' || true); do
+          if reverted=$(git rev-parse -q --verify "$token^{commit}" 2> /dev/null) && grep -qx "$reverted" <<< "$since"; then
+            echo "$sha $reverted"
+          fi
+        done
+        ;;
+    esac
+  done
+)
+skip=()
+for sha in $(awk '!($1 in cancelled) { cancelled[$2] = 1; skip[$1] = 1; skip[$2] = 1 } END { for (s in skip) print s }' <<< "$edges"); do
+  skip+=(--skip-commit "$sha")
+done
+
 # --unreleased: bump from the newest release tag. Without it, git-cliff drops a release whose commits are all
 # skipped types (test:, ci:, ...) and, with nothing to bump, prints the release before it: worker-v0.30.0
 # after worker-v0.30.1, so an RC with a version that was released already.
-next=$("${cliff[@]}" --config "$config" --unreleased --bumped-version --tag-pattern "$pattern" "${include[@]}")
+next=$("${cliff[@]}" --config "$config" --unreleased --bumped-version --tag-pattern "$pattern" "${include[@]}" \
+  ${skip[@]+"${skip[@]}"})
 if [ "$next" = "$last" ]; then
   echo "nothing cut: no feat, fix, perf or breaking change in $component since $last" >&2
   exit 0
