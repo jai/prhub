@@ -17,6 +17,7 @@
     ///   Settings. The App is installed on `octocat`, on two of acme's repos and, suspended, on initech; with
     ///   `-PRHubInstallations none` on no account, and with `-PRHubInstallations onReturn` on `octocat` alone until the
     ///   app leaves the foreground (as for GitHub), and on acme too when it comes back.
+    ///   With `-PRHubAskSetupDenied`, saving a key enables Key lines and Rewrite while Ask shows why it is off.
     /// - `-PRHubPaired`: the PRs and Settings over the sample PRs as if paired, every AI feature on. With `-PRHubSettings`
     ///   it opens on Settings; with `-PRHubLongDiff` For review starts with a PR whose one file is longer than the screen,
     ///   for the diff's bars; with `-PRHubLongLines` it starts with a PR of lines too long for any screen
@@ -384,7 +385,7 @@
                 setAnthropicKey: { _ in
                     try await Task.sleep(for: .milliseconds(600))
                     state.setKey(true)
-                    return .init(anthropicKey: true, askAI: true, askProblem: nil)
+                    return .init(anthropicKey: true, askAI: state.askProblem == nil, askProblem: state.askProblem)
                 },
                 removeAnthropicKey: { state.setKey(false) },
                 setLinearKey: { _ in state.setLinearKey(true) },
@@ -399,8 +400,13 @@
                 fetchConfig: { fresh in state.config(fresh: fresh) }, forgetSecret: {}, defaults: defaults, build: build,
                 usage: UsageAnalytics(hasProject: false, sink: nil, defaults: defaults), hosted: hosted
             )
-            let samples: PRSampleSet = arguments.contains("-PRHubHostedEmpty")
-                ? PRSampleSet(samples: [], mergedReviewed: [], mergedMine: [], answersOnPhone: true) : .prHub
+            let samples: PRSampleSet = if arguments.contains("-PRHubHostedEmpty") {
+                PRSampleSet(samples: [], mergedReviewed: [], mergedMine: [], answersOnPhone: true)
+            } else if arguments.contains("-PRHubAskSetupDenied") {
+                Self.uncachedReviewSamples
+            } else {
+                .prHub
+            }
             let environment = PRHubEnvironment(
                 connection: connection, storage: resources.storage(sampleConfiguration: resources.sampleDefaults),
                 alertPermission: resources.alertPermission(), samples: samples, usage: usage(resources.defaults),
@@ -408,6 +414,22 @@
             )
             resources.isolateAlerts(in: environment)
             return environment
+        }
+
+        private static var uncachedReviewSamples: PRSampleSet {
+            let samples = PRSampleSet.prHub
+            let uncached = samples.samples.map { sample in
+                var row = sample.row
+                row.keyLines = nil
+                return PRSampleSet.Sample(
+                    row: row, detail: sample.detail, diff: sample.diff, keyLines: sample.keyLines,
+                    changeRequestCheck: sample.changeRequestCheck, files: sample.files
+                )
+            }
+            return PRSampleSet(
+                samples: uncached, mergedReviewed: samples.mergedReviewed, mergedMine: samples.mergedMine,
+                answersOnPhone: true
+            )
         }
     }
 
@@ -437,9 +459,14 @@
         }
 
         private let state: Mutex<State>
+        let askProblem: String?
 
         /// `-PRHubSignedOut` and `-PRHubInstallations`; the Anthropic key starts unset.
         init(arguments: [String]) {
+            askProblem = arguments.contains("-PRHubAskSetupDenied")
+                ? "Anthropic denied this key access to Claude Managed Agents. Ask your Anthropic admin for access, "
+                + "then save the key again. Key lines still work."
+                : nil
             state = Mutex(State(
                 signedOut: arguments.contains("-PRHubSignedOut"), anthropicKey: false,
                 installations: Installations(UserDefaults.standard.string(forKey: "PRHubInstallations"))
@@ -482,7 +509,11 @@
                 }
                 return state
             }
-            let ai: Set<DeviceFeature> = now.anthropicKey ? [.keyLines, .rewrite, .askAI] : []
+            let problem = now.anthropicKey ? askProblem : nil
+            var ai: Set<DeviceFeature> = now.anthropicKey ? [.keyLines, .rewrite] : []
+            if now.anthropicKey, problem == nil {
+                ai.insert(.askAI)
+            }
             return DeviceConfig(
                 features: ai.union([.push, .webhooks, .search]), login: PRSampleSet.prHubLogin, hosted: true,
                 account: DeviceConfig.Account(
@@ -490,8 +521,8 @@
                     anthropicKey: now.anthropicKey, reason: now.signedOut ? "revoked" : nil, linearKey: now.linearKey
                 ),
                 installations: now.signedOut ? nil : Self.installations(now),
-                ai: now.anthropicKey ? DeviceConfig.AIModels(features: .init(ask: .sampleAsk)) : nil,
-                aiKeyRequired: !now.signedOut && !now.anthropicKey
+                ai: ai.contains(.askAI) ? DeviceConfig.AIModels(features: .init(ask: .sampleAsk)) : nil,
+                aiKeyRequired: !now.signedOut && !now.anthropicKey, askSetupProblem: now.signedOut ? nil : problem
             )
         }
 

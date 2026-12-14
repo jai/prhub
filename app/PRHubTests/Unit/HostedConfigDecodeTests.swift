@@ -3,6 +3,27 @@ import Foundation
 import Testing
 
 struct HostedConfigDecodeTests {
+    @MainActor @Test(arguments: [
+        "Ask AI setup didn't finish. Save your Anthropic API key again in Settings > AI.",
+        "Anthropic denied this key access to Claude Managed Agents. Ask your Anthropic admin for access.",
+        "Ask AI can't use a workspace with zero data retention.",
+        "PR Hub's GitHub App isn't configured for Ask AI. Contact PR Hub support.",
+        "Anthropic says this account has a billing or credit problem.",
+    ])
+    func issue168AskSetupProblemReachesThePRHostAfterReload(_ problem: String) throws {
+        let config = try JSONDecoder().decode(DeviceConfig.self, from: Data(#"""
+        {"hosted":true,"account":{"state":"signed_in","anthropic_key":true},
+         "features":{"key_lines":true,"ask_ai":false},"ask_problem":"\#(problem)"}
+        """#.utf8))
+        let reloaded = try JSONDecoder().decode(DeviceConfig.self, from: JSONEncoder().encode(config))
+        #expect(reloaded.askSetupProblem == problem)
+        let host = PRHubPRHost.configuration(reloaded)
+        #expect(host.askSetupProblem == problem)
+        #expect(host.keyLinesOnDemand)
+        #expect(host.isOn(.keyLines))
+        #expect(!host.isOn(.askAI))
+    }
+
     @Test func readsTheHostedWorkersAccount() throws {
         let config = try JSONDecoder().decode(DeviceConfig.self, from: Data("""
         {"features":{"key_lines":true,"rewrite":true,"push":true},"login":"octocat","hosted":true,

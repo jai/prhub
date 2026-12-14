@@ -14,12 +14,4 @@ final class PRHubOpenLinkUITests: PRHubUITestCase {
         XCTAssertTrue(app.navigationBars["acme/web#412"].exists, "the requested PR's detail, not its list row")
         recordScreenshot("handoff-requested-pr")
     }
-
-    private func handoff(_ target: String) throws -> URL {
-        var parts = URLComponents()
-        parts.scheme = "prhub-pr"
-        parts.host = "open"
-        parts.queryItems = [URLQueryItem(name: "url", value: target)]
-        return try XCTUnwrap(parts.url)
-    }
 }

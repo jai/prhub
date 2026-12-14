@@ -73,6 +73,10 @@ extension PRSession {
         model.configuration.isOn(.askAI)
     }
 
+    var askSetupProblem: String? {
+        offersAsk ? nil : model.configuration.askSetupProblem
+    }
+
     /// Your standing review, which the review bar shows as chosen.
     var yourReview: PRJaiReview? {
         model.yourReview(on: ref)

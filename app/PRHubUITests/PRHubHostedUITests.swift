@@ -47,6 +47,38 @@ final class PRHubHostedUITests: PRHubUITestCase {
         XCTAssertTrue(signIn.waitForExistence(timeout: 10), "back on onboarding, with nothing kept")
     }
 
+    func testIssue168SettingsAndAskShowWhyManagedAgentsIsUnavailable() throws {
+        app.launch(["-PRHubHosted", "-PRHubSettings", "-PRHubAskSetupDenied"], appearance: .light)
+        let field = app.secureTextFields["prhub-anthropic-key-field"]
+        XCTAssertTrue(app.scrollSettings(to: field))
+        type("key-0123456789abcdefghij", into: field)
+        app.buttons["prhub-anthropic-key-save"].tap()
+
+        let settingsProblem = app.descendants(matching: .any)["prhub-ask-setup-problem"].firstMatch
+        XCTAssertTrue(settingsProblem.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.scrollSettings(to: settingsProblem))
+        XCTAssertTrue(settingsProblem.label.contains("Claude Managed Agents"))
+        XCTAssertEqual(app.buttons["prhub-anthropic-key-save"].label, "Replace key")
+        recordScreenshot("issue-168-settings-ask-setup")
+
+        try XCUIDevice.shared.system.open(handoff("https://github.com/acme/web/pull/412"))
+        let ask = app.buttons["pr-ask"].firstMatch
+        XCTAssertTrue(ask.waitForExistence(timeout: 10))
+        let generate = app.buttons["pr-review-generate"]
+        XCTAssertTrue(app.reveal(generate))
+        XCTAssertTrue(app.staticTexts["pr-review-status"].label.contains("Anthropic credits"))
+        recordScreenshot("issue-168-key-lines-on-demand")
+        generate.tap()
+        let summary = app.descendants(matching: .any)["key-lines-summary-risk"].firstMatch
+        XCTAssertTrue(summary.waitForExistence(timeout: 5))
+
+        ask.tap()
+        let askProblem = app.staticTexts["pr-ask-setup-problem"]
+        XCTAssertTrue(askProblem.waitForExistence(timeout: 5))
+        XCTAssertTrue(askProblem.label.contains("Ask your Anthropic admin"))
+        recordScreenshot("issue-168-ask-setup")
+    }
+
     func testANewInstallShowsWhenTheAppComesBackFromGitHub() {
         app.launchArguments = ["-PRHubHosted", "-PRHubSettings", "-PRHubInstallations", "onReturn"]
         app.launch()
@@ -82,6 +114,4 @@ final class PRHubHostedUITests: PRHubUITestCase {
         let install = app.descendants(matching: .any)["github-access-add-account"]
         XCTAssertEqual(install.label, "Install PRHub App on your orgs")
     }
-
-    // A picture for the test's result.
 }

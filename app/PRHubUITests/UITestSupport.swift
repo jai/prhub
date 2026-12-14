@@ -68,6 +68,15 @@ class PRHubUITestCase: XCTestCase {
         field.typeText(text)
     }
 
+    /// The `prhub-pr://open` link another app uses to hand `target` (a PR's GitHub URL) to PRHub.
+    func handoff(_ target: String) throws -> URL {
+        var parts = URLComponents()
+        parts.scheme = "prhub-pr"
+        parts.host = "open"
+        parts.queryItems = [URLQueryItem(name: "url", value: target)]
+        return try XCTUnwrap(parts.url)
+    }
+
     /// A picture of the screen, kept in the test's result bundle.
     func recordScreenshot(_ name: String) {
         let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())

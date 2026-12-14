@@ -61,7 +61,9 @@ final class PRHubPRHost: PRKitHost {
             },
             keyLinesHint: needsAIKey ? anthropicKeyHint : nil,
             askModels: config?.ai?.features.ask,
-            aiSettingsURL: needsAIKey ? PRHubBuild.aiSettingsURL : nil
+            aiSettingsURL: needsAIKey ? PRHubBuild.aiSettingsURL : nil,
+            askSetupProblem: config?.askSetupProblem,
+            keyLinesOnDemand: config?.hosted == true && config?.account?.anthropicKey == true
         )
     }
 

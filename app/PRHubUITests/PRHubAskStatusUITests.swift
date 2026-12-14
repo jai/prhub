@@ -125,12 +125,4 @@ final class PRHubAskStatusUITests: PRHubUITestCase {
             "PR without Ask chat shows no lower status bar"
         )
     }
-
-    private func handoff(_ target: String) throws -> URL {
-        var parts = URLComponents()
-        parts.scheme = "prhub-pr"
-        parts.host = "open"
-        parts.queryItems = [URLQueryItem(name: "url", value: target)]
-        return try XCTUnwrap(parts.url)
-    }
 }

@@ -6,7 +6,9 @@ import { createHash } from "node:crypto";
 import Anthropic from "@anthropic-ai/sdk";
 import { test, vi } from "vitest";
 import { userIdOf } from "../../src/account-core.ts";
-import { deviceConfig } from "../../src/config.ts";
+import { askSetupProblem, type AskSetupCode } from "../../src/ai-problem.ts";
+import { checkAnthropicKey, createAskResources } from "../../src/ask-setup.ts";
+import { deviceConfig, hostedAiSetupMessage } from "../../src/config.ts";
 import type { Env } from "../../src/env.ts";
 import {
   authenticate,
@@ -19,6 +21,7 @@ import { parseRepoFullName, type RepoFullName } from "../../src/ids.ts";
 import type { InstallationAccount } from "../../src/installations.ts";
 import { gitHubReserveOf, parseLimits, WorkerMode } from "../../src/limits.ts";
 import { pkceChallengeOf, randomToken } from "../../src/token-crypto.ts";
+import { stubFetch } from "../support/fake-fetch.ts";
 import {
   ALICE,
   APP,
@@ -762,6 +765,163 @@ test("login reconciles user org memberships against installed orgs even when /us
 
 const ALICE_KEY = "alice-anthropic-key-0123456789";
 
+test.each([
+  [null, "ask_github_app_missing", /PR Hub.*GitHub App.*contact PR Hub support/i],
+  [401, "ask_setup_incomplete", /setup didn't finish.*save.*key again/i],
+  [403, "ask_managed_agents_denied", /Managed Agents.*ask.*admin.*Key lines still work/i],
+  [404, "ask_managed_agents_denied", /Managed Agents.*ask.*admin.*Key lines still work/i],
+  [
+    400,
+    "ask_zero_data_retention",
+    /zero data retention.*workspace your organization allows.*Key lines still work/i,
+  ],
+  [503, "ask_setup_incomplete", /setup didn't finish.*save.*key again/i],
+] as const)("testIssue168AskSetupNamesAndKeepsTheCause (%s)", async (status, code, message) => {
+  const { world, alice } = await twoOrgs(
+    status === null ? {} : { GITHUB_APP_ID: "123", GITHUB_APP_PRIVATE_KEY: "pem" },
+  );
+  world.anthropic.valid.add(ALICE_KEY);
+  if (status !== null) {
+    const words = status === 400 ? "Zero Data Retention is enabled" : "Provisioning failed";
+    world.services.anthropic.provisionAsk = createAskResources;
+    stubFetch(({ url }) => {
+      const path = new URL(url).pathname;
+      if (path === "/v1/agents") {
+        return Response.json({ error: { message: `${words}: ${ALICE_KEY}` } }, { status });
+      }
+      assert.match(path, /^\/v1\/(?:environments|vaults)(?:\/|$)/);
+      return Response.json({ id: "test-resource" });
+    });
+  }
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const saved = await world.route("/account/anthropic-key", {
+    method: "PUT",
+    body: JSON.stringify({ key: ALICE_KEY }),
+    ...bearer(alice),
+  });
+  assert.equal(saved.status, 200);
+  const result = (await saved.json()) as { ask_problem: string };
+  assert.match(result.ask_problem, message);
+  const auth = await authenticate(
+    new Request(`${ORIGIN}/device/config`, bearer(alice)),
+    world.workerEnv,
+    world.services,
+  );
+  assert.ok("env" in auth);
+  assert.equal(hostedAiSetupMessage(auth.env), result.ask_problem);
+  assert.equal(deviceConfig(auth.env, "alice").ask_problem, result.ask_problem);
+  assert.equal(deviceConfig(auth.env, "alice").features.key_lines, true);
+  assert.ok(log.mock.calls.some(([event, body]) => event === "ai_problem" && body.code === code));
+  assert.doesNotMatch(JSON.stringify([result, log.mock.calls]), new RegExp(ALICE_KEY));
+});
+
+test.each([
+  { name: "legacy key without Ask resources", ask: null, code: undefined },
+  { name: "unknown cause from a newer Worker", ask: null, code: "future_code" },
+  { name: "legacy key with Ask resources", ask: ASK_RESOURCES, code: undefined },
+])("testIssue168ReadsStoredAIRecords ($name)", async ({ ask, code }) => {
+  const { world, alice } = await twoOrgs({ GITHUB_APP_ID: "123", GITHUB_APP_PRIVATE_KEY: "pem" });
+  assert.ok(await world.services.account(String(ALICE.id)).setAnthropicKey(ALICE_KEY, ask));
+  const store = world.stores.get(String(ALICE.id));
+  assert.ok(store);
+  const original = await store.get<{ anthropic_key: string }>("ai");
+  assert.ok(original);
+  const record = {
+    anthropic_key: original.anthropic_key,
+    ask,
+    ...(code === undefined ? {} : { ask_setup_code: code }),
+  };
+  await store.put("ai", record);
+
+  const auth = await authenticate(
+    new Request(`${ORIGIN}/device/config`, bearer(alice)),
+    world.workerEnv,
+    world.services,
+  );
+  assert.ok("env" in auth);
+  const config = deviceConfig(auth.env, "alice");
+  assert.equal(config.features.key_lines, true);
+  assert.equal(config.features.ask_ai, ask !== null);
+  assert.equal(config.ask_problem, ask ? undefined : askSetupProblem("ask_setup_incomplete").error);
+  assert.deepEqual(await store.get("ai"), record);
+});
+
+test.each(["replace", "delete"] as const)(
+  "testIssue168ClearsAStoredCauseWhenTheKeyChanges (%s)",
+  async (action) => {
+    const { world, alice } = await twoOrgs({ GITHUB_APP_ID: "123", GITHUB_APP_PRIVATE_KEY: "pem" });
+    const account = world.services.account(String(ALICE.id));
+    assert.ok(await account.setAnthropicKey(ALICE_KEY, null, "ask_managed_agents_denied"));
+    const store = world.stores.get(String(ALICE.id));
+    assert.ok(store);
+    const old = await store.get<{ ask_setup_code?: string; anthropic_key: string }>("ai");
+    assert.equal(old?.ask_setup_code, "ask_managed_agents_denied");
+    const key = "replacement-anthropic-key-012345";
+    world.anthropic.valid.add(key);
+    const result = await world.route("/account/anthropic-key", {
+      method: action === "replace" ? "PUT" : "DELETE",
+      ...(action === "replace" ? { body: JSON.stringify({ key }) } : {}),
+      ...bearer(alice),
+    });
+    const updated = await store.get<{ ask_setup_code?: string; anthropic_key: string } | null>(
+      "ai",
+    );
+    if (action === "replace") {
+      assert.deepEqual(await result.json(), { anthropic_key: true, ask_ai: true });
+      assert.ok(updated);
+      assert.notEqual(updated.anthropic_key, old?.anthropic_key);
+      assert.equal(updated.ask_setup_code, undefined);
+    } else {
+      assert.equal(result.status, 204);
+      assert.equal(updated, null);
+    }
+    const auth = await authenticate(
+      new Request(`${ORIGIN}/device/config`, bearer(alice)),
+      world.workerEnv,
+      world.services,
+    );
+    assert.ok("env" in auth);
+    assert.equal(deviceConfig(auth.env, "alice").ask_problem, undefined);
+  },
+);
+
+test.each([
+  [401, "Invalid API key", "anthropic_key_invalid", /didn't accept.*active.*save it again/i],
+  [
+    400,
+    "Your credit balance is too low",
+    "anthropic_billing",
+    /credit.*add billing.*console\.anthropic\.com/i,
+  ],
+  [402, "Billing error", "anthropic_billing", /credit.*add billing.*console\.anthropic\.com/i],
+] as const)(
+  "testIssue168KeySaveNamesAnthropicRejection (%s)",
+  async (status, message, code, reason) => {
+    const { world, alice } = await twoOrgs();
+    world.services.anthropic.check = (key) =>
+      checkAnthropicKey(key, async () =>
+        Response.json({ error: { message: `${message}: ${key}` } }, { status }),
+      );
+    const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const saved = await world.route("/account/anthropic-key", {
+      method: "PUT",
+      body: JSON.stringify({ key: ALICE_KEY }),
+      ...bearer(alice),
+    });
+    assert.equal(saved.status, 422);
+    const result = (await saved.json()) as { error: { code: string; message: string } };
+    assert.equal(result.error.code, code);
+    assert.match(result.error.message, reason);
+    assert.deepEqual(world.anthropic.provisioned, []);
+    assert.ok(
+      log.mock.calls.some(
+        ([event, body]) => event === "ai_problem" && body.code === result.error.code,
+      ),
+    );
+    assert.doesNotMatch(JSON.stringify([result, log.mock.calls]), new RegExp(ALICE_KEY));
+  },
+);
+
 test("a person's own Anthropic key turns AI on for them alone, sealed and never answered back", async () => {
   const { world, alice, bob } = await twoOrgs();
   world.anthropic.valid.add(ALICE_KEY);
@@ -780,7 +940,7 @@ test("a person's own Anthropic key turns AI on for them alone, sealed and never 
     {
       anthropic_key: true,
       ask_ai: false,
-      ask_problem: "PR Hub is missing its GitHub App signing configuration.",
+      ask_problem: askSetupProblem("ask_github_app_missing").error,
     },
     "no App key here: no Ask",
   );
@@ -886,14 +1046,11 @@ test("with the App's key, Ask's resources are made in the person's org and Ask t
   assert.equal(deviceConfig(auth.env, "alice").features.ask_ai, true);
 });
 
-test.each([
-  [
-    400,
-    "Managed Agents can't run with Zero Data Retention",
-    "Claude Managed Agents doesn't support this workspace's zero data retention setting.",
-  ],
-  [403, "Access denied", "Anthropic denied Claude Managed Agents access for this key."],
-  [503, "Unavailable", "PR Hub couldn't finish setting up Claude Managed Agents."],
+test.each<[number, string, AskSetupCode]>([
+  [400, "Managed Agents can't run with Zero Data Retention", "ask_zero_data_retention"],
+  [403, "Access denied", "ask_managed_agents_denied"],
+  [503, "Unavailable", "ask_setup_incomplete"],
+  [402, "Billing error", "anthropic_billing"],
 ])(
   "a provisioning failure (%s) keeps the saved key and returns safe guidance",
   async (status, error, problem) => {
@@ -911,7 +1068,7 @@ test.each([
     assert.deepEqual(await saved.json(), {
       anthropic_key: true,
       ask_ai: false,
-      ask_problem: problem,
+      ask_problem: askSetupProblem(problem).error,
     });
     const auth = await authenticate(
       new Request(`${ORIGIN}/prs`, bearer(alice)),

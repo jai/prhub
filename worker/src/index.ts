@@ -14,6 +14,8 @@ import { worldviewResponse } from "./worldview.ts";
 import { AI_NOT_CONFIGURED, AiJobs, type AiJob } from "./ai-jobs";
 import { appLatest } from "./app-latest";
 import { askChat } from "./ask";
+import { chatOf } from "./ask-chat";
+import { anthropicRunProblem, logAiProblem } from "./ai-problem";
 import { heldAsk } from "./ask-held";
 import { postAskLinear } from "./ask-linear";
 import { acceptAsk, askPr, withQueued } from "./ask-queue";
@@ -30,9 +32,9 @@ import {
   askConfigured,
   deviceConfig,
   featureKitConfigured,
-  hostedAiSetupMessage,
+  hostedAiSetupProblem,
 } from "./config";
-import { AI_KEY_REQUIRED, makesAnswers, onSubscription } from "./agent-container";
+import { makesAnswers, onSubscription } from "./agent-container";
 import { askEvent } from "./ask-trace";
 import { counted } from "./github-calls";
 import { AgentContainer } from "./agent-container-object";
@@ -200,16 +202,25 @@ function notConfigured(what: string): Response {
   return Response.json({ error: `${what} is not set up on this Worker.` }, { status: 404 });
 }
 
-function aiNotConfigured(what: string, env: Env): Response {
-  const guidance = hostedAiSetupMessage(env);
-  if (guidance === AI_KEY_REQUIRED) {
-    console.info("hosted_ai_setup_required", {
-      user_id: env.SIGNED_IN_USER_ID,
-      feature: what,
-      guidance,
-    });
-  }
-  return guidance ? Response.json({ error: guidance }, { status: 404 }) : notConfigured(what);
+function aiNotConfigured(
+  feature: AiJob["kind"] | "ask",
+  env: Env,
+  repo: RepoFullName,
+  number: number,
+  getAsk = false,
+): Response {
+  const setup = hostedAiSetupProblem(env);
+  const problem = setup ?? {
+    code: "not_configured",
+    error: "PR Hub hasn't configured this AI feature. Contact PR Hub support.",
+  };
+  logAiProblem(problem, feature, { repo, number });
+  return getAsk && setup
+    ? Response.json(
+        { ...chatOf([], null), problem: problem.error },
+        { headers: { "Cache-Control": "no-store" } },
+      )
+    : Response.json(problem, { status: 404 });
 }
 
 /** `GET /prs/search`: searches the user's D1 FTS5 PR index, seeding open PRs & triggering backfill once. */
@@ -418,9 +429,23 @@ async function aiAnswer(job: AiJob, isRetry: boolean, env: Env): Promise<Respons
   }
   const limited = await personLimitAnswer(env, [LimitName.AiJobsPerHour], key);
   if (limited) {
+    logAiProblem(
+      { code: "ai_job_limit", error: "Your PR Hub AI job limit was reached. Wait and try again." },
+      job.kind,
+      job,
+    );
     return limited;
   }
-  await aiJobs(env).enqueue(job, isSet(env.SIGNED_IN_USER_ID) ? env.SIGNED_IN_USER_ID : null);
+  try {
+    await aiJobs(env).enqueue(job, isSet(env.SIGNED_IN_USER_ID) ? env.SIGNED_IN_USER_ID : null);
+  } catch {
+    const problem = {
+      code: "ai_queue_unavailable",
+      error: "PR Hub couldn't start this AI job. Wait a minute and reopen the PR.",
+    };
+    logAiProblem(problem, job.kind, job);
+    return Response.json(problem, { status: 503 });
+  }
   return Response.json({ status: "working" }, { status: 202 });
 }
 
@@ -458,7 +483,7 @@ function isStoredKeyLinesAnswer(body: string): boolean {
   }
 }
 
-/** Follows the background key-lines job without asking the model to run. */
+/** Follows the default review job without starting it. */
 async function keyLinesStatus(
   repo: RepoFullName,
   number: number,
@@ -492,14 +517,17 @@ async function keyLinesStatus(
     }
   }
   if (!configured) {
-    return Response.json(
-      { ...AI_NOT_CONFIGURED, error: hostedAiSetupMessage(env) ?? AI_NOT_CONFIGURED.error },
-      { status: 412, headers },
-    );
+    const problem = hostedAiSetupProblem(env) ?? AI_NOT_CONFIGURED;
+    logAiProblem(problem, job.kind, job);
+    return Response.json({ ...AI_NOT_CONFIGURED, error: problem.error }, { status: 412, headers });
   }
-  return queued
-    ? Response.json({ status: "working" }, { status: 202, headers })
-    : new Response(null, { status: 204, headers });
+  if (queued) {
+    return Response.json({ status: "working" }, { status: 202, headers });
+  }
+  if (isSet(env.SIGNED_IN_USER_ID) && !onSubscription(env)) {
+    console.info("key_lines_on_demand", { repo, number });
+  }
+  return new Response(null, { status: 204, headers });
 }
 
 /**
@@ -677,14 +705,23 @@ async function askRoute(
         clock: Date.now,
       });
     } catch (error) {
-      console.error("ask chat failed", error);
-      return Response.json({ error: "The AI couldn't be reached. Try again." }, { status: 502 });
+      const problem = anthropicRunProblem(error) ?? {
+        code: "ask_chat_unavailable",
+        error: "PR Hub couldn't read this Ask conversation. Try again in a minute.",
+      };
+      logAiProblem(problem, "ask", { repo, number });
+      return Response.json(problem, { status: 502 });
     }
   }
   const body = (await bodyOf(request))?.value;
   const input = parseAskInput(body);
   if (!input) {
-    return Response.json({ error: "That question can't be sent." }, { status: 400 });
+    const problem = {
+      code: "ask_question_invalid",
+      error: "PR Hub couldn't read this question. Reopen the PR and try again.",
+    };
+    logAiProblem(problem, "ask", { repo, number });
+    return Response.json(problem, { status: 400 });
   }
   const { model, effort } = (body ?? {}) as { model?: unknown; effort?: unknown };
   const chosen = choiceOf("ask", { model, effort }, env, context);
@@ -859,7 +896,7 @@ function pullRequestRead(
   if (kind === "ask") {
     return askConfigured(env)
       ? askRoute(repo, pr, request, env, context)
-      : Promise.resolve(aiNotConfigured("Ask AI", env));
+      : Promise.resolve(aiNotConfigured("ask", env, repo, pr, request.method === "GET"));
   }
   if (kind === "key-lines-reviewed") {
     return reviewedRoute(repo, pr, params, request, env);
@@ -870,14 +907,15 @@ function pullRequestRead(
       : Promise.resolve(new Response("not found\n", { status: 404 }));
   }
   if (kind === "key-lines" || kind === "rewrite") {
+    const feature = kind === "rewrite" ? "rewrite" : "key_lines";
     if (!makesAnswers(env)) {
-      return Promise.resolve(aiNotConfigured(kind === "rewrite" ? "Rewrite" : "Key lines", env));
+      return Promise.resolve(aiNotConfigured(feature, env, repo, pr));
     }
-    return aiRoute(kind === "rewrite" ? "rewrite" : "key_lines", repo, pr, params, env, context);
+    return aiRoute(feature, repo, pr, params, env, context);
   }
   if (kind === "change-request-check") {
     if (!makesAnswers(env)) {
-      return Promise.resolve(aiNotConfigured("Change request check", env));
+      return Promise.resolve(aiNotConfigured("change_request_check", env, repo, pr));
     }
     return changeRequestCheckRoute(repo, pr, params, env, context);
   }

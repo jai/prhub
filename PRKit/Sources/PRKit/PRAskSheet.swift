@@ -195,7 +195,7 @@ private struct PRAskChatBody: View {
         PRAskConversation(
             config: .init(
                 messages: chatMessages,
-                emptyText: !isWorking && session.askSend == .idle
+                emptyText: session.offersAsk && !isWorking && session.askSend == .idle
                     ? "Ask about this PR. The AI reads the whole repo at this PR's head, and can't change anything."
                     : nil,
                 sent: asked,
@@ -207,11 +207,23 @@ private struct PRAskChatBody: View {
                 linearCards(for: chatMessage)
             },
             footer: {
-                status
-                    .animation(AppMotion.fold, value: session.showsAskWorkingIndicator)
-                    .animation(AppMotion.swap, value: session.askSend)
+                if let problem = session.askSetupProblem {
+                    Text(verbatim: problem)
+                        .font(theme.typography.body?.font ?? .appFootnote)
+                        .foregroundStyle(Color.toneBad)
+                        .padding(.horizontal, PRStyle.inset)
+                        .accessibilityIdentifier("pr-ask-setup-problem")
+                } else {
+                    status
+                        .animation(AppMotion.fold, value: session.showsAskWorkingIndicator)
+                        .animation(AppMotion.swap, value: session.askSend)
+                }
             },
-            composer: { composer }
+            composer: {
+                if session.offersAsk {
+                    composer
+                }
+            }
         )
         .background(Color.groundPage)
         .presentedScrollMargins()
@@ -232,7 +244,7 @@ private struct PRAskChatBody: View {
 
     private func onChatAppear() {
         // Only when there is nothing yet: words from a line's box are already on their way.
-        isWriting = messages.isEmpty && session.askDraft.isEmpty && session.askSend == .idle
+        isWriting = session.offersAsk && messages.isEmpty && session.askDraft.isEmpty && session.askSend == .idle
         session.model.askSheetOpened(session.ref)
     }
 

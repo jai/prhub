@@ -85,6 +85,7 @@ struct PRKeyLinesSummaryCard: View {
     var onPage = false
     var pageReview: PRReviewCardDetails?
     var showKeyLines: (() -> Void)?
+    var generate: (() -> Void)?
     /// A bug was tapped: show its line in the diff.
     let showBug: (PRKeyLines.Item) -> Void
 
@@ -106,6 +107,11 @@ struct PRKeyLinesSummaryCard: View {
             if let pageReview, let notice = pageReview.notice {
                 reviewNotice(notice, url: pageReview.aiSettingsURL)
                     .font(.appFootnote)
+            }
+            if let action = pageReview?.generationAction, let generate {
+                Button(action == .retry ? "Try again" : "Generate", action: generate)
+                    .buttonStyle(PRButtonStyle(.primary))
+                    .accessibilityIdentifier(action == .retry ? "pr-review-retry" : "pr-review-generate")
             }
             if let summary {
                 riskAndBugs(summary)
