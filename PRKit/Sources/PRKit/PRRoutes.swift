@@ -197,7 +197,7 @@ struct PullRequestDestination: ViewModifier {
                 case let .diff(session): PRDiffScreen(session: session)
                 }
             }
-            .reviewToast(route.session.model)
+            .reviewToast(route.session.model, isVisible: !route.session.isShowingAsk)
             .environment(\.pullRequestOpener, opener)
             .pushedOnMac()
         }
