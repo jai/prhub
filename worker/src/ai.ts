@@ -13,7 +13,6 @@ import {
   onSubscription,
   runOnSubscription,
 } from "./agent-container.ts";
-import { AiRefusal } from "./ai-problem.ts";
 import { askGitHubReach, askGrant, InstallationTokenRefused } from "./app-token.ts";
 import { askInstance } from "./ask-subscription.ts";
 import {
@@ -130,14 +129,10 @@ async function ask<Answer>(
     return askOnSubscription(system, content, schema, choice, env, runFor);
   }
   if (!onApiKey(env)) {
-    throw new AiRefusal({
-      code: "ai_api_key_off",
-      error:
-        "PR Hub currently accepts only subscription AI for this feature. Contact PR Hub support.",
-    });
+    throw new Error("AI runs on the subscription alone for now, and this account has none.");
   }
   if (!isSet(env.ANTHROPIC_API_KEY)) {
-    throw new AiRefusal({ code: "anthropic_key_required", error: AI_KEY_REQUIRED });
+    throw new Error(AI_KEY_REQUIRED);
   }
   const fallback = MODEL_SPECS[choice.model].serverFallback
     ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
@@ -171,16 +166,12 @@ async function ask<Answer>(
     stop_reason: response.stop_reason,
   });
   if (response.stop_reason === "refusal") {
-    throw new AiRefusal({
-      code: "model_refused",
-      error: "Claude declined to review this PR. You can still review the diff yourself.",
-    });
+    throw new Error(
+      `The model declined this PR (${response.stop_details?.category ?? "no reason given"}).`,
+    );
   }
   if (response.stop_reason === "max_tokens" || !response.parsed_output) {
-    throw new AiRefusal({
-      code: "model_answer_incomplete",
-      error: "Claude's answer was cut off. Try again from the diff.",
-    });
+    throw new Error("The model's answer was cut off.");
   }
   return { answer: response.parsed_output as Answer, run };
 }
@@ -237,7 +228,7 @@ interface PullFacts {
 async function readPull(repo: string, number: number, env: Env): Promise<PullFacts> {
   const response = await getFromGitHub(`/repos/${repo}/pulls/${number}`, env);
   if (!response.ok) {
-    throw githubReviewRefusal(response.status);
+    throw new Error(`GitHub answered ${response.status} for this PR.`);
   }
   const { title, body, head } = (await response.json()) as {
     title: string;
@@ -247,27 +238,6 @@ async function readPull(repo: string, number: number, env: Env): Promise<PullFac
   return { title, body: body ?? "", branch: head?.ref ?? "" };
 }
 
-function githubReviewRefusal(status: number): AiRefusal {
-  if (status === 406) {
-    return new AiRefusal({
-      code: "github_diff_too_large",
-      error:
-        "GitHub couldn't provide a diff this large. Split the PR into smaller changes to get an AI summary.",
-    });
-  }
-  if (status === 401 || status === 403 || status === 404) {
-    return new AiRefusal({
-      code: "github_pr_unavailable",
-      error:
-        "PR Hub couldn't read this PR on GitHub. Check that you can still open it on GitHub, then reopen it here.",
-    });
-  }
-  return new AiRefusal({
-    code: "github_unavailable",
-    error: "GitHub couldn't return the PR for review. Wait a minute and reopen the PR.",
-  });
-}
-
 /** The PR is no longer at the commit a job is for. Its answer would be of another commit's diff. */
 export class HeadMoved extends Error {}
 
@@ -275,13 +245,14 @@ export class HeadMoved extends Error {}
 async function readDiff(repo: string, number: number, head: Sha, env: Env): Promise<string> {
   const { response, version } = await liveDiff(repo, number, env);
   if (!response.ok) {
-    throw githubReviewRefusal(response.status);
+    throw new Error(
+      response.status === 406
+        ? "GitHub won't supply a diff this big."
+        : `GitHub answered ${response.status}.`,
+    );
   }
   if (!version) {
-    throw new AiRefusal({
-      code: "github_diff_head_unknown",
-      error: "GitHub didn't identify the commit for this diff. Reopen the PR to try again.",
-    });
+    throw new Error("GitHub didn't say which commit the diff is of.");
   }
   if (!isRevisionOf(version, head)) {
     throw new HeadMoved("This PR has moved on to a newer commit. Open it again to see that one.");

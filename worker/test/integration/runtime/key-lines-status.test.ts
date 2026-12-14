@@ -1,7 +1,7 @@
 import { env, exports } from "cloudflare:workers";
 import { createExecutionContext, runInDurableObject } from "cloudflare:test";
 import { expect, test, vi } from "vitest";
-import worker, { serveOwner } from "../../../src/index.ts";
+import worker from "../../../src/index.ts";
 import { FAILURE_KEPT_MS } from "../../../src/ai-run.ts";
 import { prId, repoOf, shaOf } from "../../../src/ids.ts";
 import { DEFAULT_CONTEXT } from "../../../src/key-lines.ts";
@@ -12,72 +12,6 @@ const repo = repoOf("acme/app");
 const head = shaOf("a".repeat(40));
 const url = `https://prhub.test/prs/${repo}/7/key-lines-status?head=${head}`;
 const answer = { items: [], context: DEFAULT_CONTEXT, leftOut: [] };
-
-test("testIssue168OwnKeyIdleExplainsWhyAndOnlyAnExplicitRequestEnqueues", async () => {
-  const configured = {
-    ...env,
-    AI_ON_API_KEY: "on",
-    ANTHROPIC_API_KEY: "k",
-    SIGNED_IN_USER_ID: "123",
-  };
-  const enqueue = vi.fn(async () => {});
-  const isQueued = vi.fn(async () => false);
-  configured.AI_JOBS = {
-    idFromName: (name: string) => name,
-    get: () => ({ isQueued, enqueue }),
-  } as unknown as typeof env.AI_JOBS;
-  const read = (path = url) =>
-    serveOwner(new Request(path), configured, createExecutionContext(), true);
-  const warnings = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
-  expect((await read()).status).toBe(204);
-  expect(warnings).not.toHaveBeenCalled();
-  expect(info).toHaveBeenCalledWith("key_lines_on_demand", { repo, number: 7 });
-  expect((await read(`${url}&start=1`)).status).toBe(204);
-  expect(enqueue).not.toHaveBeenCalled();
-  expect((await read(url.replace("/key-lines-status", "/key-lines"))).status).toBe(202);
-  expect(enqueue).toHaveBeenCalledOnce();
-  expect(enqueue).toHaveBeenCalledWith(
-    expect.objectContaining({ kind: "key_lines", repo, number: 7, head, context: DEFAULT_CONTEXT }),
-    "123",
-  );
-  isQueued.mockResolvedValue(true);
-  expect((await read()).status).toBe(202);
-  expect(enqueue).toHaveBeenCalledOnce();
-
-  const job: AiJob = { kind: "key_lines", repo, number: 7, head, context: DEFAULT_CONTEXT };
-  await env.DIFFS.put(`users/123/${aiKey(job)}`, JSON.stringify(answer));
-  const completed = await read();
-  expect(await completed.json()).toEqual(answer);
-  expect(enqueue).toHaveBeenCalledOnce();
-});
-
-test("testIssue168AskReadAndSendExplainWhySetupIsUnavailable", async () => {
-  const configured = {
-    ...env,
-    AI_ON_API_KEY: "on",
-    ANTHROPIC_API_KEY: "k",
-    SIGNED_IN_USER_ID: "123",
-    ASK_SETUP_CODE: "ask_managed_agents_denied",
-  };
-  const read = (method: string) =>
-    serveOwner(
-      new Request(`https://prhub.test/prs/${repo}/7/ask`, { method }),
-      configured,
-      createExecutionContext(),
-      true,
-    );
-  const chat = await read("GET");
-  expect(chat.status).toBe(200);
-  expect(await chat.json()).toMatchObject({
-    messages: [],
-    isWorking: false,
-    problem: expect.stringContaining("Ask your Anthropic admin"),
-  });
-  const send = await read("POST");
-  expect(send.status).toBe(404);
-  expect(await send.json()).toMatchObject({ code: "ask_managed_agents_denied" });
-});
 
 test("the read-only key lines status requires a bearer, GET and a valid head", async () => {
   expect((await exports.default.fetch(url)).status).toBe(401);

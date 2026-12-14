@@ -63,17 +63,12 @@ public struct PRKitConfiguration: Equatable, Sendable {
     /// The models and reasoning levels the Worker allows for Ask AI (`ai.features.ask` of `GET /device/config`). Nil
     /// on older Workers or when Ask AI is off: no picker is shown and the Worker uses its default.
     public var askModels: PRAIFeatureModels?
-    /// Why the host cannot serve Ask AI. The toolbar can open Ask to show the explanation.
-    public var askSetupProblem: String?
-    /// A person using their own key starts Key lines explicitly.
-    public var keyLinesOnDemand: Bool
     /// Where the host lets someone add their Anthropic key. Nil shows the missing-key notice as text.
     public var aiSettingsURL: URL?
 
     public init(
         features: Set<Feature>, orgDefault: PROrgDefault, login: String? = nil, emptyHint: PREmptyHint? = nil,
-        keyLinesHint: PREmptyHint? = nil, askModels: PRAIFeatureModels? = nil, aiSettingsURL: URL? = nil,
-        askSetupProblem: String? = nil, keyLinesOnDemand: Bool = false
+        keyLinesHint: PREmptyHint? = nil, askModels: PRAIFeatureModels? = nil, aiSettingsURL: URL? = nil
     ) {
         self.features = features
         self.orgDefault = orgDefault
@@ -82,8 +77,6 @@ public struct PRKitConfiguration: Equatable, Sendable {
         self.keyLinesHint = keyLinesHint
         self.askModels = askModels
         self.aiSettingsURL = aiSettingsURL
-        self.askSetupProblem = askSetupProblem
-        self.keyLinesOnDemand = keyLinesOnDemand
     }
 
     /// Every feature, and every owner in the list until someone picks a filter.

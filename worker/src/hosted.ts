@@ -50,14 +50,7 @@ import {
 } from "./token-crypto.ts";
 import { verifySignature } from "./webhook.ts";
 import { deleteSearchUser, searchUserKeyForHostedId } from "./search-index.ts";
-import { type AnthropicKeyCheck, checkAnthropicKey, createAskResources } from "./ask-setup.ts";
-import {
-  ANTHROPIC_BILLING,
-  type AskSetupCode,
-  askSetupFailure,
-  askSetupProblem,
-  logAiProblem,
-} from "./ai-problem.ts";
+import { askSetupProblem, checkAnthropicKey, createAskResources } from "./ask-setup.ts";
 import { onApiKey } from "./agent-container.ts";
 import type { IpLimit } from "./account.ts";
 
@@ -141,11 +134,6 @@ export function userEnv(
     METRICKIT: metricKitLogins(env).has(user.login.toLowerCase()) ? "on" : undefined,
     ASK_ANTHROPIC_API_KEY: undefined,
     ASK_AGENT_ID: ask?.agent_id,
-    ASK_SETUP_CODE: canMintInstallationTokens(env)
-      ? ai.askSetupCode === "ask_github_app_missing"
-        ? undefined
-        : ai.askSetupCode
-      : "ask_github_app_missing",
     ASK_ENVIRONMENT_ID: ask?.environment_id,
     ASK_VAULT_ID: ask?.vault_id,
     ASK_CREDENTIAL_ID: ask?.credential_id,
@@ -183,7 +171,7 @@ export interface HostedServices {
 
 /** Anthropic, for a person's own key: whether it works, and Ask's resources made in their org (`ask-setup.ts`). */
 export interface AnthropicApi {
-  check(key: string): Promise<AnthropicKeyCheck>;
+  check(key: string): Promise<"ok" | "invalid" | "unavailable">;
   provisionAsk(key: string, login: string): Promise<AskResources>;
 }
 
@@ -671,16 +659,12 @@ export async function anthropicKeyRoute(
   env: Env,
   services: HostedServices,
 ): Promise<Response> {
-  const problemAnswer = (status: number, code: string, error: string): Response => {
-    logAiProblem({ code, error }, "anthropic_key_save");
-    return errorAnswer(status, code, error);
-  };
   const session = await sessionOf(request, services);
   if (!session) {
-    return problemAnswer(401, "unauthorized", "Sign in with GitHub to manage your Anthropic key.");
+    return errorAnswer(401, "unauthorized", "sign in with GitHub");
   }
   if (session.state !== "signed_in") {
-    return problemAnswer(401, "signed_out", "Sign in with GitHub again.");
+    return errorAnswer(401, "signed_out", "sign in with GitHub again");
   }
   const account = services.account(session.userId);
   if (request.method === "DELETE") {
@@ -688,7 +672,7 @@ export async function anthropicKeyRoute(
     return new Response(null, { status: 204 });
   }
   if (!onApiKey(env)) {
-    return problemAnswer(
+    return errorAnswer(
       409,
       "api_key_off",
       "AI runs on the subscription for now, so a key can't be added",
@@ -697,57 +681,32 @@ export async function anthropicKeyRoute(
   const body = (await bodyOf(request))?.value as { key?: unknown } | undefined;
   const key = typeof body?.key === "string" ? body.key.trim() : null;
   if (!isAnthropicKeyShape(key)) {
-    return problemAnswer(
-      400,
-      "validation_error",
-      "Paste the whole Anthropic API key from console.anthropic.com.",
-    );
+    return errorAnswer(400, "validation_error", "key must be an Anthropic API key");
   }
   const checked = await services.anthropic.check(key);
-  switch (checked) {
-    case "billing":
-      return problemAnswer(422, ANTHROPIC_BILLING.code, ANTHROPIC_BILLING.error);
-    case "invalid":
-      return problemAnswer(
-        422,
-        "anthropic_key_invalid",
-        "Anthropic didn't accept that key. Check that it's active, then save it again.",
-      );
-    case "unavailable":
-      return problemAnswer(
-        503,
-        "anthropic_unavailable",
-        "Anthropic couldn't be reached to check the key. Try again in a minute.",
-      );
+  if (checked !== "ok") {
+    return checked === "invalid"
+      ? errorAnswer(422, "anthropic_key_invalid", "Anthropic did not accept this key")
+      : errorAnswer(503, "anthropic_unavailable", "Anthropic could not be asked; try again");
   }
   let ask: AskResources | null = null;
-  let askCode: AskSetupCode | undefined;
+  let askProblem: string | null = null;
   if (canMintInstallationTokens(env)) {
     try {
       ask = await services.anthropic.provisionAsk(key, session.login);
     } catch (error) {
-      askCode = askSetupFailure(error);
+      // The key works for key lines and rewrites; Ask stays off until it is given again.
+      askProblem = askSetupProblem(error);
+      console.error("Ask setup failed", error instanceof Error ? error.name : "unknown");
     }
   } else {
-    askCode = "ask_github_app_missing";
+    askProblem = "PR Hub is missing its GitHub App signing configuration.";
   }
-  const problem = askCode ? askSetupProblem(askCode) : null;
-  if (problem) {
-    logAiProblem(problem, "ask_setup");
-  }
-  const saved = await account.setAnthropicKey(key, ask, askCode).catch(() => null);
-  if (saved === null) {
-    return problemAnswer(
-      503,
-      "anthropic_key_save_failed",
-      "PR Hub couldn't save your Anthropic key. Try saving it again in a minute.",
-    );
-  }
-  if (!saved) {
-    return problemAnswer(401, "signed_out", "Sign in with GitHub again.");
+  if (!(await account.setAnthropicKey(key, ask))) {
+    return errorAnswer(401, "signed_out", "sign in with GitHub again");
   }
   return Response.json(
-    { anthropic_key: true, ask_ai: ask !== null, ...(problem && { ask_problem: problem.error }) },
+    { anthropic_key: true, ask_ai: ask !== null, ...(askProblem && { ask_problem: askProblem }) },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

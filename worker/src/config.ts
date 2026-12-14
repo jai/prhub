@@ -1,7 +1,6 @@
 import { pushMode } from "./apns.ts";
 import type { AppLatest } from "./app-latest.ts";
 import { AI_KEY_REQUIRED, makesAnswers, onApiKey, onSubscription } from "./agent-container.ts";
-import { type AiProblem, askSetupProblem, savedAskSetupCode } from "./ai-problem.ts";
 import { type Env, isSet } from "./env.ts";
 import { feedbackDirectURL } from "./feedback-token.ts";
 import { metricKitOn } from "./metrickit.ts";
@@ -33,8 +32,6 @@ export interface DeviceConfig {
   ai?: { features: Partial<Record<AiFeature, FeatureModels>> };
   /** A signed-in hosted user needs their own Anthropic key to use AI. */
   ai_key_required?: true;
-  /** Why Ask setup failed for this person's own key. */
-  ask_problem?: string;
   /** Each limit in force in this Worker's mode, in its unit; null is off (docs/api.md, "Limits"). */
   limits: Partial<Record<LimitName, number | null>>;
   /**
@@ -75,19 +72,14 @@ export function askApiKeyConfigured(env: Env): boolean {
   );
 }
 
-/** Setup guidance for signed-in hosted users, including keys saved before the cause was recorded. */
-export function hostedAiSetupProblem(env: Env): AiProblem | null {
+/** Setup guidance for signed-in hosted users, including clients with an older cached device config. */
+export function hostedAiSetupMessage(env: Env): string | null {
   if (!isSet(env.SIGNED_IN_USER_ID) || !onApiKey(env) || onSubscription(env)) {
     return null;
   }
-  if (!isSet(env.ANTHROPIC_API_KEY)) {
-    return { code: "anthropic_key_required", error: AI_KEY_REQUIRED };
-  }
-  return askApiKeyConfigured(env) ? null : askSetupProblem(savedAskSetupCode(env.ASK_SETUP_CODE));
-}
-
-export function hostedAiSetupMessage(env: Env): string | null {
-  return hostedAiSetupProblem(env)?.error ?? null;
+  return isSet(env.ANTHROPIC_API_KEY)
+    ? "Ask AI setup is incomplete. Save your Anthropic API key again in Settings > AI."
+    : AI_KEY_REQUIRED;
 }
 
 /** Feedback goes to the FeedbackKit Worker, which keeps every app's. */
@@ -110,7 +102,6 @@ export function deviceConfig(env: Env, login: string | null, latest?: AppLatest)
     .map((org) => org.trim())
     .filter(Boolean);
   const ask = askConfigured(env);
-  const askProblem = isSet(env.ANTHROPIC_API_KEY) ? hostedAiSetupProblem(env) : null;
   const on = (
     [
       ["key_lines", model],
@@ -144,7 +135,6 @@ export function deviceConfig(env: Env, login: string | null, latest?: AppLatest)
         }
       : {}),
     ...(needsKey ? { ai_key_required: true as const } : {}),
-    ...(askProblem ? { ask_problem: askProblem.error } : {}),
     limits: limitsConfig(limitsOf(env)),
     ...(direct && featureKitConfigured(env) ? { feedback_direct: { url: direct } } : {}),
     ...(latest ? { app_latest: latest } : {}),

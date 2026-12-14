@@ -28,7 +28,7 @@ test("hosted app requests from an account without a key get setup guidance witho
   const getAgent = vi.fn(() => {
     throw new Error("An account without a key must not reach the subscription.");
   });
-  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
   const requestEnv: Env = {
     ...(env as unknown as Env),
     HOSTED: "on",
@@ -58,23 +58,14 @@ test("hosted app requests from an account without a key get setup guidance witho
     });
     const result = await worker.fetch(request, requestEnv, {} as ExecutionContext);
     expect(result.status).toBe(404);
-    expect(await result.json()).toEqual({
-      code: "anthropic_key_required",
-      error: "Add your Anthropic API key in Settings > AI.",
-    });
+    expect(await result.json()).toEqual({ error: "Add your Anthropic API key in Settings > AI." });
   }
   expect(getJob).not.toHaveBeenCalled();
   expect(getAgent).not.toHaveBeenCalled();
   expect(log.mock.calls).toEqual(
-    ["key_lines", "rewrite", "ask"].map((feature) => [
-      "ai_problem",
-      {
-        repo: "example/project",
-        number: 1,
-        feature,
-        code: "anthropic_key_required",
-        error: "Add your Anthropic API key in Settings > AI.",
-      },
+    ["Key lines", "Rewrite", "Ask AI"].map((feature) => [
+      "hosted_ai_setup_required",
+      { user_id: userId, feature, guidance: "Add your Anthropic API key in Settings > AI." },
     ]),
   );
 });

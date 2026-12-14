@@ -114,18 +114,6 @@ struct AccountClientTests {
         try JSONSerialization.jsonObject(with: #require(request.httpBody)) as? [String: String]
     }
 
-    @Test func issue168SettingsNamesTheBillingCauseWhenSavingIsRefused() async {
-        let stub = StubWorker([.reply(status: 422, body: #"{"error":{"code":"anthropic_billing"}}"#)])
-        do {
-            _ = try await Self.client(stub).setAnthropicKey("key-0123456789abcdefghij")
-            Issue.record("Settings accepted a key that Anthropic refused for billing")
-        } catch {
-            let message = AccountActionError(error).message
-            #expect(message.contains("credit"))
-            #expect(message.contains("console.anthropic.com"))
-        }
-    }
-
     /// A config read failing at each foreground left no trace: each failed request now says its area and how.
     @Test func eachFailedRequestIsReportedWithItsAreaAndHow() async {
         let stub = StubWorker([.reply(status: 503, body: ""), .fail(.notConnectedToInternet), .fail(.timedOut)])

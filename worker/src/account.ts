@@ -108,12 +108,8 @@ export class UserAccount extends DurableObject<Env> {
     return this.#core.deleteAccount();
   }
 
-  setAnthropicKey(
-    key: string | null,
-    ask: AskResources | null,
-    askSetupCode?: string,
-  ): Promise<boolean> {
-    return this.#core.setAnthropicKey(key, ask, askSetupCode);
+  setAnthropicKey(key: string | null, ask: AskResources | null): Promise<boolean> {
+    return this.#core.setAnthropicKey(key, ask);
   }
 
   setLinearKey(key: string | null, canComment: boolean | null = null): Promise<boolean> {

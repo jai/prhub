@@ -187,7 +187,7 @@ private extension View {
                 }
             }
             .toolbar {
-                if session.content != nil, session.offersAsk || session.askSetupProblem != nil {
+                if session.content != nil, session.offersAsk {
                     ToolbarItem(placement: .primaryAction) {
                         PRAskToolbarButton(session: session)
                     }

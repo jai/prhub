@@ -21,27 +21,6 @@ struct PRHubTests {
         #expect(config.appLatest?.build(for: .public) == AppBuild(version: "1.0", build: "198"))
     }
 
-    @Test func issue168AskSetupCauseSurvivesRelaunch() async throws {
-        let endpoint = WorkerEndpoint(store: resources.keychain())
-        try endpoint.save(#require(URL(string: "https://worker.test")))
-        let defaults = resources.defaults()
-        let problem = "Ask AI can't use a workspace with zero data retention."
-        let config = try JSONDecoder().decode(DeviceConfig.self, from: Data(#"""
-        {"hosted":true,"account":{"state":"signed_in","anthropic_key":true},
-         "features":{"key_lines":true,"ask_ai":false},"ask_problem":"\#(problem)"}
-        """#.utf8))
-        let connection = makeConnection(
-            endpoint: endpoint, config: config, unpaired: Shared(0), forgotten: Shared(0), defaults: defaults
-        )
-        await connection.refreshConfig()
-
-        let relaunched = makeConnection(
-            endpoint: endpoint, config: config, unpaired: Shared(0), forgotten: Shared(0), defaults: defaults
-        )
-        #expect(relaunched.config?.askSetupProblem == problem)
-        #expect(PRHubPRHost.configuration(relaunched.config).askSetupProblem == problem)
-    }
-
     // MARK: - Pairing
 
     private func makeConnection(

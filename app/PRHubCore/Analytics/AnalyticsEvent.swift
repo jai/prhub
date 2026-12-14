@@ -342,8 +342,6 @@ enum AccountFailureCode: String, CaseIterable {
     case keyMalformed = "key_malformed"
     case keyRefused = "key_refused"
     case anthropicUnavailable = "anthropic_unavailable"
-    case anthropicBilling = "anthropic_billing"
-    case anthropicKeySaveFailed = "anthropic_key_save_failed"
     case linearKeyMalformed = "linear_key_malformed"
     case linearKeyRefused = "linear_key_refused"
     case linearUnavailable = "linear_unavailable"
@@ -355,8 +353,6 @@ enum AccountFailureCode: String, CaseIterable {
         case .keyMalformed: .keyMalformed
         case .keyRefused: .keyRefused
         case .anthropicUnavailable: .anthropicUnavailable
-        case .anthropicBilling: .anthropicBilling
-        case .anthropicKeySaveFailed: .anthropicKeySaveFailed
         case .linearKeyMalformed: .linearKeyMalformed
         case .linearKeyRefused: .linearKeyRefused
         case .linearUnavailable: .linearUnavailable

@@ -71,7 +71,6 @@ const AiSchema = z.object({
       credential_id: z.string(),
     })
     .nullable(),
-  ask_setup_code: z.string().optional(),
 });
 
 /**
@@ -120,7 +119,6 @@ export interface AskResources {
 export interface UserAi {
   anthropicKey: string | null;
   ask: AskResources | null;
-  askSetupCode?: string;
 }
 
 export const NO_AI: UserAi = { anthropicKey: null, ask: null };
@@ -414,11 +412,7 @@ export class AccountCore {
    * The person's own Anthropic key, sealed, with Ask's resources in their org; null drops both. Signed-in only: false
    * when the account is signed out or gone.
    */
-  async setAnthropicKey(
-    key: string | null,
-    ask: AskResources | null,
-    askSetupCode?: string,
-  ): Promise<boolean> {
+  async setAnthropicKey(key: string | null, ask: AskResources | null): Promise<boolean> {
     const record = await this.#read();
     if (!record || record.state !== "signed_in") {
       return false;
@@ -437,7 +431,6 @@ export class AccountCore {
               associatedData(record.user_id, "anthropic"),
             ),
             ask,
-            ...(askSetupCode === undefined ? {} : { ask_setup_code: askSetupCode }),
           }
         : null,
     );
@@ -660,9 +653,7 @@ export class AccountCore {
         ),
       });
     }
-    return opened
-      ? { anthropicKey: opened.plaintext, ask: ai.ask, askSetupCode: ai.ask_setup_code }
-      : NO_AI;
+    return opened ? { anthropicKey: opened.plaintext, ask: ai.ask } : NO_AI;
   }
 
   async #reseal(record: AccountRecord, keyring: Keyring): Promise<void> {
