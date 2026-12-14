@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "vitest";
+import { test, vi } from "vitest";
 import { isRevisionOf, parseSha, repoOf, revisionOf, type Sha } from "../../src/ids.ts";
 import { FAILURE_KEPT_MS, isStaleFailure, runAiJob } from "../../src/ai-run.ts";
 import { runOnSubscription } from "../../src/agent-container.ts";
@@ -209,6 +209,47 @@ const SUMMARY = {
   slop: { isSlop: false, tells: ["ignored"] },
 };
 
+test("testIssue168KeyLinesReportsAnthropicBillingAndRedactsTheKey", async () => {
+  const key = "fake-key-used-for-message-redaction";
+  stubFetch(
+    (asked) =>
+      pullRequestRest(asked, NEW) ??
+      Response.json(
+        {
+          error: {
+            type: "invalid_request_error",
+            message: `Your credit balance is too low: ${key}`,
+          },
+        },
+        { status: 400 },
+      ),
+  );
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const store = memoryR2();
+  const job: AiJob = {
+    kind: "key_lines",
+    repo: repoOf("acme/app"),
+    number: 7,
+    head: NEW,
+    context: 0,
+  };
+  assert.equal(
+    await runAiJob(
+      job,
+      { GITHUB_TOKEN: "t", AI_ON_API_KEY: "on", ANTHROPIC_API_KEY: key } as Env,
+      store as never,
+    ),
+    false,
+  );
+  const failure = JSON.parse(store.puts[0].value) as { code: string; error: string };
+  assert.equal(failure.code, "anthropic_billing");
+  assert.match(failure.error, /credit.*add billing.*console\.anthropic\.com/i);
+  assert.ok(
+    log.mock.calls.some(([event, body]) => event === "ai_problem" && body.code === failure.code),
+  );
+  assert.doesNotMatch(JSON.stringify([failure, log.mock.calls]), new RegExp(key));
+});
+
 test("key lines for a head the PR has moved on from are never stored under that head", async () => {
   const toGitHub = gitHubAt(NEW);
   const others = () => toGitHub.filter((one) => !pullRequestRest(one, NEW));
@@ -229,7 +270,7 @@ test("key lines for a head the PR has moved on from are never stored under that 
   assert.equal(store.puts.length, 1);
   assert.equal(store.puts[0].key, aiKey(job));
   const stored = JSON.parse(store.puts[0].value) as Record<string, unknown>;
-  assert.deepEqual(Object.keys(stored), ["error", "moved"]);
+  assert.equal(stored.code, "pr_head_moved");
   assert.equal(stored.moved, true, "the app asks again at the newest commit");
   assert.match(String(stored.error), /moved on/);
   assert.deepEqual(others(), [], "no model was asked");

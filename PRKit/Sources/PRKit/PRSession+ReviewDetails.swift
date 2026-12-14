@@ -3,6 +3,7 @@ import PRKitCore
 
 enum PRReviewJobStatus: Sendable {
     case idle
+    case onDemand
     case generating
     case ready(PRKeyLines)
     case failed(String)
@@ -25,6 +26,11 @@ enum PRReviewSectionStatus: Equatable {
     case hidden
 }
 
+enum PRReviewGenerationAction: Equatable {
+    case generate
+    case retry
+}
+
 struct PRReviewCardDetails {
     let scope: PRReviewSectionStatus
     let summary: PRReviewSectionStatus
@@ -32,21 +38,29 @@ struct PRReviewCardDetails {
     let keyLineCount: Int?
     let notice: String?
     let aiSettingsURL: URL?
+    let generationAction: PRReviewGenerationAction?
 
     init?(
         job: PRReviewJobStatus, hasTicket: Bool, hasScope: Bool, hasSummary: Bool, keyLineCount: Int?,
-        aiSettingsURL: URL? = nil
+        aiSettingsURL: URL? = nil, allowsRetry: Bool = false
     ) {
         let missing: PRReviewSectionStatus = switch job {
         case .generating: .generating
         case .failed: .failed
-        case .idle, .ready, .notConfigured, .moved, .takingLonger: .hidden
+        case .idle, .onDemand, .ready, .notConfigured, .moved, .takingLonger: .hidden
         }
+        let action: PRReviewGenerationAction? = switch job {
+        case .onDemand where !hasSummary && keyLineCount == nil: .generate
+        case .failed where allowsRetry: .retry
+        default: nil
+        }
+        generationAction = action
         notice = switch job {
         case let .failed(reason): reason
         case .notConfigured: "Add your Anthropic API key in Settings > AI."
-        case .takingLonger: "Taking longer than usual"
-        case .idle, .generating, .ready, .moved: nil
+        case .takingLonger: "The AI review is taking longer than usual. Reopen the PR to check again."
+        case .onDemand where action == .generate: "Key lines use your Anthropic credits. Open the diff or tap Generate to start."
+        case .onDemand, .idle, .generating, .ready, .moved: nil
         }
         guard missing != .hidden || hasScope || hasSummary || keyLineCount != nil || notice != nil else { return nil }
         scope = if hasScope {
@@ -70,22 +84,37 @@ struct PRReviewWatch: Equatable {
     let wasQueued: Bool
 }
 
+enum PRReviewRequest: Equatable {
+    case starting(String)
+    case queued(String)
+}
+
 extension PRSession {
     var reviewWatch: PRReviewWatch? {
-        guard offersKeyLines, model.network.isOnline, let head = content?.detail.head else {
+        guard offersKeyLines, model.network.isOnline, let head = content?.detail.head, reviewRequest != .starting(head) else {
             return nil
         }
-        return PRReviewWatch(head: head, wasQueued: initiallyQueuedReviewHead == head)
+        return PRReviewWatch(head: head, wasQueued: initiallyQueuedReviewHead == head || reviewRequest == .queued(head))
     }
 
     private var reviewJob: PRReviewJobStatus {
         if keyLinesHint != nil {
             return .notConfigured
         }
+        if let head = content?.detail.head, reviewRequest == .starting(head) {
+            return .generating
+        }
         if let observedReview, observedReview.head == content?.detail.head {
+            if case .idle = observedReview.status {
+                return onDemandOrIdle
+            }
             return observedReview.status.isGenerating && !model.network.isOnline ? .idle : observedReview.status
         }
-        return reviewWatch?.wasQueued == true ? .generating : .idle
+        return reviewWatch?.wasQueued == true ? .generating : onDemandOrIdle
+    }
+
+    private var onDemandOrIdle: PRReviewJobStatus {
+        model.configuration.keyLinesOnDemand && model.network.isOnline ? .onDemand : .idle
     }
 
     var backgroundReviewLines: PRKeyLines? {
@@ -106,21 +135,27 @@ extension PRSession {
         return PRReviewCardDetails(
             job: reviewJob, hasTicket: content?.detail.tickets?.isEmpty == false,
             hasScope: summary?.requirements?.title != nil, hasSummary: summary != nil,
-            keyLineCount: lines?.items.count, aiSettingsURL: model.configuration.aiSettingsURL
+            keyLineCount: lines?.items.count, aiSettingsURL: model.configuration.aiSettingsURL,
+            allowsRetry: model.configuration.keyLinesOnDemand && model.network.isOnline
         )
     }
 
-    /// The description only observes this head's background job. The diff still makes explicit requests.
+    /// The description observes this head's review. Only Generate or opening the diff requests one.
     func watchReviewDetails(_ watch: PRReviewWatch) async {
         guard model.network.isOnline, watch.wasQueued || heldKeyLines?.context != PRKeyLines.defaultContext else { return }
         var connectionRetries = 0
         while !Task.isCancelled, model.network.isOnline, watch.head == content?.detail.head {
             do {
                 let status = try await model.reviewJobStatus(for: ref, head: watch.head)
-                guard !Task.isCancelled, model.network.isOnline, watch.head == content?.detail.head else { return }
+                guard !Task.isCancelled, model.network.isOnline, watch.head == content?.detail.head,
+                      reviewRequest != .starting(watch.head)
+                else { return }
                 guard status.isGenerating else {
                     if case .moved = status {
                         await followMovedReview(from: watch.head)
+                    } else if case .idle = status, reviewRequest == .queued(watch.head) {
+                        reviewRequest = nil
+                        observedReview = (watch.head, .failed("PR Hub lost track of this AI review. Reopen the PR to try again."))
                     } else {
                         observedReview = (watch.head, status)
                     }
@@ -142,17 +177,50 @@ extension PRSession {
                 connectionRetries = 0
                 try await model.sleep(min(.seconds(3), remaining))
             } catch {
-                guard !Task.isCancelled, model.network.isOnline, watch.head == content?.detail.head else { return }
-                let wasGenerating = reviewJob.isGenerating
-                if wasGenerating, error.isPassingAIFailure, connectionRetries < 2 {
+                guard !Task.isCancelled, model.network.isOnline, watch.head == content?.detail.head,
+                      reviewRequest != .starting(watch.head)
+                else { return }
+                let hadStarted = reviewJob.isGenerating || reviewRequest == .queued(watch.head)
+                if hadStarted, error.isPassingAIFailure, connectionRetries < 2 {
                     connectionRetries += 1
                     guard (try? await model.sleep(.seconds(5))) != nil else { return }
                 } else {
-                    observedReview = (watch.head, .idle)
+                    observedReview = (watch.head, hadStarted ? .failed(reviewFailureMessage(error)) : .idle)
                     return
                 }
             }
         }
+    }
+
+    func generateReviewDetails() async {
+        guard let head = content?.detail.head, let action = reviewCardDetails?.generationAction else { return }
+        reviewRequest = .starting(head)
+        defer {
+            if reviewRequest == .starting(head) {
+                reviewRequest = nil
+            }
+        }
+        do {
+            let status = try await model.startReviewJob(for: ref, head: head, retry: action == .retry)
+            guard content?.detail.head == head else { return }
+            if status.isGenerating {
+                reviewRequest = .queued(head)
+                reviewPollStart = nil
+            }
+            if case .moved = status {
+                await followMovedReview(from: head)
+            } else {
+                observedReview = (head, status)
+            }
+        } catch {
+            guard content?.detail.head == head else { return }
+            observedReview = (head, .failed(reviewFailureMessage(error)))
+        }
+    }
+
+    private func reviewFailureMessage(_ error: any Error) -> String {
+        (error as? PRWorkerError)?.errorDescription
+            ?? "PR Hub couldn't reach the AI review. Check your connection and reopen the PR."
     }
 
     private func followMovedReview(from head: String) async {
@@ -175,22 +243,40 @@ extension PRsModel {
             }
         }
         switch try await client.keyLinesStatus(for: ref, head: head) {
-        case .idle, .notConfigured: return .idle
+        case .idle: return .idle
+        case .notConfigured:
+            return configuration.keyLinesOnDemand
+                ? .failed("PR Hub couldn't use your Anthropic key. Check Settings > AI, then reopen the PR.")
+                : .idle
         case .generating: return .generating
-        case let .finished(data):
-            if let failure = try? JSONDecoder().decode(PRAIFailure.self, from: data) {
-                if failure.moved == true {
-                    return .moved
-                }
-                if failure.code == "not_configured" || failure.error == "Sign in and set your Anthropic key to use AI." {
-                    return .idle
-                }
-                return .failed(failure.error)
-            }
-            let path = "prs/\(ref.repo)/\(ref.number)/key-lines-status"
-            let lines = try client.decode(PRKeyLines.self, from: data, path: path)
-            keep(data, as: PRKeyLines.cacheKey(for: ref, head: head, context: lines.context))
-            return .ready(lines)
+        case let .finished(data): return try reviewResult(data, ref: ref, head: head, route: "key-lines-status")
         }
+    }
+
+    func startReviewJob(for ref: PullRequestRef, head: String, retry: Bool) async throws -> PRReviewJobStatus {
+        let route = "key-lines"
+        if let samples {
+            guard let data = samples.keyLines(for: ref) else { throw PRLocalRefusal.sampleAI }
+            return try reviewResult(data, ref: ref, head: head, route: route)
+        }
+        guard let data = try await client.aiAnswer(
+            path: "prs/\(ref.repo)/\(ref.number)/\(route)", head: head, context: PRKeyLines.defaultContext, retry: retry
+        ) else { return .generating }
+        return try reviewResult(data, ref: ref, head: head, route: route)
+    }
+
+    private func reviewResult(_ data: Data, ref: PullRequestRef, head: String, route: String) throws -> PRReviewJobStatus {
+        if let failure = try? JSONDecoder().decode(PRAIFailure.self, from: data) {
+            if failure.moved == true {
+                return .moved
+            }
+            if failure.code == "not_configured" || failure.error == "Sign in and set your Anthropic key to use AI." {
+                return .idle
+            }
+            return .failed(failure.error)
+        }
+        let lines = try client.decode(PRKeyLines.self, from: data, path: "prs/\(ref.repo)/\(ref.number)/\(route)")
+        keep(data, as: PRKeyLines.cacheKey(for: ref, head: head, context: lines.context))
+        return .ready(lines)
     }
 }

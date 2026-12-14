@@ -82,6 +82,8 @@ export interface Env extends LimitVars {
   /** Ask (`ask.ts`): the key whose org holds the agent and environment. Unset: `ANTHROPIC_API_KEY`. */
   ASK_ANTHROPIC_API_KEY?: string;
   ASK_AGENT_ID?: string;
+  /** A hosted account's last Ask setup cause, for this request only. */
+  ASK_SETUP_CODE?: string;
   ASK_ENVIRONMENT_ID?: string;
   /** The vault and its `GH_TOKEN` credential, which each question refreshes. */
   ASK_VAULT_ID?: string;

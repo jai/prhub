@@ -1,4 +1,5 @@
 import { generateChangeRequestCheck, generateKeyLines, generateRewrite, HeadMoved } from "./ai.ts";
+import { AiRefusal, anthropicRunProblem, logAiProblem } from "./ai-problem.ts";
 import { type ChangeRequestCheckSummary, summaryOfCheckResult } from "./change-request.ts";
 import { aiConfigOf } from "./config.ts";
 import { type Env, scopedKey } from "./env.ts";
@@ -49,18 +50,19 @@ export async function runAiJob(
     );
   } catch (error) {
     // `moved`: the app reads the PR at its newest commit and asks again, rather than show the failure.
-    await store.put(
-      key,
-      JSON.stringify({
-        error: String(error),
-        ...(error instanceof HeadMoved ? { moved: true } : {}),
-      }),
-    );
-    if (job.kind === "change_request_check" && !(error instanceof HeadMoved)) {
-      await onChangeRequestCheck?.({
-        status: "failed",
-        error: error instanceof Error ? error.message : String(error),
-      });
+    const moved = error instanceof HeadMoved;
+    const problem = moved
+      ? { code: "pr_head_moved", error: error.message }
+      : error instanceof AiRefusal
+        ? error.problem
+        : (anthropicRunProblem(error) ?? {
+            code: "ai_job_failed",
+            error: "PR Hub couldn't finish this AI job. Try again from the diff.",
+          });
+    logAiProblem(problem, job.kind, job);
+    await store.put(key, JSON.stringify({ ...problem, ...(moved ? { moved: true } : {}) }));
+    if (job.kind === "change_request_check" && !moved) {
+      await onChangeRequestCheck?.({ status: "failed", error: problem.error });
     }
     return false;
   }

@@ -138,10 +138,14 @@ struct PRDescriptionView: View {
                     }
                     if let review = session.reviewCardDetails {
                         // A bug's tap is its line in the diff, as in Key lines.
-                        PRKeyLinesSummaryCard(summary: session.summary, onPage: true, pageReview: review, showKeyLines: reviewChanges) { bug in
-                            session.show(bug)
-                            showDiff()
-                        }
+                        PRKeyLinesSummaryCard(
+                            summary: session.summary, onPage: true, pageReview: review, showKeyLines: reviewChanges,
+                            generate: { Task { await session.generateReviewDetails() } },
+                            showBug: { bug in
+                                session.show(bug)
+                                showDiff()
+                            }
+                        )
                     }
                     PRStatusCard(session: session, detail: detail, folds: folds)
                     // By Merge and the description, whose writes it answers for: a review's own answer is its toast.
