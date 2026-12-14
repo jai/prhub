@@ -7,6 +7,7 @@ import answerShapePrompt from "../prompts/ask-answer-shape.md";
 import askManagedPrompt from "../prompts/ask-managed.md";
 import askSubscriptionTemplate from "../prompts/ask-subscription.md";
 import type { AskResources } from "./account-core.ts";
+import { anthropicBillingFailed } from "./ai-problem.ts";
 import { type AskTickets, NO_LINEAR_KEY } from "./linear-read.ts";
 import type { Fetch } from "./oauth.ts";
 
@@ -237,30 +238,25 @@ export async function createAskResources(
   };
 }
 
-/** Describe a provisioning failure without exposing Anthropic's raw response. */
-export function askSetupProblem(error: unknown): string {
-  if (error instanceof Anthropic.APIError) {
-    if (/\b(?:zero[\s-]+data[\s-]+retention|zdr)\b/i.test(error.message)) {
-      return "Claude Managed Agents doesn't support this workspace's zero data retention setting.";
-    }
-    if (error.status === 401 || error.status === 403) {
-      return "Anthropic denied Claude Managed Agents access for this key.";
-    }
-  }
-  return "PR Hub couldn't finish setting up Claude Managed Agents.";
-}
+export type AnthropicKeyCheck = "ok" | "invalid" | "billing" | "unavailable";
 
-/** Whether Anthropic takes the key: one list of models. `invalid` for 401 or 403, `unavailable` for anything else. */
+/** Whether Anthropic takes the key: one list of models. A successful list doesn't prove the account has credits. */
 export async function checkAnthropicKey(
   apiKey: string,
   fetcher: Fetch = (input, init) => fetch(input, init),
-): Promise<"ok" | "invalid" | "unavailable"> {
+): Promise<AnthropicKeyCheck> {
   try {
     const response = await fetcher("https://api.anthropic.com/v1/models?limit=1", {
       headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
     });
     if (response.ok) {
       return "ok";
+    }
+    if (
+      response.status === 402 ||
+      (response.status === 400 && anthropicBillingFailed(400, await response.text()))
+    ) {
+      return "billing";
     }
     return response.status === 401 || response.status === 403 ? "invalid" : "unavailable";
   } catch {

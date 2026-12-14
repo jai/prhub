@@ -30,6 +30,11 @@ struct AccountKeySection: View {
         provider == .linear && hasKey && connection.config?.account?.linearCanComment == false
     }
 
+    private var askProblem: String? {
+        guard provider == .anthropic else { return nil }
+        return askSetupMessage ?? (hasKey ? connection.config?.askSetupProblem : nil)
+    }
+
     private var note: String {
         if provider == .linear {
             return hasKey ? "Ticket titles and statuses come from your Linear account, and Ask AI comments on tickets "
@@ -79,7 +84,7 @@ struct AccountKeySection: View {
                         .transition(.fold)
                 }
             }
-            if !hasKey || isReadOnly {
+            if !hasKey || isReadOnly || askProblem != nil {
                 SecureField("Paste your \(provider.title) API key", text: $key)
                     .font(.appFootnote.monospaced())
                 #if os(iOS)
@@ -105,7 +110,8 @@ struct AccountKeySection: View {
                     Spacer()
                     Button(action: save) {
                         ZStack {
-                            Text(provider == .linear ? (hasKey ? "Replace key" : "Connect Linear") : "Save key").opacity(isWorking ? 0 : 1)
+                            Text(hasKey ? "Replace key" : provider == .linear ? "Connect Linear" : "Save key")
+                                .opacity(isWorking ? 0 : 1)
                             if isWorking {
                                 ProgressView().tint(Color.onAccent)
                             }
@@ -117,7 +123,7 @@ struct AccountKeySection: View {
                 }
                 .transition(.fold)
             }
-            if let message = failure?.message ?? askSetupMessage {
+            if let message = failure?.message ?? askProblem {
                 ProblemLine(message: message)
                     .accessibilityIdentifier(
                         failure == nil ? "prhub-ask-setup-problem" : "prhub-\(provider.rawValue)-key-error"
@@ -129,6 +135,11 @@ struct AccountKeySection: View {
         .animation(AppMotion.fold, value: failure)
         .animation(AppMotion.swap, value: isWorking)
         .sensoryFeedback(.success, trigger: hasKey) { wasSet, isSet in !wasSet && isSet }
+        .onChange(of: connection.config?.isOn(.askAI)) { _, askIsOn in
+            if askIsOn == true {
+                askSetupMessage = nil
+            }
+        }
     }
 
     private func save() {
@@ -143,6 +154,7 @@ struct AccountKeySection: View {
                 askSetupMessage = try await connection.setAnthropicKey(typed)
             }
             key = ""
+            isFocused = false
         }
     }
 

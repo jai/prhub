@@ -1,5 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { aiStoreKey, runAiJob } from "./ai-run";
+import { AiRefusal, anthropicRunProblem, logAiProblem } from "./ai-problem";
+import { hostedAiSetupProblem } from "./config";
 import { ask, AskRefused } from "./ask";
 import { AskChanges } from "./ask-changes";
 import type { AskChat } from "./ask-chat";
@@ -136,7 +138,24 @@ export class AiJobs extends DurableObject<Env> {
       rows.map(async ({ key, job }) => {
         const parsed = parseAiJob(job);
         if (parsed) {
-          await this.run(parsed);
+          try {
+            await this.run(parsed);
+          } catch (failure) {
+            logAiProblem(
+              {
+                code: "ai_job_storage_failed",
+                error: "PR Hub couldn't read or save the AI job. Reopen the PR to try again.",
+              },
+              parsed.kind,
+              parsed,
+            );
+            throw failure; // The alarm can retry a storage failure.
+          }
+        } else {
+          logAiProblem(
+            { code: "ai_job_unreadable", error: "PR Hub couldn't read the queued AI job." },
+            "job_queue",
+          );
         }
         this.sql.exec("DELETE FROM jobs WHERE key = ?", key);
       }),
@@ -150,7 +169,12 @@ export class AiJobs extends DurableObject<Env> {
   private async handOver(question: QueuedAsk): Promise<string | null> {
     const env = await this.actingEnv();
     if (!env) {
-      return "Sign in again to ask.";
+      const problem = {
+        code: "ask_github_session_unavailable",
+        error: "PR Hub couldn't use your GitHub session. Sign in again to ask.",
+      };
+      logAiProblem(problem, "ask", question);
+      return problem.error;
     }
     try {
       const pr = askPr(question.repo, question.number);
@@ -168,20 +192,38 @@ export class AiJobs extends DurableObject<Env> {
         .catch(() => {});
       return null;
     } catch (error) {
-      if (error instanceof AskRefused) {
-        return error.message;
+      const problem = error instanceof AiRefusal ? error.problem : anthropicRunProblem(error);
+      if (problem) {
+        logAiProblem(problem, "ask", question);
+        askEvent("failed", question.id, {
+          pr: `${question.repo}#${question.number}`,
+          code: problem.code,
+        });
+        return problem.error;
       }
-      console.error(
-        "ask failed",
-        errorWords(error),
-        scrubbed(error instanceof Error ? (error.stack ?? "") : ""),
+      const known = [
+        env.ANTHROPIC_API_KEY,
+        env.ASK_ANTHROPIC_API_KEY,
+        env.GITHUB_TOKEN,
+        env.CLAUDE_CODE_OAUTH_TOKEN,
+      ];
+      if (error instanceof AskRefused) {
+        const message = scrubbed(error.message, known);
+        logAiProblem({ code: "ask_refused", error: message }, "ask", question);
+        return message;
+      }
+      const line = failedLine(error, question.id, known);
+      logAiProblem(
+        { code: `ask_${sideOf(error)}_failed`, error: `${line}. Try asking again.` },
+        "ask",
+        question,
       );
       askEvent("failed", question.id, {
         pr: `${question.repo}#${question.number}`,
         side: sideOf(error),
-        reason: errorWords(error),
+        reason: errorWords(error, known),
       });
-      return failedLine(error, question.id);
+      return `${line}. Try asking again.`;
     }
   }
 
@@ -196,10 +238,18 @@ export class AiJobs extends DurableObject<Env> {
     // A hosted person with no token or key now (signed out, or the key removed) runs nothing: never on anyone else's.
     const env = await this.actingEnv();
     if (!env || !makesAnswers(env)) {
-      const { error } = AI_NOT_CONFIGURED;
+      const problem = env
+        ? (hostedAiSetupProblem(env) ?? AI_NOT_CONFIGURED)
+        : {
+            code: "ai_github_session_unavailable",
+            error:
+              "PR Hub couldn't use your GitHub session for this AI job. Sign in again and reopen the PR.",
+          };
+      const { error } = problem;
+      logAiProblem(problem, job.kind, job);
       await this.env.DIFFS.put(
         aiStoreKey(job, { SIGNED_IN_USER_ID: userId }),
-        JSON.stringify(job.kind === "key_lines" ? AI_NOT_CONFIGURED : { error }),
+        JSON.stringify(problem),
       );
       if (job.kind === "change_request_check") {
         const indexEnv = env ?? { ...this.env, ...(userId ? { SIGNED_IN_USER_ID: userId } : {}) };

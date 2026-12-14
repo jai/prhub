@@ -210,6 +210,7 @@ final class PRSession: Hashable {
     let initialChangeRequestInfo: PRChangeRequestInfo?
     let initiallyQueuedReviewHead: String?
     var observedReview: (head: String, status: PRReviewJobStatus)?
+    var reviewRequest: PRReviewRequest?
     @ObservationIgnored var reviewPollStart: (head: String, time: ContinuousClock.Instant)?
     @ObservationIgnored var reviewReloadedHead: String?
     @ObservationIgnored private var keyLinesWorkingHead: String?

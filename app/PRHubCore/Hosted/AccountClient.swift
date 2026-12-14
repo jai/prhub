@@ -196,10 +196,12 @@ public enum AccountActionError: Error, Equatable, Sendable {
     /// `422 anthropic_key_invalid`.
     case keyRefused
     /// `503 anthropic_unavailable`.
+    case anthropicUnavailable
+    case anthropicBilling
+    case anthropicKeySaveFailed
     case linearKeyMalformed
     case linearKeyRefused
     case linearUnavailable
-    case anthropicUnavailable
     /// `401`: the session is over; the app shows Sign in again.
     case signedOut
     case unreachable
@@ -215,6 +217,8 @@ public enum AccountActionError: Error, Equatable, Sendable {
         case .server("validation_error", 400): self = .keyMalformed
         case .server("anthropic_key_invalid", _): self = .keyRefused
         case .server("anthropic_unavailable", _): self = .anthropicUnavailable
+        case .server("anthropic_billing", _): self = .anthropicBilling
+        case .server("anthropic_key_save_failed", _): self = .anthropicKeySaveFailed
         case .server(_, 401): self = .signedOut
         case let .server(_, status): self = .server(status: status)
         case .transport, .notConnected: self = .unreachable
@@ -230,6 +234,9 @@ public enum AccountActionError: Error, Equatable, Sendable {
         case .keyMalformed: "That isn't an Anthropic API key. Copy the whole key from console.anthropic.com."
         case .keyRefused: "Anthropic didn't accept that key. Check that it's active, then paste it again."
         case .anthropicUnavailable: "Anthropic couldn't be reached to check the key. Try again in a minute."
+        case .anthropicBilling:
+            "Anthropic says this account has a billing or credit problem. Add billing or credits at console.anthropic.com, then try again."
+        case .anthropicKeySaveFailed: "PR Hub couldn't save your Anthropic key. Try saving it again in a minute."
         case .signedOut: "You're signed out. Sign in with GitHub again."
         case .unreachable: "Couldn't reach PRHub. Check your internet connection and try again."
         case .server: "PRHub had a problem on its side. Try again in a minute."
