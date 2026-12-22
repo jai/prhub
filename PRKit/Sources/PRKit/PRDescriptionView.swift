@@ -35,6 +35,7 @@ struct PRDescriptionView: View {
     #endif
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
     private static let descriptionEditor = "description-editor"
+    private static let reviewBox = "review-box"
     private static let pendingList = "pending-list"
 
     private var compactViewport: PRCompactViewport {
@@ -102,8 +103,8 @@ struct PRDescriptionView: View {
     /// The whole of the box that is open, its buttons included, above the keyboard.
     private func reveal(in proxy: ScrollViewProxy) {
         withAnimation(AppMotion.fold) {
-            if let action {
-                proxy.scrollTo(action, anchor: .bottom)
+            if action != nil {
+                proxy.scrollTo(Self.reviewBox, anchor: .bottom)
             } else if session.openText(for: .description).wrappedValue != nil {
                 proxy.scrollTo(Self.descriptionEditor, anchor: .bottom)
             }
@@ -282,7 +283,8 @@ struct PRDescriptionView: View {
             .padding(PRStyle.inset)
             .prCard()
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
-            .id(action)
+            // One box, whichever answer is chosen: switching keeps its words and the keyboard (jai/prhub#185).
+            .id(Self.reviewBox)
             .transition(.fold)
         }
     }

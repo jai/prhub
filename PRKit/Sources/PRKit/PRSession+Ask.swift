@@ -731,13 +731,15 @@ extension PRSession {
         return last
     }
 
-    /// Its line comments join his drafts, and its words wait in its review's box on the PR, to change before they go.
+    /// Its line comments join his drafts, and its words wait in the review box on the PR, open on its answer, to change
+    /// before they go. The box is one for every answer (jai/prhub#185), so the answer is the open box's, not the words'.
     func addAskReviewToDrafts(_ message: PRAskChat.Message) {
         guard let draft = message.draft, let event = draft.reviewEvent else {
             return
         }
         addDrafts(draft.draftComments)
         openText(for: .review(event)).wrappedValue = draft.body
+        descriptionReviewAction = PRReviewAction(event)
         markUsed(message)
         isShowingAsk = false
         model.onEvent(.askReviewUsed(.addedToDrafts))

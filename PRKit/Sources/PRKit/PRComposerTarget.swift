@@ -22,11 +22,11 @@ enum PRComposerTarget: Sendable {
         )
     }
 
-    /// Where half-written words wait: one box's text for each place a comment can go.
+    /// Where half-written words wait: one box's text for each place a comment can go. Approve, Request changes and
+    /// Comment are one place, the PR's answer: switching between them keeps the words (jai/prhub#185).
     var key: String {
         switch self {
-        case .comment, .review(.comment): "comment"
-        case let .review(event): "review:\(event.rawValue)"
+        case .comment, .review: "review"
         case let .line(path, line, side): "line:\(side.rawValue):\(line):\(path)"
         case let .reply(thread): "reply:\(thread.id)"
         case .description: "description"
