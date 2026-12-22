@@ -184,7 +184,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor(timeout: 20) { words.label == "Approved" }, "review lands and toast says Approved")
     }
 
-    func testIssue162ApprovalReturnsToTheListWithProgressUntilConfirmed() {
+    func testIssue162ApprovalReturnsToTheListWithProgressUntilConfirmed() throws {
         launch(["-PRHubSlowReview"])
         openCheckout()
         app.buttons["pr-files-changed"].tap()
@@ -200,21 +200,33 @@ final class PRKitNavigationUITests: PRHubUITestCase {
 
         let indicator = app.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
         XCTAssertTrue(indicator.waitForExistence(timeout: 3), "The returned-to list shows pending review progress")
-        let indicatorFrame = indicator.frame
-        let listFrame = list.frame
+        // Read all the frames from one snapshot while the review is still pending.
+        let nodes = try flattenedSnapshot(app.snapshot())
+        let indicators = nodes.filter { $0.identifier == "pr-review-toast-pending-bar" }
+        XCTAssertEqual(indicators.count, 1, "Only the visible list hosts the pending progress")
+        let indicatorFrame = try XCTUnwrap(indicators.first).frame
+        let listFrame = try XCTUnwrap(nodes.first { $0.identifier == "pr-list-page" }).frame
+        let toastFrame = try XCTUnwrap(nodes.first { $0.identifier == "pr-review-toast" }).frame
         XCTAssertGreaterThan(indicatorFrame.width, indicatorFrame.height)
+        XCTAssertFalse(toastFrame.isEmpty)
+        XCTAssertFalse(listFrame.isEmpty)
         XCTAssertTrue(
             (listFrame.minX ... listFrame.maxX).contains(indicatorFrame.midX),
             "The progress bar belongs to the PR list column"
         )
-        XCTAssertEqual(
-            app.descendants(matching: .any).matching(identifier: "pr-review-toast-pending-bar").count, 1,
-            "Only the visible list hosts the pending progress"
-        )
-        let toastFrame = app.descendants(matching: .any)["pr-review-toast"].firstMatch.frame
-        XCTAssertFalse(toastFrame.isEmpty)
-        XCTAssertFalse(listFrame.isEmpty)
         XCTAssertFalse(toastFrame.intersects(listFrame), "Review progress leaves the list picker unobscured")
+
+        let listBar = try XCTUnwrap(nodes.first {
+            $0.elementType == .navigationBar && !$0.frame.isEmpty
+                && ($0.frame.minX ... $0.frame.maxX).contains(listFrame.midX)
+        }, "The PRs navigation bar and title are visible")
+        XCTAssertFalse(listBar.frame.isEmpty)
+        XCTAssertFalse(toastFrame.intersects(listBar.frame), "Review progress leaves the PRs title and toolbar unobscured")
+        for place in [PRHubPlace.prs, .search, .settings] {
+            let tab = try XCTUnwrap(nodes.first { $0.identifier == place.rawValue })
+            XCTAssertFalse(tab.frame.isEmpty)
+            XCTAssertFalse(toastFrame.intersects(tab.frame), "Review progress leaves the tabs unobscured")
+        }
         recordScreenshot("issue162-list-review-pending")
 
         let words = app.descendants(matching: .any)["pr-review-toast-words"].firstMatch
@@ -442,6 +454,10 @@ final class PRKitNavigationUITests: PRHubUITestCase {
             return false
         }
         return frame.minX >= window.minX && frame.maxX < window.midX
+    }
+
+    private func flattenedSnapshot(_ node: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
+        [node] + node.children.flatMap { flattenedSnapshot($0) }
     }
 
     private func waitForHittable(_ element: XCUIElement) -> Bool {
