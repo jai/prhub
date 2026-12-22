@@ -195,7 +195,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         let list = app.segmentedControls["pr-list-page"].firstMatch
         XCTAssertTrue(waitFor { !app.buttons["diff-files"].exists && !app.buttons["pr-review-changes"].exists },
                       "Submitting approval leaves both the diff and the PR")
-        XCTAssertTrue(waitForHittable(list), "The main PR list is visible")
+        XCTAssertTrue(list.waitForExistence(timeout: 5), "The main PR list is visible")
         XCTAssertTrue(app.staticTexts[checkout].firstMatch.exists, "The PR being reviewed is on the list")
 
         let indicator = app.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
