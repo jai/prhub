@@ -211,6 +211,8 @@ final class PRKitNavigationUITests: PRHubUITestCase {
             app.descendants(matching: .any).matching(identifier: "pr-review-toast-pending-bar").count, 1,
             "Only the visible list hosts the pending progress"
         )
+        let toastFrame = app.descendants(matching: .any)["pr-review-toast"].firstMatch.frame
+        XCTAssertFalse(toastFrame.intersects(listFrame), "Review progress leaves the list picker unobscured")
         recordScreenshot("issue162-list-review-pending")
 
         let words = app.descendants(matching: .any)["pr-review-toast-words"].firstMatch
