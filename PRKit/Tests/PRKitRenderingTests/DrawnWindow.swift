@@ -69,16 +69,19 @@ final class DrawnWindow {
             let format = UIGraphicsImageRendererFormat()
             format.scale = scale
             var image: CGImage?
-            _ = try SettledDraw.picture(isEmpty: { (bytes: [UInt8]) in !bytes.contains { $0 != 0 } }) {
-                window.layoutIfNeeded()
-                var drawn = false
-                let picture = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-                    drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+            _ = try SettledDraw.picture(
+                isEmpty: { (bytes: [UInt8]) in !bytes.contains { $0 != 0 } },
+                draw: {
+                    window.layoutIfNeeded()
+                    var drawn = false
+                    let picture = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                        drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                    }
+                    try #require(drawn, "the window was drawn")
+                    image = try #require(picture.cgImage)
+                    return try Bitmap(#require(image)).bytes
                 }
-                try #require(drawn, "the window was drawn")
-                image = try #require(picture.cgImage)
-                return try Bitmap(#require(image)).bytes
-            }
+            )
             return try #require(image)
         }
     #endif
