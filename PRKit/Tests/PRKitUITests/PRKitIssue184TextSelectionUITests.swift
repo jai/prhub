@@ -66,6 +66,57 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         XCTAssertLessThan(selected.count, words.count, "Copy selects a range rather than the whole paragraph")
     }
 
+    func testIssue184MarkdownDescriptionSelectionCrossesWrappedLines() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Reported on iPad")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        app.launch(
+            ["-PRHubPaired", "-prhubAlertsDeclined", "YES",
+             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"],
+            appearance: .light
+        )
+        app.openPR("Show a retry button when checkout fails")
+        // This fixture's Markdown has both a bold span and inline code, as a real PR description does.
+        let words = "When a payment fails, checkout now shows Try again instead of a dead end. "
+            + "The retry calls retryPayment, which the server treats as the same payment."
+        let paragraph = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label == %@ OR value == %@", words, words)
+        ).firstMatch
+        XCTAssertTrue(app.reveal(paragraph), "the Markdown description paragraph")
+
+        let font = UIFont.preferredFont(
+            forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityMedium)
+        )
+        XCTAssertGreaterThan(paragraph.frame.height, font.lineHeight * 1.5, "the description must wrap")
+        let firstWordEnd = ("When a payment" as NSString).size(withAttributes: [.font: font]).width
+        let origin = paragraph.coordinate(withNormalizedOffset: .zero)
+        origin.withOffset(CGVector(dx: firstWordEnd - 24, dy: font.lineHeight / 2)).press(forDuration: 0.8)
+        recordScreenshot("issue-184-markdown-before-drag")
+        XCTAssertTrue(editMenuItem("Copy").waitForExistence(timeout: 5), "the native selection menu")
+
+        let handle = origin.withOffset(CGVector(dx: firstWordEnd, dy: font.lineHeight + 5))
+        let lastLine = origin.withOffset(
+            CGVector(dx: firstWordEnd + 15, dy: paragraph.frame.height + 55)
+        )
+        handle.press(forDuration: 0.05, thenDragTo: lastLine, withVelocity: .slow, thenHoldForDuration: 0.2)
+        recordScreenshot("issue-184-markdown-after-drag")
+        let copy = editMenuItem("Copy")
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "the selection menu returns after moving the handle")
+        copy.tap()
+
+        app.go(to: .search)
+        let field = app.textFields["prhub-search-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        field.press(forDuration: 0.8)
+        let paste = editMenuItem("Paste")
+        XCTAssertTrue(paste.waitForExistence(timeout: 5))
+        paste.tap()
+        let selected = try XCTUnwrap(field.value as? String)
+        XCTAssertTrue(selected.hasPrefix("payment"), "the selection starts at the chosen word: \(selected)")
+        XCTAssertTrue(selected.contains("Try again") && selected.contains("retryPayment"), "plain copy spans the Markdown runs")
+        XCTAssertLessThan(selected.count, words.count, "Copy selects a range")
+    }
+
     /// SwiftUI's Label accessibility frame contains the empty marker column and extends around the text.
     /// The native UITextView reports the actual text bounds. For the baseline's Label, start from the visible
     /// risk heading's icon and inset at the fixture's Accessibility Medium text size.
