@@ -146,6 +146,15 @@ struct PRScreenModelTests {
         #expect(session.openText(for: PRReviewAction.approve.target).wrappedValue == nil, "Cancel in any of them clears it")
     }
 
+    /// jai/prhub#185: with one box for every answer, an Ask review added to the drafts opens the box on its own answer.
+    @Test func issue185AnAskReviewOpensTheReviewBoxOnItsAnswer() throws {
+        let session = try session(model())
+        let draft = PRAskDraft(event: .requestChanges, body: "Handle the empty list.", comments: [])
+        session.addAskReviewToDrafts(PRAskChat.Message(id: "m-185", role: "assistant", text: "", anchor: nil, draft: draft))
+        #expect(session.descriptionReviewAction == .requestChanges)
+        #expect(session.text(for: PRReviewAction.requestChanges.target).wrappedValue == "Handle the empty list.")
+    }
+
     @Test func aWorkingQuestionHasTwoTicksAndAWaitingOneHasOne() throws {
         let ask = try session(model())
         let question = PRAskChat.Message(id: "m1", role: "you", text: "Is it tested?", anchor: nil)
