@@ -24,11 +24,11 @@ extension View {
         }
     }
 
-    /// The box every comment and section sits in. It clips, so what opens inside it slides in from under the header.
+    /// The rounded box every comment and section sits in. Shape the fill without clipping its contents:
+    /// iPad SwiftUI text selection handles cannot cross wrapped rows inside a clipped ancestor (#184).
     public func prCard() -> some View {
         frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.groundCard)
-            .clipShape(.rect(cornerRadius: PRStyle.cardRadius, style: .continuous))
+            .background(Color.groundCard, in: .rect(cornerRadius: PRStyle.cardRadius, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
                     .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
