@@ -85,7 +85,6 @@ struct PRsView: View {
                         "No PR open", systemImage: AppIcon.openPullRequest.symbol,
                         description: Text("Pick one from the list.")
                     )
-                    .reviewToast(model)
                     .showsPullRequests()
                 }
             }
@@ -138,7 +137,6 @@ struct PRsView: View {
 
     private var stackRoot: some View {
         PRsList(model: model, navigation: navigation, selected: nil)
-            .reviewToast(model)
             .returnedToOnMac(atRoot: navigation.routes.isEmpty)
             .showsPullRequests()
     }
@@ -308,6 +306,7 @@ struct PRsList: View {
     /// The fold animations are the rows', not the scroll view's: an animation on the scroll view also moves its insets,
     /// and one that runs as a pull to refresh ends (new rows, a banner going) leaves the spinner's gap open at the top.
     var body: some View {
+        let atListRoot = navigation.selected == nil
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.sm) {
                 if let since = model.staleSince {
@@ -467,6 +466,8 @@ struct PRsList: View {
                 await model.loadMerged(on: effectivePage)
             }
         }
+        // Every list layout hosts the model's review once its PR route closes, even when the detail pane goes away.
+        .reviewToast(model, isVisible: atListRoot, isPrimaryHost: atListRoot)
     }
 
     /// A pull to refresh, watched (issue #55): when it starts and ends and how, and two seconds later whether the list
