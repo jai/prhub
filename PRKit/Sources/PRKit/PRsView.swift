@@ -477,7 +477,7 @@ struct PRsList: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             PRReviewToastView(model: model, isVisible: hostsReviewToast, isPrimaryHost: hostsReviewToast)
                 .frame(maxWidth: .infinity)
-                .background(Color.groundList)
+                .background(Color.groundList, ignoresSafeAreaEdges: [])
         }
     }
 
