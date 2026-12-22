@@ -58,27 +58,46 @@ struct PRSelectableText: View {
         let lineSpacing: CGFloat
         let alignment: NSTextAlignment
 
+        final class Coordinator {
+            var appliedContent: NSAttributedString?
+        }
+
+        func makeCoordinator() -> Coordinator {
+            Coordinator()
+        }
+
         func makeUIView(context: Context) -> UITextView {
             let view = UITextView()
             view.isEditable = false
             view.isSelectable = true
             view.isScrollEnabled = false
             view.backgroundColor = .clear
+            view.tintColor = UIColor(Color.accentColor)
+            view.clipsToBounds = false
             view.textContainerInset = .zero
             view.textContainer.lineFragmentPadding = 0
             updateUIView(view, context: context)
             return view
         }
 
-        func updateUIView(_ view: UITextView, context _: Context) {
+        func updateUIView(_ view: UITextView, context: Context) {
             let style = NSMutableParagraphStyle()
             style.alignment = alignment
             style.lineSpacing = lineSpacing
             let content = NSAttributedString(string: words, attributes: [
                 .font: font, .foregroundColor: color, .paragraphStyle: style,
             ])
-            // Reassigning identical text would reset the selection on unrelated SwiftUI updates.
-            if view.attributedText != content {
+            // Compare what we last applied, since TextKit can substitute fonts in its own attributed text.
+            guard context.coordinator.appliedContent != content || view.text != words else { return }
+            context.coordinator.appliedContent = content
+            if view.text == words {
+                // Changes to appearance must leave the native selection in place.
+                if !words.isEmpty {
+                    let range = NSRange(location: 0, length: content.length)
+                    let attributes = content.attributes(at: 0, effectiveRange: nil)
+                    view.textStorage.setAttributes(attributes, range: range)
+                }
+            } else {
                 view.attributedText = content
             }
         }

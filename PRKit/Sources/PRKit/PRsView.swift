@@ -321,7 +321,7 @@ struct PRsList: View {
                     HStack(alignment: .top, spacing: Space.xs) {
                         Button { model.dismissLateRefusal() } label: {
                             Image(systemName: "xmark.circle.fill")
-                                .frame(minWidth: PRStyle.controlHeight, minHeight: PRStyle.controlHeight)
+                                .frame(minWidth: PRStyle.rowHeight, minHeight: PRStyle.rowHeight)
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)

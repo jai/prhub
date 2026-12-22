@@ -66,7 +66,11 @@ final class PRHubHostedUITests: PRHubUITestCase {
         XCTAssertTrue(ask.waitForExistence(timeout: 10))
         let generate = app.buttons["pr-review-generate"]
         XCTAssertTrue(app.reveal(generate))
-        XCTAssertTrue(app.staticTexts["pr-review-status"].label.contains("Anthropic credits"))
+        let status = app.descendants(matching: .any)["pr-review-status"].firstMatch
+        XCTAssertTrue(status.waitForExistence(timeout: 5))
+        XCTAssertTrue(
+            status.label.contains("Anthropic credits") || (status.value as? String)?.contains("Anthropic credits") == true
+        )
         recordScreenshot("issue-168-key-lines-on-demand")
         generate.tap()
         let summary = app.descendants(matching: .any)["key-lines-summary-risk"].firstMatch
