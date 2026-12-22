@@ -533,15 +533,13 @@ struct PRKeyLineNote: View {
                 top("Copy", icon: .copy, id: "key-line-note-copy") { Pasteboard.copy(item.why) }
                 top("Close", icon: .close, id: "key-line-note-close", action: actions.closeNote)
             }
-            Text(item.why)
+            PRSelectableText(item.why, lineSpacing: PRStyle.bodyLineSpacing)
                 .font(.appFootnote)
-                .lineSpacing(PRStyle.bodyLineSpacing)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(style.bodyOpacity)
                 .transaction(value: reviewed) { transaction in
                     PRKeyLineReviewedStyle.applyTransition(to: &transaction, reduceMotion: reduceMotion)
                 }
-                .textSelection(.enabled)
                 .accessibilityIdentifier("key-line-note")
             // Their words while all fit; then Explain's icon with the others' words; in the largest text their icons
             // alone, words as their labels: there the words broke a few letters to a line ("Ex- plai n", CI's picture,

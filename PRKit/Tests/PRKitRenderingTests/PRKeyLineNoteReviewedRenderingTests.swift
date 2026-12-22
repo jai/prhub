@@ -46,7 +46,7 @@ struct PRKeyLineNoteReviewedRenderingTests {
 
     private func render(
         _ view: some View, width: CGFloat? = Self.width, in scheme: ColorScheme,
-        textSize: DynamicTypeSize = .large, contrast: ColorSchemeContrast? = nil
+        textSize: DynamicTypeSize = .large, contrast: ColorSchemeContrast? = nil, nativeText: Bool = true
     ) throws -> (bitmap: Bitmap, image: CGImage) {
         let content = view
             .frame(width: width)
@@ -54,6 +54,12 @@ struct PRKeyLineNoteReviewedRenderingTests {
             .environment(\.colorScheme, scheme)
             .environment(\.dynamicTypeSize, textSize)
             .environment(\.keyLineContrastOverride, contrast)
+        #if os(iOS)
+            if nativeText, let width {
+                let image = try DrawnWindow.fittedImage(content, width: width, in: scheme, scale: Self.scale)
+                return try (Bitmap(image), image)
+            }
+        #endif
         let renderer = ImageRenderer(content: content)
         renderer.scale = Self.scale
         let image = try renderer.settledImage()
@@ -207,7 +213,7 @@ struct PRKeyLineNoteReviewedRenderingTests {
         let fileList = try render(
             PRFileList(files: [Self.file], viewed: [Self.file.path], show: { _ in }).row(Self.file)
                 .background(Color.groundCard),
-            width: 340, in: scheme
+            width: 340, in: scheme, nativeText: false
         ).bitmap
         let standaloneTick = try render(
             PRCheckCircle(isOn: true).padding(Space.sm).background(Color.groundCard),
@@ -286,12 +292,17 @@ struct PRKeyLineNoteReviewedRenderingTests {
             window.layoutIfNeeded()
             let initialSize = controller.sizeThatFits(in: CGSize(width: targetWidth, height: .infinity))
             let initialBounds = controller.view.bounds
+            let explanation = try #require(allSubviews(of: controller.view).compactMap { $0 as? UITextView }.first)
+            #expect(!explanation.isEditable && explanation.isSelectable && !explanation.isScrollEnabled)
+            let selection = NSRange(location: 3, length: 25)
+            explanation.selectedRange = selection
 
             state.isReviewed = true
             window.layoutIfNeeded()
             let reviewedSize = controller.sizeThatFits(in: CGSize(width: targetWidth, height: .infinity))
             #expect(reviewedSize == initialSize, "marking Reviewed changes no hosted size")
             #expect(controller.view.bounds == initialBounds, "marking Reviewed changes no bounds")
+            #expect(explanation.selectedRange == selection, "unrelated updates preserve the selection")
 
             state.isReviewed = false
             window.layoutIfNeeded()

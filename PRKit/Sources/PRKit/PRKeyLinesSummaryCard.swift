@@ -93,7 +93,6 @@ struct PRKeyLinesSummaryCard: View {
         parts
             .padding(PRStyle.inset)
             .prCard()
-            .textSelection(.enabled)
             // Its own element, holding the others: without this the name goes to every child, a bug's button too.
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier(onPage ? "pr-summary" : "key-lines-summary")
@@ -122,7 +121,7 @@ struct PRKeyLinesSummaryCard: View {
                     id: "key-lines-summary-requirements"
                 ) {
                     ForEach(Array(requirements.gaps.enumerated()), id: \.offset) { _, gap in
-                        line(mark: "•") { Text(verbatim: gap) }
+                        line(mark: "•") { PRSelectableText(gap) }
                     }
                 }
             } else if let pageReview {
@@ -153,8 +152,7 @@ struct PRKeyLinesSummaryCard: View {
             }
             .accessibilityIdentifier("pr-review-ai-settings")
         } else {
-            Text(verbatim: notice)
-                .foregroundStyle(Color.inkQuiet)
+            PRSelectableText(notice, color: .inkQuiet)
                 .accessibilityIdentifier("pr-review-status")
         }
     }
@@ -162,7 +160,7 @@ struct PRKeyLinesSummaryCard: View {
     @ViewBuilder private func riskAndBugs(_ summary: PRKeyLines.Summary) -> some View {
         part(summary.riskTitle, icon: riskIcon(summary), tone: riskTone(summary), id: "key-lines-summary-risk") {
             if !summary.riskWhy.isEmpty {
-                line { Text(summary.riskWhy).foregroundStyle(Color.inkQuiet) }
+                line { PRSelectableText(summary.riskWhy, color: .inkQuiet) }
             }
         }
         part(
@@ -170,20 +168,21 @@ struct PRKeyLinesSummaryCard: View {
             tone: summary.bugs.isEmpty ? .toneGood : .toneBad, id: "key-lines-summary-bugs"
         ) {
             ForEach(summary.bugs) { bug in
-                Button { showBug(bug.asItem) } label: {
-                    line {
-                        VStack(alignment: .leading, spacing: 0) {
+                line {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Button { showBug(bug.asItem) } label: {
                             Text(verbatim: "\(bug.path):\(bug.line)")
                                 .font(.appCaption.monospaced())
-                                .foregroundStyle(Color.inkQuiet)
-                            Text(bug.why)
-                                .foregroundStyle(Color.toneBad)
+                                .foregroundStyle(Color.accentColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(.rect)
                         }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("key-lines-summary-bug-\(bug.id)")
+                        .accessibilityHint("Shows the bug in the diff")
+                        PRSelectableText(bug.why, color: .toneBad)
                     }
-                    .contentShape(.rect)
                 }
-                .buttonStyle(.plain)
-                .accessibilityIdentifier("key-lines-summary-bug-\(bug.id)")
             }
         }
     }
@@ -192,14 +191,14 @@ struct PRKeyLinesSummaryCard: View {
         if let slop = summary.slop, slop.isSlop {
             part("Reads as AI slop", icon: .aiSlop, tone: .toneBad, id: "key-lines-summary-slop") {
                 ForEach(Array(slop.tells.enumerated()), id: \.offset) { _, tell in
-                    line(mark: "•") { Text(verbatim: tell) }
+                    line(mark: "•") { PRSelectableText(tell) }
                 }
             }
         }
         if !summary.points.isEmpty {
             part("What this does", icon: .whatItDoes, tone: .inkQuiet, id: "key-lines-summary-points") {
                 ForEach(Array(summary.points.enumerated()), id: \.offset) { _, point in
-                    line(mark: "•") { Text(verbatim: point) }
+                    line(mark: "•") { PRSelectableText(point) }
                 }
             }
         }
@@ -209,7 +208,7 @@ struct PRKeyLinesSummaryCard: View {
         if review.keyLines == .ready, let count = review.keyLineCount {
             part("Key lines", icon: .lineNumbers, tone: .inkQuiet, id: "pr-review-key-lines") {
                 if count == 0 {
-                    line { Text("No key lines found").foregroundStyle(Color.inkQuiet) }
+                    line { PRSelectableText("No key lines found", color: .inkQuiet) }
                 } else if let showKeyLines {
                     line {
                         Button(action: showKeyLines) {
@@ -225,7 +224,7 @@ struct PRKeyLinesSummaryCard: View {
                         .accessibilityIdentifier("pr-review-open-key-lines")
                     }
                 } else {
-                    line { Text(count == 1 ? "1 key line" : "\(count) key lines").foregroundStyle(Color.inkQuiet) }
+                    line { PRSelectableText(count == 1 ? "1 key line" : "\(count) key lines", color: .inkQuiet) }
                 }
             }
         } else {
@@ -243,7 +242,7 @@ struct PRKeyLinesSummaryCard: View {
         }
         if let status {
             part(title, icon: icon, tone: status.tone, id: id) {
-                line { Text(verbatim: status.words).foregroundStyle(Color.inkQuiet) }
+                line { PRSelectableText(status.words, color: .inkQuiet) }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: title))
@@ -286,7 +285,7 @@ struct PRKeyLinesSummaryCard: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: Space.xs) {
             Label {
-                Text(verbatim: title)
+                PRSelectableText(title)
             } icon: {
                 // A size under the body's, so the widest of them (the bug, the list) fits the icons' column and every
                 // heading's words start where the lines' do: at the body's size those two pushed their words right.

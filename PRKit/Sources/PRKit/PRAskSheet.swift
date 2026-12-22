@@ -328,11 +328,9 @@ private struct PRAskChatBody: View {
     /// The reason is the Worker's own, technical (side, status, words, turn id): selectable, to paste to an agent.
     private func failure(_ reason: String) -> some View {
         VStack(alignment: .trailing, spacing: Space.xs) {
-            Text(reason)
+            PRSelectableText(reason, color: .toneBad)
                 .font(theme.typography.body?.font ?? .appFootnote)
-                .foregroundStyle(Color.toneBad)
                 .multilineTextAlignment(.trailing)
-                .textSelection(.enabled)
                 .accessibilityIdentifier("pr-ask-failed-reason")
             HStack(spacing: Space.sm) {
                 Button("Edit", systemImage: AppIcon.compose.symbol) { editFailed() }

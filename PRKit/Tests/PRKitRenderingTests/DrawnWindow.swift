@@ -49,6 +49,40 @@ final class DrawnWindow {
         #endif
     }
 
+    #if os(iOS)
+        /// A fitting-size picture of a view that contains a UIKit control; ImageRenderer omits such controls.
+        static func fittedImage(_ content: some View, width: CGFloat, in scheme: ColorScheme, scale: CGFloat) throws -> CGImage {
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let controller = UIHostingController(rootView: content.ignoresSafeArea())
+            controller.overrideUserInterfaceStyle = scheme == .dark ? .dark : .light
+            controller.safeAreaRegions = []
+            let size = controller.sizeThatFits(in: CGSize(width: width, height: .infinity))
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(origin: .zero, size: size)
+            window.rootViewController = controller
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+                window.windowScene = nil
+            }
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = scale
+            var image: CGImage?
+            _ = try SettledDraw.picture(isEmpty: { (bytes: [UInt8]) in !bytes.contains { $0 != 0 } }) {
+                window.layoutIfNeeded()
+                var drawn = false
+                let picture = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+                    drawn = window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
+                }
+                try #require(drawn, "the window was drawn")
+                image = try #require(picture.cgImage)
+                return try Bitmap(#require(image)).bytes
+            }
+            return try #require(image)
+        }
+    #endif
+
     func close() {
         #if os(iOS)
             window.isHidden = true
