@@ -130,6 +130,22 @@ struct PRScreenModelTests {
         #expect(actions.map { $0.spokenTitle(yourReview: .changesRequested) } == ["Approve", "Changes requested", "Comment"])
     }
 
+    /// jai/prhub#185: the PR's page and its diff keep one review draft, whichever answer's box shows it. Comment with
+    /// pending line comments is a review too (`target(hasDrafts:)`); a line's box keeps its own words.
+    @Test func issue185EveryReviewAnswerSharesOneDraft() throws {
+        let session = try session(model())
+        session.text(for: PRReviewAction.approve.target).wrappedValue = "Looks good, one nit"
+        let targets = [PRReviewAction.approve, .requestChanges, .comment].flatMap {
+            [$0.target(hasDrafts: false), $0.target(hasDrafts: true)]
+        }
+        #expect(targets.map { session.text(for: $0).wrappedValue } == Array(repeating: "Looks good, one nit", count: 6))
+        let line = PRComposerTarget.line(path: "a.swift", line: 1, side: .right)
+        #expect(session.text(for: line).wrappedValue.isEmpty, "a line comment's box is not the review's")
+
+        session.discardText(for: PRReviewAction.comment.target)
+        #expect(session.openText(for: PRReviewAction.approve.target).wrappedValue == nil, "Cancel in any of them clears it")
+    }
+
     @Test func aWorkingQuestionHasTwoTicksAndAWaitingOneHasOne() throws {
         let ask = try session(model())
         let question = PRAskChat.Message(id: "m1", role: "you", text: "Is it tested?", anchor: nil)
