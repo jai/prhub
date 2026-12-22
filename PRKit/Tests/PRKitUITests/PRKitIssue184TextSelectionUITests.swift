@@ -27,9 +27,13 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         let font = UIFont.preferredFont(
             forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityMedium)
         )
-        XCTAssertGreaterThan(paragraph.frame.height, font.lineHeight * 1.5, "the paragraph must wrap")
+        let textBounds = displayedTextBounds(paragraph)
+        XCTAssertGreaterThan(textBounds.height, font.lineHeight * 1.5, "the paragraph must wrap")
         let firstWordEnd = ("A retry" as NSString).size(withAttributes: [.font: font]).width
-        let origin = paragraph.coordinate(withNormalizedOffset: .zero)
+        let window = app.windows.firstMatch
+        let origin = window.coordinate(withNormalizedOffset: .zero).withOffset(
+            CGVector(dx: textBounds.minX - window.frame.minX, dy: textBounds.minY - window.frame.minY)
+        )
         // Select "retry", then move its trailing handle down to the end of the last wrapped row.
         origin.withOffset(CGVector(dx: firstWordEnd - 12, dy: font.lineHeight / 2)).press(forDuration: 0.8)
         recordScreenshot("issue-184-before-drag")
@@ -37,7 +41,7 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
 
         let handle = origin.withOffset(CGVector(dx: firstWordEnd, dy: font.lineHeight + 5))
         let lastLine = origin.withOffset(
-            CGVector(dx: paragraph.frame.width - 3, dy: paragraph.frame.height - font.lineHeight / 2)
+            CGVector(dx: textBounds.width - 3, dy: textBounds.height - font.lineHeight / 2)
         )
         handle.press(forDuration: 0.05, thenDragTo: lastLine, withVelocity: .slow, thenHoldForDuration: 0.2)
         recordScreenshot("issue-184-after-drag")
@@ -60,12 +64,34 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         XCTAssertLessThan(selected.count, words.count, "Copy selects a range rather than the whole paragraph")
     }
 
+    /// SwiftUI's Label accessibility frame contains the empty marker column and extends around the text.
+    /// The native UITextView reports the actual text bounds. For the baseline's Label, start from the visible
+    /// risk heading's icon and inset at the fixture's Accessibility Medium text size.
+    private func displayedTextBounds(_ paragraph: XCUIElement) -> CGRect {
+        let frame = paragraph.frame
+        if paragraph.elementType == .textView {
+            return frame
+        }
+        let icon = app.images["key-lines-summary-risk"].firstMatch
+        XCTAssertTrue(icon.exists, "the risk heading's icon aligns with the body text column")
+        let left = icon.frame.maxX + 9
+        let top = icon.frame.maxY + 7
+        let padding: CGFloat = 16
+        return CGRect(x: left, y: top, width: frame.maxX - left - padding, height: frame.maxY - top - padding)
+    }
+
     /// The edit menu, as distinct from a screen's own Copy button.
     private func editMenuItem(_ title: String) -> XCUIElement {
         let item = app.menuItems[title].firstMatch
         if item.waitForExistence(timeout: 3) {
             return item
         }
-        return app.menus.buttons[title].firstMatch
+        let menuButton = app.menus.buttons[title].firstMatch
+        if menuButton.exists {
+            return menuButton
+        }
+        return app.buttons.matching(
+            NSPredicate(format: "label == %@ AND identifier != %@", title, "key-line-note-copy")
+        ).firstMatch
     }
 }
