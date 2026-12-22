@@ -30,20 +30,19 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         XCTAssertGreaterThan(paragraph.frame.height, font.lineHeight * 1.5, "the paragraph must wrap")
         let firstWordEnd = ("A retry" as NSString).size(withAttributes: [.font: font]).width
         let origin = paragraph.coordinate(withNormalizedOffset: .zero)
-        // Select "retry", then move its trailing handle down into the next wrapped row.
-        origin.withOffset(CGVector(dx: firstWordEnd - 12, dy: font.lineHeight / 2)).doubleTap()
-        let copy = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == 'Copy' AND (elementType == %d OR elementType == %d)",
-                        XCUIElement.ElementType.menuItem.rawValue, XCUIElement.ElementType.button.rawValue)
-        ).firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "the native selection menu")
+        // Select "retry", then move its trailing handle down to the end of the last wrapped row.
+        origin.withOffset(CGVector(dx: firstWordEnd - 12, dy: font.lineHeight / 2)).press(forDuration: 0.8)
         recordScreenshot("issue-184-before-drag")
+        XCTAssertTrue(editMenuItem("Copy").waitForExistence(timeout: 5), "the native selection menu")
 
         let handle = origin.withOffset(CGVector(dx: firstWordEnd, dy: font.lineHeight + 5))
-        let nextLine = origin.withOffset(CGVector(dx: paragraph.frame.width * 0.65, dy: font.lineHeight * 1.5))
-        handle.press(forDuration: 0.05, thenDragTo: nextLine, withVelocity: .slow, thenHoldForDuration: 0.2)
-        XCTAssertTrue(copy.waitForExistence(timeout: 5), "the selection menu returns after moving the handle")
+        let lastLine = origin.withOffset(
+            CGVector(dx: paragraph.frame.width - 3, dy: paragraph.frame.height - font.lineHeight / 2)
+        )
+        handle.press(forDuration: 0.05, thenDragTo: lastLine, withVelocity: .slow, thenHoldForDuration: 0.2)
         recordScreenshot("issue-184-after-drag")
+        let copy = editMenuItem("Copy")
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "the selection menu returns after moving the handle")
         copy.tap()
 
         // Paste inside the same app so the assertion observes what the native selection actually copied.
@@ -52,15 +51,21 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.press(forDuration: 0.8)
-        let paste = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label == 'Paste' AND (elementType == %d OR elementType == %d)",
-                        XCUIElement.ElementType.menuItem.rawValue, XCUIElement.ElementType.button.rawValue)
-        ).firstMatch
+        let paste = editMenuItem("Paste")
         XCTAssertTrue(paste.waitForExistence(timeout: 5))
         paste.tap()
         let selected = try XCTUnwrap(field.value as? String)
         XCTAssertTrue(selected.hasPrefix("retry"), "the selection starts at the chosen word: \(selected)")
-        XCTAssertTrue(selected.contains("server"), "dragging crosses into the later row: \(selected)")
+        XCTAssertTrue(selected.contains("repeats"), "dragging reaches the last visual row: \(selected)")
         XCTAssertLessThan(selected.count, words.count, "Copy selects a range rather than the whole paragraph")
+    }
+
+    /// The edit menu, as distinct from a screen's own Copy button.
+    private func editMenuItem(_ title: String) -> XCUIElement {
+        let item = app.menuItems[title].firstMatch
+        if item.waitForExistence(timeout: 3) {
+            return item
+        }
+        return app.menus.buttons[title].firstMatch
     }
 }
