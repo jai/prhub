@@ -272,6 +272,27 @@ struct PRKeyLineNoteReviewedRenderingTests {
             view.subviews.flatMap { [$0] + allSubviews(of: $0) }
         }
 
+        @Test func changingSelectableTextStyleKeepsTheNativeSelection() async throws {
+            let state = SelectableTextStyleState()
+            let words = "A retry 🧪 can pay twice if the server doesn't ignore repeats."
+            let window = try DrawnWindow(
+                SelectableTextStyleFixture(words: words, state: state),
+                size: CGSize(width: 220, height: 200), in: .light
+            )
+            defer { window.close() }
+            _ = try await window.picture()
+            let text = try #require(window.views(UITextView.self).first { $0.text == words })
+            let before = try #require(text.attributedText.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor)
+            let selection = NSRange(location: 2, length: 38)
+            text.selectedRange = selection
+
+            state.quiet = true
+            _ = try await window.picture()
+            let after = try #require(text.attributedText.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor)
+            #expect(before != after, "the representable applied the new color")
+            #expect(text.selectedRange == selection, "style-only updates keep the selected range, including emoji")
+        }
+
         @Test func liveToggleKeepsHostedNoteSizeAndControlFramesIdentical() throws {
             let state = KeyLineNoteReviewState()
             let note = PRKeyLineNote(item: Self.item, actions: actions { state.isReviewed })
@@ -313,6 +334,22 @@ struct PRKeyLineNoteReviewedRenderingTests {
 }
 
 #if os(iOS)
+    @MainActor
+    @Observable
+    private final class SelectableTextStyleState {
+        var quiet = false
+    }
+
+    private struct SelectableTextStyleFixture: View {
+        let words: String
+        let state: SelectableTextStyleState
+
+        var body: some View {
+            PRSelectableText(words, color: state.quiet ? .inkQuiet : .ink)
+                .font(.appFootnote)
+        }
+    }
+
     @MainActor
     @Observable
     private final class KeyLineNoteReviewState {

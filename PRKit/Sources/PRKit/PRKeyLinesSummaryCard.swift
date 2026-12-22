@@ -174,7 +174,7 @@ struct PRKeyLinesSummaryCard: View {
                             Text(verbatim: "\(bug.path):\(bug.line)")
                                 .font(.appCaption.monospaced())
                                 .foregroundStyle(Color.accentColor)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .frame(maxWidth: .infinity, minHeight: PRStyle.rowHeight, alignment: .leading)
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
