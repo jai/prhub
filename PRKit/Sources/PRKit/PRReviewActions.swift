@@ -7,6 +7,14 @@ import SwiftUI
 enum PRReviewAction {
     case approve, requestChanges, comment
 
+    init(_ event: PRReviewEvent) {
+        switch event {
+        case .approve: self = .approve
+        case .requestChanges: self = .requestChanges
+        case .comment: self = .comment
+        }
+    }
+
     var title: String {
         switch self {
         case .approve: "Approve"

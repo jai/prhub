@@ -464,11 +464,7 @@ struct PRAskReviewCard: View {
     let addToDrafts: () -> Void
 
     private var action: PRReviewAction {
-        switch event {
-        case .approve: .approve
-        case .requestChanges: .requestChanges
-        case .comment: .comment
-        }
+        PRReviewAction(event)
     }
 
     private static let shownComments = 5
