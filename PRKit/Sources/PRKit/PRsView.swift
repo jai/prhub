@@ -476,6 +476,8 @@ struct PRsList: View {
         // Keep the review visible while scrolling without covering the page picker or any list rows.
         .safeAreaInset(edge: .top, spacing: 0) {
             PRReviewToastView(model: model, isVisible: hostsReviewToast, isPrimaryHost: hostsReviewToast)
+                .frame(maxWidth: .infinity)
+                .background(Color.groundList)
         }
     }
 
