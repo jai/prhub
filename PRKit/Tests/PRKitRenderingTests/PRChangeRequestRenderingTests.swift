@@ -17,15 +17,20 @@ struct PRChangeRequestRenderingTests {
     private static let checkedAt = "2026-11-06T08:45:00Z" // 15m ago
 
     private func render(
-        _ view: some View, in scheme: ColorScheme, size: DynamicTypeSize = .large
+        _ view: some View, in scheme: ColorScheme, size: DynamicTypeSize = .large, nativeText: Bool = false
     ) throws -> (image: CGImage, bitmap: Bitmap) {
-        let renderer = ImageRenderer(
-            content: view
-                .frame(width: Self.width)
-                .environment(\.colorScheme, scheme)
-                .environment(\.dynamicTypeSize, size)
-                .environment(\.loadsAuthorAvatars, false)
-        )
+        let content = view
+            .frame(width: Self.width)
+            .environment(\.colorScheme, scheme)
+            .environment(\.dynamicTypeSize, size)
+            .environment(\.loadsAuthorAvatars, false)
+        #if os(iOS)
+            if nativeText {
+                let image = try DrawnWindow.fittedImage(content, width: Self.width, in: scheme, scale: Self.scale)
+                return try (image, Bitmap(image))
+            }
+        #endif
+        let renderer = ImageRenderer(content: content)
         renderer.scale = Self.scale
         let image = try renderer.settledImage()
         return try (image, Bitmap(image))
@@ -189,7 +194,7 @@ struct PRChangeRequestRenderingTests {
             )
             .padding(Space.lg)
             .background(Color.groundPage)
-            let rendered = try render(card, in: scheme)
+            let rendered = try render(card, in: scheme, nativeText: true)
             #expect(rendered.bitmap.width > 0 && rendered.bitmap.height > 0)
             heights.append(rendered.bitmap.height)
         }
@@ -201,8 +206,8 @@ struct PRChangeRequestRenderingTests {
         )
         .padding(Space.lg)
         .background(Color.groundPage)
-        let defaultReady = try render(readyCard, in: scheme, size: .large)
-        let xxxlReady = try render(readyCard, in: scheme, size: .accessibility5)
+        let defaultReady = try render(readyCard, in: scheme, size: .large, nativeText: true)
+        let xxxlReady = try render(readyCard, in: scheme, size: .accessibility5, nativeText: true)
         #expect(xxxlReady.bitmap.height > defaultReady.bitmap.height)
 
         let waitingCard = PRChangeRequestCard(
@@ -211,7 +216,7 @@ struct PRChangeRequestRenderingTests {
         )
         .padding(Space.lg)
         .background(Color.groundPage)
-        let waitingRender = try render(waitingCard, in: scheme)
+        let waitingRender = try render(waitingCard, in: scheme, nativeText: true)
         #expect(waitingRender.bitmap.height < defaultReady.bitmap.height)
     }
 
@@ -230,7 +235,7 @@ struct PRChangeRequestRenderingTests {
         let listImage = try render(Self.proofListSheet(), in: scheme).image
         try listImage.png().write(to: dir.appendingPathComponent("pr-list-change-request-\(suffix).png"))
 
-        let detailImage = try render(Self.proofDetailSheet(), in: scheme).image
+        let detailImage = try render(Self.proofDetailSheet(), in: scheme, nativeText: true).image
         try detailImage.png().write(to: dir.appendingPathComponent("pr-detail-change-request-\(suffix).png"))
     }
 

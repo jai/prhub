@@ -318,21 +318,21 @@ struct PRsList: View {
                     banner(line)
                 }
                 if let refused = model.lateRefusal {
-                    Button { model.dismissLateRefusal() } label: {
-                        Label {
-                            Text(refused)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } icon: {
+                    HStack(alignment: .top, spacing: Space.xs) {
+                        Button { model.dismissLateRefusal() } label: {
                             Image(systemName: "xmark.circle.fill")
+                                .frame(minWidth: PRStyle.controlHeight, minHeight: PRStyle.controlHeight)
+                                .contentShape(.rect)
                         }
-                        .font(.appCaption)
+                        .buttonStyle(.plain)
                         .foregroundStyle(Color.toneBad)
+                        .accessibilityLabel("Dismiss")
+                        PRSelectableText(refused, color: .toneBad)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .buttonStyle(.plain)
+                    .font(.appCaption)
                     .padding(.horizontal, listHorizontalMargin)
                     .padding(.top, compactViewport.isShortVertical ? Space.xs : Space.sm)
-                    .accessibilityHint("Dismisses this")
                     .transition(.fold)
                 }
                 pagePicker

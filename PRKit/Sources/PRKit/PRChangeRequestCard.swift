@@ -24,7 +24,6 @@ struct PRChangeRequestCard: View {
         }
         .padding(PRStyle.inset)
         .prCard()
-        .textSelection(.enabled)
         .animation(AppMotion.swap, value: checkState)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("pr-change-request-card")
@@ -51,7 +50,7 @@ struct PRChangeRequestCard: View {
 
     private var headingLabel: some View {
         Label {
-            Text("Your requested changes")
+            PRSelectableText("Your requested changes")
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(AppIcon.reviewChangesRequested)
@@ -91,7 +90,7 @@ struct PRChangeRequestCard: View {
             parts.append("Waiting for updates from the author")
         }
         return Label {
-            Text(parts.joined(separator: " · "))
+            PRSelectableText(parts.joined(separator: " · "), color: .secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
             Image(info.reRequested ? AppIcon.reviewReRequested : AppIcon.waiting)
@@ -120,9 +119,8 @@ struct PRChangeRequestCard: View {
         HStack(alignment: .center, spacing: Space.sm) {
             ProgressView()
                 .controlSize(.small)
-            Text("Checking whether your requested changes were addressed…")
+            PRSelectableText("Checking whether your requested changes were addressed…", color: .secondary)
                 .font(.appFootnote)
-                .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("pr-change-request-checking")
@@ -132,9 +130,8 @@ struct PRChangeRequestCard: View {
         VStack(alignment: .leading, spacing: Space.md) {
             verdictHeader(verdict: check.verdict, checkedAt: check.checkedDate)
             if !check.summary.isEmpty {
-                Text(check.summary)
+                PRSelectableText(check.summary)
                     .font(.appFootnote)
-                    .foregroundStyle(Color.primary)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("pr-change-request-summary")
             }
@@ -157,18 +154,16 @@ struct PRChangeRequestCard: View {
             HStack(alignment: .center, spacing: Space.sm) {
                 chip.fixedSize()
                 if let stamp {
-                    Text(stamp)
+                    PRSelectableText(stamp, color: .secondary)
                         .font(.appCaption)
-                        .foregroundStyle(Color.secondary)
                         .fixedSize()
                 }
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 chip
                 if let stamp {
-                    Text(stamp)
+                    PRSelectableText(stamp, color: .secondary)
                         .font(.appCaption)
-                        .foregroundStyle(Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -177,9 +172,8 @@ struct PRChangeRequestCard: View {
 
     private func itemRow(_ item: PRChangeRequestCheck.Item, index: Int) -> some View {
         let chip = StatusChip(text: item.status.label, icon: item.status.icon, tint: item.status.tone)
-        let title = Text(item.point)
+        let title = PRSelectableText(item.point)
             .font(.appFootnote.weight(.semibold))
-            .foregroundStyle(Color.primary)
             .fixedSize(horizontal: false, vertical: true)
         return VStack(alignment: .leading, spacing: Space.xxs) {
             if dynamicTypeSize.isAccessibilitySize {
@@ -195,9 +189,8 @@ struct PRChangeRequestCard: View {
                 }
             }
             if !item.note.isEmpty {
-                Text(item.note)
+                PRSelectableText(item.note, color: .secondary)
                     .font(.appCaption)
-                    .foregroundStyle(Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -209,9 +202,8 @@ struct PRChangeRequestCard: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             StatusChip(text: PRChangeRequestVerdict.unclear.label, icon: .unknown, tint: Color.inkQuiet)
                 .accessibilityIdentifier("pr-change-request-verdict")
-            Text(message)
+            PRSelectableText(message, color: .secondary)
                 .font(.appFootnote)
-                .foregroundStyle(Color.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityIdentifier("pr-change-request-failed")
@@ -227,9 +219,8 @@ struct PRChangeRequestCard: View {
                     VStack(alignment: .leading, spacing: Space.sm) {
                         verdictHeader(verdict: verdict, checkedAt: summary.checkedDate)
                         if let text = summary.summary, !text.isEmpty {
-                            Text(text)
+                            PRSelectableText(text)
                                 .font(.appFootnote)
-                                .foregroundStyle(Color.primary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -238,10 +229,11 @@ struct PRChangeRequestCard: View {
                 failedBody(summary.error ?? "Could not determine whether your requested changes were addressed.")
             }
         } else if !offersCheck {
-            Text("Enable AI on your Worker to check whether re-requested updates addressed your changes.")
-                .font(.appCaption)
-                .foregroundStyle(Color.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+            PRSelectableText(
+                "Enable AI on your Worker to check whether re-requested updates addressed your changes.", color: .secondary
+            )
+            .font(.appCaption)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 }
