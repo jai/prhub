@@ -473,8 +473,10 @@ struct PRsList: View {
                 await model.loadMerged(on: effectivePage)
             }
         }
-        // Every list layout hosts the model's review once its PR route closes, even when the detail pane goes away.
-        .reviewToast(model, isVisible: hostsReviewToast, isPrimaryHost: hostsReviewToast)
+        // Keep the review visible while scrolling without covering the page picker or any list rows.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            PRReviewToastView(model: model, isVisible: hostsReviewToast, isPrimaryHost: hostsReviewToast)
+        }
     }
 
     /// A pull to refresh, watched (issue #55): when it starts and ends and how, and two seconds later whether the list
