@@ -88,18 +88,20 @@ struct PRSelectableText: View {
                 .font: font, .foregroundColor: color, .paragraphStyle: style,
             ])
             // Compare what we last applied, since TextKit can substitute fonts in its own attributed text.
-            guard context.coordinator.appliedContent != content || view.text != words else { return }
+            let sameWords = (view.text ?? "").utf16.elementsEqual(words.utf16)
+            guard context.coordinator.appliedContent != content || !sameWords else { return }
             context.coordinator.appliedContent = content
-            if view.text == words {
+            if sameWords {
                 // Changes to appearance must leave the native selection in place.
                 if !words.isEmpty {
-                    let range = NSRange(location: 0, length: content.length)
+                    let range = NSRange(location: 0, length: view.textStorage.length)
                     let attributes = content.attributes(at: 0, effectiveRange: nil)
                     view.textStorage.setAttributes(attributes, range: range)
                 }
             } else {
                 view.attributedText = content
             }
+            view.invalidateIntrinsicContentSize()
         }
 
         func sizeThatFits(_ proposal: ProposedViewSize, uiView: UITextView, context _: Context) -> CGSize? {

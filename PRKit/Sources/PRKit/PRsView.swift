@@ -318,7 +318,7 @@ struct PRsList: View {
                     banner(line)
                 }
                 if let refused = model.lateRefusal {
-                    HStack(alignment: .top, spacing: Space.xs) {
+                    HStack(spacing: Space.xs) {
                         Button { model.dismissLateRefusal() } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .frame(minWidth: PRStyle.rowHeight, minHeight: PRStyle.rowHeight)
