@@ -37,6 +37,35 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY, "the send button overlaps the keyboard")
     }
 
+    /// jai/prhub#185: words typed after Approve stay in the box when Request changes or Comment is tapped instead. The
+    /// three buttons share one draft for the PR; only the answer changes.
+    func testIssue185ReviewWordsStayWhenTheReviewTypeChanges() throws {
+        launch([])
+        openCheckout()
+        let approve = app.buttons["pr-review-approve"]
+        for _ in 0 ..< 5 {
+            guard !app.holdsOnceStill(approve, { approve.exists && approve.isHittable }) else { break }
+            app.swipeUp(velocity: .slow)
+        }
+        approve.tap()
+        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        let words = "Looks good, one nit"
+        field.typeText(words)
+        XCTAssertTrue(waitFor { (field.value as? String) == words }, "the words are in the Approve box")
+
+        for (button, name) in [("pr-review-request-changes", "Request changes"), ("pr-review-comment", "Comment")] {
+            app.buttons[button].tap()
+            let box = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+            XCTAssertTrue(box.waitForExistence(timeout: 5), "the \(name) box is open")
+            XCTAssertTrue(waitFor { (box.value as? String) == words }, "the words stay after switching to \(name)")
+        }
+        app.buttons["pr-review-approve"].tap()
+        XCTAssertTrue(waitFor { (field.value as? String) == words }, "the words stay after switching back to Approve")
+        try picture("issue-185-review-words-kept")
+    }
+
     /// The way into the diff and the review buttons come before the PR at a glance and the description, all on screen
     /// as the page opens (Jai's feedback, 2026-11-23: they sat under the summary, below the fold).
     func testTheReviewButtonsAreAboveTheFoldAndBeforeTheDescription() throws {
