@@ -40,8 +40,10 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(editMenuItem("Copy").waitForExistence(timeout: 5), "the native selection menu")
 
         let handle = origin.withOffset(CGVector(dx: firstWordEnd, dy: font.lineHeight + 5))
+        // A stock UITextView on iPad has the same touch offset during XCTest's handle drag. End below the final
+        // visual row (where the trailing handle is grabbed), rather than treating the touch as the caret position.
         let lastLine = origin.withOffset(
-            CGVector(dx: textBounds.width - 3, dy: textBounds.height - font.lineHeight / 2)
+            CGVector(dx: firstWordEnd + 15, dy: textBounds.height + 55)
         )
         handle.press(forDuration: 0.05, thenDragTo: lastLine, withVelocity: .slow, thenHoldForDuration: 0.2)
         recordScreenshot("issue-184-after-drag")
