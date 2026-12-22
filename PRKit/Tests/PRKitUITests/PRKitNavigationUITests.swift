@@ -184,6 +184,35 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor(timeout: 20) { words.label == "Approved" }, "review lands and toast says Approved")
     }
 
+    func testIssue162ApprovalReturnsToTheListWithProgressUntilConfirmed() {
+        launch(["-PRHubSlowReview"])
+        openCheckout()
+        app.buttons["pr-files-changed"].tap()
+        XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5), "PR detail's diff opens")
+
+        submitIssue162Approval()
+
+        let list = app.segmentedControls["pr-list-page"].firstMatch
+        XCTAssertTrue(waitFor { !app.buttons["diff-files"].exists && !app.buttons["pr-review-changes"].exists },
+                      "Submitting approval leaves both the diff and the PR")
+        XCTAssertTrue(waitForHittable(list), "The main PR list is visible")
+        XCTAssertTrue(app.staticTexts[checkout].firstMatch.exists, "The PR being reviewed is on the list")
+
+        let indicator = app.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
+        XCTAssertTrue(indicator.waitForExistence(timeout: 3), "The returned-to list shows pending review progress")
+        XCTAssertGreaterThan(indicator.frame.width, indicator.frame.height)
+        XCTAssertTrue(
+            (list.frame.minX ... list.frame.maxX).contains(indicator.frame.midX),
+            "The progress bar belongs to the PR list column"
+        )
+        recordScreenshot("issue162-list-review-pending")
+
+        let words = app.descendants(matching: .any)["pr-review-toast-words"].firstMatch
+        XCTAssertTrue(waitFor(timeout: 25) { words.label == "Approved" }, "GitHub's simulated response confirms the review")
+        XCTAssertTrue(waitFor { !indicator.exists }, "The pending bar ends after confirmation")
+        recordScreenshot("issue162-list-review-confirmed")
+    }
+
     func testIssue162ApprovalShowsAProgressBarWhileSubmitting() {
         launch(["-PRHubSlowReview"])
         openCheckout()
