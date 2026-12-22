@@ -75,16 +75,22 @@ struct PRsView: View {
 
     #if os(macOS)
         private var macSplit: some View {
-            NavigationSplitView(columnVisibility: $macColumns) {
-                PRsList(model: model, navigation: navigation, selected: navigation.selected?.ref)
-                    .opensPullRequestLinks(on: .replacing($navigation.routes))
-                    .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
+            let isListVisible = macColumns != .detailOnly
+            let detailHostsToast = navigation.selected == nil && !isListVisible
+            return NavigationSplitView(columnVisibility: $macColumns) {
+                PRsList(
+                    model: model, navigation: navigation, selected: navigation.selected?.ref,
+                    isListVisible: isListVisible
+                )
+                .opensPullRequestLinks(on: .replacing($navigation.routes))
+                .navigationSplitViewColumnWidth(min: 280, ideal: 340, max: 420)
             } detail: {
                 macStack {
                     ContentUnavailableView(
                         "No PR open", systemImage: AppIcon.openPullRequest.symbol,
                         description: Text("Pick one from the list.")
                     )
+                    .reviewToast(model, isVisible: detailHostsToast, isPrimaryHost: detailHostsToast)
                     .showsPullRequests()
                 }
             }
@@ -184,6 +190,7 @@ struct PRsList: View {
     let navigation: PRNavigation
     /// The PR open beside the list on a wide screen, marked in it.
     let selected: PullRequestRef?
+    var isListVisible = true
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.openURL) private var openURL
     @Environment(\.askLines) private var askLines
@@ -306,7 +313,7 @@ struct PRsList: View {
     /// The fold animations are the rows', not the scroll view's: an animation on the scroll view also moves its insets,
     /// and one that runs as a pull to refresh ends (new rows, a banner going) leaves the spinner's gap open at the top.
     var body: some View {
-        let atListRoot = navigation.selected == nil
+        let hostsReviewToast = navigation.selected == nil && isListVisible
         ScrollView {
             LazyVStack(alignment: .leading, spacing: Space.sm) {
                 if let since = model.staleSince {
@@ -467,7 +474,7 @@ struct PRsList: View {
             }
         }
         // Every list layout hosts the model's review once its PR route closes, even when the detail pane goes away.
-        .reviewToast(model, isVisible: atListRoot, isPrimaryHost: atListRoot)
+        .reviewToast(model, isVisible: hostsReviewToast, isPrimaryHost: hostsReviewToast)
     }
 
     /// A pull to refresh, watched (issue #55): when it starts and ends and how, and two seconds later whether the list

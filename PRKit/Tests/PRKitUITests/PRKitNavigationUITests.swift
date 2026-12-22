@@ -200,10 +200,16 @@ final class PRKitNavigationUITests: PRHubUITestCase {
 
         let indicator = app.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
         XCTAssertTrue(indicator.waitForExistence(timeout: 3), "The returned-to list shows pending review progress")
-        XCTAssertGreaterThan(indicator.frame.width, indicator.frame.height)
+        let indicatorFrame = indicator.frame
+        let listFrame = list.frame
+        XCTAssertGreaterThan(indicatorFrame.width, indicatorFrame.height)
         XCTAssertTrue(
-            (list.frame.minX ... list.frame.maxX).contains(indicator.frame.midX),
+            (listFrame.minX ... listFrame.maxX).contains(indicatorFrame.midX),
             "The progress bar belongs to the PR list column"
+        )
+        XCTAssertEqual(
+            app.descendants(matching: .any).matching(identifier: "pr-review-toast-pending-bar").count, 1,
+            "Only the visible list hosts the pending progress"
         )
         recordScreenshot("issue162-list-review-pending")
 
