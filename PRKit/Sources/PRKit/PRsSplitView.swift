@@ -163,6 +163,16 @@
             case trailingColumn
         }
 
+        private var isQueueVisible: Bool {
+            guard layoutGeometry.keepsPermanentSplit else {
+                return true
+            }
+            return switch HandednessPolicy.splitPaneOrder(for: handedness) {
+            case .queueLeadingDetailTrailing: columns != .detailOnly
+            case .detailLeadingQueueTrailing: showsTrailingQueue
+            }
+        }
+
         private func queuePane(dividerEdge: Alignment, dismissOverlayOnSelect: Bool) -> some View {
             let replacing = PRStack(
                 show: { next in
@@ -175,26 +185,29 @@
                 backFromPullRequest: { navigation.routes = [] },
                 leaveDiff: { navigation.routes = [] }
             )
-            return PRsList(model: model, navigation: navigation, selected: navigation.selected?.ref)
-                // The app's readable width is the window's; a split column is narrower than it.
-                .contentMargins(.horizontal, 0, for: .scrollContent)
-                .opensPullRequestLinks(
-                    on: replacing,
-                    nextInQueue: { ref in navigation.nextPR(after: ref, fallbackRows: model.rows) },
-                    replaceWithPullRequest: { routes in
-                        withAnimation(AppMotion.swap) { navigation.routes = routes }
-                    }
-                )
-                .sidebarSurface(dividerEdge: dividerEdge)
+            return PRsList(
+                model: model, navigation: navigation, selected: navigation.selected?.ref, isListVisible: isQueueVisible
+            )
+            // The app's readable width is the window's; a split column is narrower than it.
+            .contentMargins(.horizontal, 0, for: .scrollContent)
+            .opensPullRequestLinks(
+                on: replacing,
+                nextInQueue: { ref in navigation.nextPR(after: ref, fallbackRows: model.rows) },
+                replaceWithPullRequest: { routes in
+                    withAnimation(AppMotion.swap) { navigation.routes = routes }
+                }
+            )
+            .sidebarSurface(dividerEdge: dividerEdge)
         }
 
         private func detailPane(queueToggle: QueueToggleMode) -> some View {
-            NavigationStack(path: $navigation.detailRoutes) {
+            let hostsReviewToast = navigation.selected != nil || !isQueueVisible
+            return NavigationStack(path: $navigation.detailRoutes) {
                 detailRoot(queueToggle: queueToggle)
                     .reviewToast(
                         model,
-                        isVisible: navigation.selected != nil && navigation.selected?.isShowingAsk != true,
-                        isPrimaryHost: navigation.selected != nil
+                        isVisible: hostsReviewToast && navigation.selected?.isShowingAsk != true,
+                        isPrimaryHost: hostsReviewToast
                     )
                     .showsPullRequests()
             }
