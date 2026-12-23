@@ -52,11 +52,11 @@ struct PRHubAskReminderTests {
         let reminders = center.reminders()
         reminders.asked(Self.first, at: Self.start)
         await reminders.waitForIdle()
-        let request = try #require(center.request(for: Self.first))
+        let request = center.request(for: Self.first)
         #expect(center.requests.count == 1)
-        #expect(request.ref == Self.first)
-        #expect(request.askedAt == Self.start)
-        #expect(request.seconds == 60 * 60)
+        #expect(request?.ref == Self.first)
+        #expect(request?.askedAt == Self.start)
+        #expect(request?.seconds == 60 * 60)
         #expect(center.authorizationChecks == 1)
     }
 
@@ -69,10 +69,10 @@ struct PRHubAskReminderTests {
         let same = PullRequestRef(repo: "ACME/App", number: Self.first.number)
         reminders.asked(same, at: center.now)
         await reminders.waitForIdle()
-        let request = try #require(center.request(for: Self.first))
+        let request = center.request(for: Self.first)
         #expect(center.requests.count == 1)
-        #expect(request.askedAt == center.now)
-        #expect(request.seconds == 60 * 60)
+        #expect(request?.askedAt == center.now)
+        #expect(request?.seconds == 60 * 60)
     }
 
     @Test func aReviewCancelsOnlyItsPRsReminder() async {
