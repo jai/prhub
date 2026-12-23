@@ -39,7 +39,8 @@ struct PRReviewActivityTests {
     func aPublishedReviewByTheViewerIsActivity(_ verdict: String) throws {
         let date = "2026-01-01T12:30:00Z"
         let read = try detail(reviews: review("OCTOCAT", state: verdict, at: date))
-        #expect(try read.latestReviewActivity(by: Self.viewer) == Date(date, strategy: .iso8601))
+        let expected = try Date(date, strategy: .iso8601)
+        #expect(read.latestReviewActivity(by: Self.viewer).map { $0 == expected } ?? false)
     }
 
     @Test func anExternalCommentAndAThreadReplyCountButOthersDoNot() throws {
@@ -49,7 +50,8 @@ struct PRReviewActivityTests {
             reviews: review("someone-else", state: "APPROVED", at: "2026-01-01T13:00:00Z"),
             replies: comment(Self.viewer, at: date)
         )
-        #expect(try read.latestReviewActivity(by: Self.viewer) == Date(date, strategy: .iso8601))
+        let expected = try Date(date, strategy: .iso8601)
+        #expect(read.latestReviewActivity(by: Self.viewer).map { $0 == expected } ?? false)
     }
 
     @Test func aPendingReviewAndOtherUsersAreNotActivity() throws {
@@ -69,7 +71,7 @@ struct PRReviewActivityTests {
                 jaiReview: "commented", jaiReviewedAt: "2026-01-01T12:30:00.500Z"
             )
         )
-        #expect(row.latestReviewActivity == Date(timeIntervalSince1970: 1_767_270_600.5))
+        #expect(row.latestReviewActivity.map { $0 == Date(timeIntervalSince1970: 1_767_270_600.5) } ?? false)
     }
 
     @MainActor @Test func aRefreshedListFindsTheViewersLatestReviewOrCachedPublishedComment() throws {

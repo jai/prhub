@@ -169,9 +169,9 @@ struct PRHubAskReminderTests {
         await reminders.waitForIdle()
         let request = center.request(for: Self.first)
         #expect(center.requests.count == 1)
-        #expect(request?.ref == Self.first)
-        #expect(request?.askedAt == Self.start)
-        #expect(request?.seconds == 60 * 60)
+        #expect(request.map { $0.ref == Self.first } ?? false)
+        #expect(request.map { $0.askedAt == Self.start } ?? false)
+        #expect(request.map { $0.seconds == 60 * 60 } ?? false)
         #expect(center.authorizationChecks == 1)
     }
 
@@ -186,8 +186,8 @@ struct PRHubAskReminderTests {
         await reminders.waitForIdle()
         let request = center.request(for: Self.first)
         #expect(center.requests.count == 1)
-        #expect(request?.askedAt == center.now)
-        #expect(request?.seconds == 60 * 60)
+        #expect(request.map { $0.askedAt == center.now } ?? false)
+        #expect(request.map { $0.seconds == 60 * 60 } ?? false)
     }
 
     @Test func aReviewCancelsOnlyItsPRsReminder() async {
@@ -213,8 +213,8 @@ struct PRHubAskReminderTests {
         reminders.setDelay(.fifteen)
         reminders.asked(Self.second, at: Self.start)
         await reminders.waitForIdle()
-        #expect(center.request(for: Self.first)?.seconds == 3600)
-        #expect(center.request(for: Self.second)?.seconds == 900)
+        #expect(center.request(for: Self.first).map { $0.seconds == 3600 } ?? false)
+        #expect(center.request(for: Self.second).map { $0.seconds == 900 } ?? false)
         let relaunched = center.reminders(defaults: settings)
         #expect(relaunched.delay == .fifteen)
         #expect(PRHubAskReminders.Delay.allCases.map(\.rawValue) == [0, 15, 30, 60, 120])
@@ -290,7 +290,7 @@ struct PRHubAskReminderTests {
         reminders.asked(Self.first, at: Self.start.addingTimeInterval(10))
         reminders.observed(Self.first, activityAt: Self.start.addingTimeInterval(5))
         await reminders.waitForIdle()
-        #expect(center.request(for: Self.first)?.askedAt == Self.start.addingTimeInterval(10))
+        #expect(center.request(for: Self.first).map { $0.askedAt == Self.start.addingTimeInterval(10) } ?? false)
         reminders.cancelled(Self.first)
         await reminders.waitForIdle()
         #expect(center.requests.isEmpty)
@@ -302,7 +302,7 @@ struct PRHubAskReminderTests {
         center.now = Self.start.addingTimeInterval(5 * 60)
         reminders.asked(Self.first, at: Self.start)
         await reminders.waitForIdle()
-        #expect(center.request(for: Self.first)?.seconds == 55 * 60)
+        #expect(center.request(for: Self.first).map { $0.seconds == 55 * 60 } ?? false)
     }
 
     @Test func signingOutClearsRemindersAndResetsThePreference() async {
@@ -327,7 +327,7 @@ struct PRHubAskReminderTests {
         let trigger = try #require(notification.trigger as? UNTimeIntervalNotificationTrigger)
         #expect(!trigger.repeats)
         #expect(trigger.timeInterval == 60 * 60)
-        #expect(PRPush(userInfo: notification.content.userInfo)?.openedPullRequest == Self.first)
+        #expect(PRPush(userInfo: notification.content.userInfo).map { $0.openedPullRequest == Self.first } ?? false)
         #expect(PRHubAskReminders.Request(notification: notification) == request)
     }
 
