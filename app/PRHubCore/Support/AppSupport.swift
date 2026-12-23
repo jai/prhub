@@ -9,9 +9,14 @@ import Foundation
 public enum AppIdentity {
     static let bundleID: String = Bundle.main.bundleIdentifier ?? "com.jaigovindani.prreview"
 
-    /// The XCTest host: the unit tests get an empty window instead of the live UI.
+    /// The XCTest host: the unit tests get an empty window instead of the live UI. Only a Debug build hosts tests, so a
+    /// shipped one holds no test check (jai/agent-pager#358).
     public static var isRunningTests: Bool {
-        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        #if DEBUG
+            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        #else
+            false
+        #endif
     }
 
     /// What the app's words call the device it runs on.
