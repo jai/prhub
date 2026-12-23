@@ -34,6 +34,8 @@ public final class PRKitController {
         model.apnsEnvironment = host.apnsEnvironment
         model.featureSource = { host.configuration }
         model.onEvent = { host.receive($0) }
+        model.onReviewActivity = { host.receiveReviewActivity($0) }
+        model.needsReviewObservation = { host.needsReviewObservation(for: $0) }
         model.onEmptyHintLink = { host.opensEmptyHintLink($0) }
         model.logFailures { line in Task { @MainActor in host.log(line) } }
         if network == nil {
@@ -74,6 +76,14 @@ public final class PRKitController {
     @discardableResult
     public func refresh(_ trigger: PRSyncTrigger) async -> PRSyncOutcome {
         await model.refresh(trigger)
+    }
+
+    /// The latest published review/comment by this viewer for the requested PRs in a refreshed list.
+    /// Only those PRs' local detail files are decoded, alongside the list's viewer-specific review timestamp.
+    public func latestReviewActivity(
+        for refs: [PullRequestRef], in refreshed: [PullRequestRow], includeDetails: Bool = true
+    ) async -> [PullRequestRef: Date] {
+        await model.latestReviewActivity(for: refs, in: refreshed, includeDetails: includeDetails)
     }
 
     /// At each wake, the rows of the alerts still in Notification Center (`PRPush.row(in:)` of each), newest first: a

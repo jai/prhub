@@ -12,6 +12,12 @@
             _ application: UIApplication,
             didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
         ) -> Bool {
+            #if DEBUG
+                if PRHubUITestResources.isAskReminderProof, let environment = PRHubApp.screenshotEnvironment {
+                    UNUserNotificationCenter.current().delegate = environment.notificationDelegate
+                    return true
+                }
+            #endif
             guard !Self.isFixtureLaunch, !AppIdentity.isRunningTests else {
                 return true
             }

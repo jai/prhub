@@ -107,4 +107,24 @@ struct PRHubAlertTests {
         await denied.offerIfDue(workerPushes: true)
         #expect(!denied.isOffering && denied.status == .denied)
     }
+
+    @Test func theFirstAskCanRequestPermissionWithoutWorkerPushAndLaterAsksReuseIt() async {
+        let asked = Shared(0)
+        let (permission, _) = permission(.notDetermined, asked: asked)
+        await permission.offerIfDue(workerPushes: false)
+        #expect(!permission.isOffering && asked.with { $0 } == 0)
+        #expect(await permission.authorizeAskReminder())
+        #expect(await permission.authorizeAskReminder())
+        #expect(asked.with { $0 } == 1)
+    }
+
+    @Test func asksRespectTheUsersPriorPermissionChoice() async {
+        let asked = Shared(0)
+        let (declined, _) = permission(.notDetermined, asked: asked)
+        declined.decline()
+        #expect(!(await declined.authorizeAskReminder()))
+        let (denied, _) = permission(.denied, asked: asked)
+        #expect(!(await denied.authorizeAskReminder()))
+        #expect(asked.with { $0 } == 0)
+    }
 }

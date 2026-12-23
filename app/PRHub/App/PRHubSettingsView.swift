@@ -75,6 +75,11 @@ struct PRHubSettingsView: View {
                 TicketWarningLabelsSection()
                 DiffFontSection()
                     .recordsDiffFontChanges(environment.usage)
+                #if os(iOS)
+                    if !environment.isSample {
+                        askReminderSection
+                    }
+                #endif
                 UsageSharingSection(usage: environment.usage)
                 PRPageBlock("About") {
                     PRValueLine("Version", value: AppIdentity.appVersion())
@@ -238,4 +243,44 @@ struct PRHubSettingsView: View {
                 .task { await permission.reload() }
         }
     }
+
+    #if os(iOS)
+        private var askReminderSection: some View {
+            let reminder = environment.askReminders
+            let permission = environment.alertPermission
+            return PRPageBlock(
+                "Notifications", note: "Get one reminder to return to a PR after asking AI. A new delay applies to your next Ask."
+            ) {
+                PRValueLine("Ask reminder") {
+                    Picker("Ask reminder", selection: Binding(get: { reminder.delay }, set: { reminder.setDelay($0) })) {
+                        ForEach(PRHubAskReminders.Delay.allCases, id: \.self) { delay in
+                            Text(delay == .off ? "Off" : "\(delay.rawValue) minutes").tag(delay)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
+                }
+                .accessibilityIdentifier("prhub-ask-reminder-delay")
+                if reminder.delay != .off {
+                    switch permission.status {
+                    case .notAsked:
+                        Button("Turn on notifications", systemImage: AppIcon.alertsTurnOn.symbol) {
+                            Task { await permission.ask() }
+                        }
+                        .buttonStyle(PRButtonStyle(.neutral))
+                    case .denied:
+                        Button("Notifications are off in iOS Settings", systemImage: AppIcon.alertsOff.symbol) {
+                            if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
+                        }
+                        .buttonStyle(PRButtonStyle(.neutral))
+                    case .allowed, .unknown:
+                        EmptyView()
+                    }
+                }
+            }
+            .task { await permission.reload() }
+        }
+    #endif
 }

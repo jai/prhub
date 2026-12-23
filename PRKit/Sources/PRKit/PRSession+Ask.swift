@@ -833,3 +833,10 @@ extension PRAskChat.Message {
         return PRAskQuestion.Anchor(path: String(anchor[..<colon]), line: line, side: side ?? PRDiffSide.right.rawValue)
     }
 }
+
+extension PullRequestRef {
+    /// Case-insensitive key for matching a PR across standalone macOS Ask windows and routes.
+    var normalizedAskKey: String {
+        "\(repo.lowercased())#\(number)"
+    }
+}

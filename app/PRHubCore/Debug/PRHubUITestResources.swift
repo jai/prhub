@@ -13,6 +13,10 @@
             ProcessInfo.processInfo.arguments.contains(where: fixtureModes.contains)
         }
 
+        public nonisolated static var isAskReminderProof: Bool {
+            isFixtureLaunch && ProcessInfo.processInfo.arguments.contains("-PRHubAskReminderProof")
+        }
+
         public static let current: PRHubUITestResources? = {
             guard isFixtureLaunch else { return nil }
             let resources = PRHubUITestResources()

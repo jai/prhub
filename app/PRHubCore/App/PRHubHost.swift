@@ -17,6 +17,8 @@ final class PRHubPRHost: PRKitHost {
     var isCheckingInstallations: @MainActor () -> Bool = { false }
     /// The empty list's link is opening on GitHub.
     var leavesForGitHub: @MainActor (URL) -> Void = { _ in }
+    var reviewActivity: (@MainActor (PRKitReviewActivity) -> Void)?
+    var reviewObservation: (@MainActor (PullRequestRef?) -> Bool)?
 
     init(access: PRViewerAccess, samples: PRSampleSet?, usage: UsageAnalytics) {
         self.access = access
@@ -159,6 +161,14 @@ final class PRHubPRHost: PRKitHost {
         if let event = AnalyticsEvent(event) {
             usage.record(event)
         }
+    }
+
+    func receiveReviewActivity(_ activity: PRKitReviewActivity) {
+        reviewActivity?(activity)
+    }
+
+    func needsReviewObservation(for ref: PullRequestRef?) -> Bool {
+        reviewObservation?(ref) == true
     }
 
     /// PRHub has no event log: the system log has it (`PRMirror`).

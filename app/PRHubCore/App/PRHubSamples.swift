@@ -25,7 +25,9 @@ extension PRHubEnvironment {
         feedbackSamples: FeatureSamples? = nil, worker: URL = URL(string: "https://samples.prhub.invalid")!,
         isSample: Bool, usage: UsageAnalytics, outbox: (any PRKitOutbox)? = nil, checksUpdates: Bool = false,
         testFlightGroup: TestFlightGroup = .public, transport: (any HTTPTransport)? = nil, storage: PRHubStorage,
-        build: PRHubBuild, alertPermission: PRHubAlertPermission, network: PRNetwork? = nil
+        build: PRHubBuild, alertPermission: PRHubAlertPermission, network: PRNetwork? = nil,
+        reminderCenter: PRHubAskReminders.Center? = nil,
+        reminderInterval: @escaping @MainActor (PRHubAskReminders.Delay) -> TimeInterval = { TimeInterval($0.rawValue * 60) }
     ) -> PRHubEnvironment {
         let defaults = storage.sampleConfiguration
         defaults.set(try? JSONEncoder().encode(config), forKey: WorkerConnection.configKey)
@@ -39,7 +41,8 @@ extension PRHubEnvironment {
             connection: connection, storage: storage, alertPermission: alertPermission, access: access,
             samples: samples, isSample: isSample, usage: usage, outbox: outbox,
             update: PRHubUpdate(group: testFlightGroup, defaults: defaults, isEnabled: checksUpdates, usage: usage),
-            transport: transport, network: network, feedbackSamples: feedbackSamples
+            transport: transport, network: network, feedbackSamples: feedbackSamples,
+            reminderCenter: reminderCenter, reminderInterval: reminderInterval
         )
     }
 }

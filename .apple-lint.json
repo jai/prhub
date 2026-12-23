@@ -10,5 +10,6 @@
     "no-hidden-back-button": { "severity": "error", "reason": "A tab keeps its place (AGENTS.md, Navigation)" }
   },
   "keyboardDismissHelper": [".dismissesKeyboard", "PRPlatform.endEditing"],
-  "keyboardDismissHelperFiles": ["PRKit/Sources/PRKit/PRPlatform.swift"]
+  "keyboardDismissHelperFiles": ["PRKit/Sources/PRKit/PRPlatform.swift"],
+  "notificationRemovalFiles": ["app/PRHubCore/App/PRHubAskReminders.swift"]
 }

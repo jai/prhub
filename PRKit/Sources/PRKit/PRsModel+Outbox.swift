@@ -6,11 +6,19 @@ extension PRsModel {
     /// The Worker's chat with the question in it, or `.queued` when the host's outbox holds it past `answerWait`: it
     /// goes on sending it, and the sheet follows it there.
     func ask(_ question: PRAskQuestion, about ref: PullRequestRef) async throws -> PRAskOutcome {
+        let reviewGeneration = reviewActivityGeneration
         guard let outbox else {
-            return try .answered(await client.ask(question, about: ref))
+            let chat = try await client.ask(question, about: ref)
+            if reviewGeneration == reviewActivityGeneration {
+                onReviewActivity(.asked(ref, reviewControl.wallNow()))
+            }
+            return .answered(chat)
         }
         let job = PROutboxJob.question(question, ref: ref)
         let id = try await enqueue(job, using: outbox)
+        if reviewGeneration == reviewActivityGeneration, accepted(id) {
+            onReviewActivity(.asked(ref, reviewControl.wallNow()))
+        }
         switch try await answer(to: id) {
         case let .answered(data): return try .answered(JSONDecoder().decode(PRAskChat.self, from: data))
         case .stillGoing: return .queued
@@ -28,8 +36,13 @@ extension PRsModel {
     func write(
         _ write: PRWrite, to ref: PullRequestRef, queued: (String) -> Void = { _ in }
     ) async throws -> PRWriteOutcome {
+        let reviewGeneration = reviewActivityGeneration
         do {
-            let outcome = try await post(write, to: ref, queued: queued)
+            let outcome = try await post(write, to: ref, queued: queued) {
+                if reviewGeneration == reviewActivityGeneration {
+                    noteReminderReview(write, to: ref)
+                }
+            }
             onEvent(.wrote(PRWriteKind(write), PRActionOutcome(outcome)))
             return outcome
         } catch {
@@ -41,7 +54,7 @@ extension PRsModel {
     }
 
     private func post(
-        _ write: PRWrite, to ref: PullRequestRef, queued: (String) -> Void
+        _ write: PRWrite, to ref: PullRequestRef, queued: (String) -> Void, accepted: () -> Void
     ) async throws -> PRWriteOutcome {
         // A sample row can name a real PR. Nothing done to it may reach GitHub.
         if let samples {
@@ -57,9 +70,10 @@ extension PRsModel {
             guard samples.answersOnPhone, let detail = sampleWrite(write, to: ref) else {
                 throw PRLocalRefusal.sampleWrite
             }
+            accepted()
             return .posted(detail)
         }
-        let outcome = try await send(write, to: ref, queued: queued)
+        let outcome = try await send(write, to: ref, queued: queued, accepted: accepted)
         if case .posted = outcome {
             Task { await refresh(.pull) }
         }
@@ -94,18 +108,31 @@ extension PRsModel {
 
     /// Merge and update branch go now or not at all: Jai should see them happen. The rest are saved first.
     private func send(
-        _ write: PRWrite, to ref: PullRequestRef, queued saved: (String) -> Void
+        _ write: PRWrite, to ref: PullRequestRef, queued saved: (String) -> Void, accepted: () -> Void
     ) async throws -> PRWriteOutcome {
         guard let outbox, write.isQueued else {
-            return try .posted(PullRequestDetail.decode(await client.write(write, to: ref)))
+            let detail = try PullRequestDetail.decode(await client.write(write, to: ref))
+            accepted()
+            return .posted(detail)
         }
         let job = PROutboxJob.write(write, ref: ref)
         let id = try await enqueue(job, using: outbox)
         saved(id)
+        if self.accepted(id) {
+            accepted()
+        }
         switch try await answer(to: id) {
         case let .answered(data): return try .posted(PullRequestDetail.decode(data))
         case .stillGoing: return .queued(isOnline() ? .sending : .waitingForNetwork)
         }
+    }
+
+    /// A refusal can arrive before enqueue returns. It is no longer a job accepted for delivery.
+    private func accepted(_ id: String) -> Bool {
+        if case .failure? = outcomes[id] {
+            return false
+        }
+        return true
     }
 
     private func enqueue(_ job: PROutboxJob, using outbox: any PRKitOutbox) async throws -> String {
