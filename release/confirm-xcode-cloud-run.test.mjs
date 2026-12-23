@@ -67,42 +67,76 @@ test("Xcode Cloud's run for a tag is found by the tag's name, among other tags a
 });
 
 const COMMIT = "83550a4c0ffee0000000000000000000000000aa";
+/** The build runs query main had before jai/prhub#187, which found 0.59.7's run: it stays byte for byte the same. */
+const RUNS_QUERY = "GET ciProducts/product1/buildRuns?sort=-number&limit=25&include=sourceBranchOrTag&" +
+  "fields[ciBuildRuns]=number,createdDate,sourceBranchOrTag&fields[scmGitReferences]=name,kind";
 
 /**
  * A build runs document as App Store Connect gave it after the tag was deleted and pushed again (jai/prhub#187): run
- * 316's git reference comes without attributes. `commit` is the commit run 316 built, or none.
+ * 316's git reference comes without attributes.
  */
-function afterRepush({ commit } = {}) {
+function afterRepush() {
   const runs = buildRuns([315, "ios-v0.38.0"], [314, TAG, "BRANCH"]);
   runs.data.unshift({
     id: "run316",
-    attributes: { number: 316, createdDate: "2026-12-23T01:29:00Z", ...(commit ? { sourceCommit: { commitSha: commit } } : {}) },
+    attributes: { number: 316, createdDate: "2026-12-23T01:29:00Z" },
     relationships: { sourceBranchOrTag: { data: { type: "scmGitReferences", id: "deleted-ref" } } },
   });
   runs.included.unshift({ type: "scmGitReferences", id: "deleted-ref" });
   return runs;
 }
 
-/** `request` for runFor that answers `runs` for the build runs. */
-const answering = (runs) => async (method, path) => (path.startsWith("apps/") ? { data: { id: "product1" } } : runs);
+/**
+ * `request` for runFor that answers `runs` for the build runs and, for one run, the commit in `commits` under its id
+ * (an Error is a request that fails). `paths` gets every request.
+ */
+function answering(runs, commits = {}) {
+  const paths = [];
+  const request = async (method, path) => {
+    paths.push(`${method} ${path}`);
+    if (path.startsWith("apps/")) return { data: { id: "product1" } };
+    const one = path.match(/^ciBuildRuns\/([^?]+)\?fields\[ciBuildRuns\]=sourceCommit$/);
+    if (!one) return runs;
+    const commit = commits[one[1]];
+    if (commit instanceof Error) throw commit;
+    return { data: { id: one[1], attributes: commit ? { sourceCommit: { commitSha: commit } } : {} } };
+  };
+  return { paths, request };
+}
+
+test("#187 the build runs query is the one main had, and runs with named git references need no other request", async () => {
+  const { paths, request } = answering(buildRuns([314, "ios-v0.40.0"], [313, TAG]));
+  assert.equal((await runFor(request, TAG, { commit: COMMIT })).number, 313);
+  assert.deepEqual(paths.slice(1), [RUNS_QUERY]);
+});
 
 test("#187 a git reference without attributes does not hide the run for the right tag", async () => {
-  const runs = afterRepush({ commit: "another0commit" });
+  const runs = afterRepush();
   runs.data.push(...buildRuns([313, TAG]).data);
   runs.included.push(...buildRuns([313, TAG]).included);
-  assert.deepEqual(await runFor(answering(runs), TAG, { commit: COMMIT }), { number: 313, created: "2026-11-25T03:00:00Z" });
+  const { paths, request } = answering(runs);
+  assert.deepEqual(await runFor(request, TAG, { commit: COMMIT }), { number: 313, created: "2026-11-25T03:00:00Z" });
+  assert.deepEqual(paths.slice(1), [RUNS_QUERY]);
 });
 
 test("#187 a stale git reference without attributes is not the tag's run: the answer is no run, not a failure", async () => {
-  assert.equal(await runFor(answering(afterRepush({ commit: "another0commit" })), TAG, { commit: COMMIT }), undefined);
+  const { paths, request } = answering(afterRepush(), { run316: "another0commit" });
+  assert.equal(await runFor(request, TAG, { commit: COMMIT }), undefined);
+  assert.deepEqual(paths.slice(1), [RUNS_QUERY, "GET ciBuildRuns/run316?fields[ciBuildRuns]=sourceCommit"]);
 });
 
-test("#187 a run whose git reference has no attributes is the tag's run when it built the tag's commit", async () => {
-  assert.deepEqual(await runFor(answering(afterRepush({ commit: COMMIT })), TAG, { commit: COMMIT }), {
-    number: 316, created: "2026-12-23T01:29:00Z",
-  });
+test("#187 a run whose git reference has no attributes is the tag's run when its own request names the tag's commit", async () => {
+  const { paths, request } = answering(afterRepush(), { run316: COMMIT });
+  assert.deepEqual(await runFor(request, TAG, { commit: COMMIT }), { number: 316, created: "2026-12-23T01:29:00Z" });
+  assert.deepEqual(paths.slice(1), [RUNS_QUERY, "GET ciBuildRuns/run316?fields[ciBuildRuns]=sourceCommit"]);
   // Without the tag's commit there is no telling: that is not "no run".
-  await assert.rejects(runFor(answering(afterRepush({ commit: COMMIT })), TAG), /run #316 has no tag or branch name/);
+  await assert.rejects(runFor(answering(afterRepush(), { run316: COMMIT }).request, TAG), /run #316 has no tag or branch name/);
+});
+
+test("#187 the run's own request fails or names no commit: the look fails, not 'no run'", async () => {
+  const failing = answering(afterRepush(), { run316: new Error("GET ciBuildRuns/run316: HTTP 500") });
+  await assert.rejects(runFor(failing.request, TAG, { commit: COMMIT }), /HTTP 500/);
+  await assert.rejects(runFor(answering(afterRepush()).request, TAG, { commit: COMMIT }), /run #316 has no tag or branch name and no commit/);
 });
 
 test("#187 the tag is not pushed again while a run has neither a name nor a commit", async () => {
@@ -118,7 +152,7 @@ test("#187 the tag is not pushed again while a run has neither a name nor a comm
 
 test("#187 more than one run for the tag: the newest is the answer and the others are named", async () => {
   const runs = buildRuns([316, TAG], [315, "ios-v0.38.0"], [313, TAG]);
-  assert.deepEqual(await runFor(answering(runs), TAG), { number: 316, created: "2026-11-25T06:00:00Z", others: [313] });
+  assert.deepEqual(await runFor(answering(runs).request, TAG), { number: 316, created: "2026-11-25T06:00:00Z", others: [313] });
   const { calls, options } = stub([runs]);
   assert.equal((await confirm(options)).number, 316);
   assert.match(calls.log.at(-1), /Xcode Cloud also has run #313 for ios-v0\.39\.0/);

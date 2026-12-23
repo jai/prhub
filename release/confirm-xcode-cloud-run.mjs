@@ -15,7 +15,8 @@
 //   look of a wait fails, it exits 1 and has pushed nothing. The last look of a wait is right before the push.
 // - A run is the tag's when its git reference is the tag. A run whose reference App Store Connect gives without a name
 //   (after a push again it gave one, most likely the deleted tag's: jai/prhub#187) is the tag's when it built the
-//   tag's commit. A run with neither a name nor a commit makes the look fail, so the tag is not pushed again for it.
+//   tag's commit, which a request for that run alone reads. A run with neither a name nor a commit, or whose request
+//   fails, makes the look fail, so the tag is not pushed again for it.
 // - A push again can make Xcode Cloud start a second run for the tag (when the first one was only late). It says so.
 // - It deletes the tag only while origin's tag is the object this checkout has, so a tag someone moved is left alone.
 // - --dry-run looks once, waits for nothing and pushes nothing. It prints what it found and what it would do.
@@ -42,8 +43,8 @@ export async function runFor(request, tag, { commit } = {}) {
   const productID = product?.data?.id;
   if (!productID) throw new Error(`App Store Connect has no Xcode Cloud product for app ${APP_ID}`);
   const query = [
-    "sort=-number", "limit=25", "include=sourceBranchOrTag",
-    "fields[ciBuildRuns]=number,createdDate,sourceBranchOrTag,sourceCommit", "fields[scmGitReferences]=name,kind",
+    "sort=-number", "limit=25", "include=sourceBranchOrTag", "fields[ciBuildRuns]=number,createdDate,sourceBranchOrTag",
+    "fields[scmGitReferences]=name,kind",
   ].join("&");
   const runs = await request("GET", `ciProducts/${productID}/buildRuns?${query}`);
   const names = new Map(
@@ -51,22 +52,25 @@ export async function runFor(request, tag, { commit } = {}) {
       .filter((ref) => ref?.type === "scmGitReferences" && ref.attributes?.name)
       .map((ref) => [ref.id, ref.attributes]),
   );
-  // true, false, or undefined when the answer cannot tell.
-  const isTags = (run) => {
-    const ref = names.get(run?.relationships?.sourceBranchOrTag?.data?.id);
-    if (ref) return ref.kind === "TAG" && ref.name === tag;
-    const built = run?.attributes?.sourceCommit?.commitSha;
-    return built && commit ? built === commit : undefined;
-  };
   const candidates = runs?.data ?? [];
-  const [run, ...others] = candidates.filter((candidate) => isTags(candidate) === true);
-  if (!run) {
-    const unknown = candidates.find((candidate) => isTags(candidate) === undefined);
-    if (unknown) {
-      throw new Error(`Xcode Cloud run #${unknown.attributes?.number} has no tag or branch name and no commit to compare`);
+  const refOf = (run) => names.get(run?.relationships?.sourceBranchOrTag?.data?.id);
+  let matches = candidates.filter((run) => refOf(run)?.kind === "TAG" && refOf(run)?.name === tag);
+  if (!matches.length) {
+    // Only a run whose git reference has no name costs a request of its own; a request that fails fails the look.
+    matches = [];
+    for (const run of candidates.filter((candidate) => !refOf(candidate))) {
+      const one = commit && run?.id
+        ? await request("GET", `ciBuildRuns/${run.id}?fields[ciBuildRuns]=sourceCommit`)
+        : undefined;
+      const built = one?.data?.attributes?.sourceCommit?.commitSha;
+      if (!built) {
+        throw new Error(`Xcode Cloud run #${run?.attributes?.number} has no tag or branch name and no commit to compare`);
+      }
+      if (built === commit) matches.push(run);
     }
-    return undefined;
   }
+  const [run, ...others] = matches;
+  if (!run) return undefined;
   return {
     number: run.attributes?.number, created: run.attributes?.createdDate,
     ...(others.length ? { others: others.map((other) => other.attributes?.number) } : {}),
