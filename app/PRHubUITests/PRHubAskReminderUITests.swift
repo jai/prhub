@@ -41,6 +41,13 @@ final class PRHubAskReminderUITests: PRHubUITestCase {
         app.go(to: .settings)
         let setting = app.descendants(matching: .any).matching(identifier: "prhub-ask-reminder-delay").firstMatch
         XCTAssertTrue(app.scrollSettings(to: setting))
+        XCTAssertTrue(setting.label.contains("Ask reminder"), "the delay has a setting name")
         recordScreenshot("ask-reminder-setting")
+        setting.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        let off = app.buttons["Off"].firstMatch
+        XCTAssertTrue(off.waitForExistence(timeout: 5))
+        recordScreenshot("ask-reminder-options")
+        off.tap()
+        XCTAssertTrue(waitFor { setting.label.contains("Off") })
     }
 }

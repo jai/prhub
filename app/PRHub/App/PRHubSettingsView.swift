@@ -248,17 +248,19 @@ struct PRHubSettingsView: View {
         private var askReminderSection: some View {
             let reminder = environment.askReminders
             let permission = environment.alertPermission
-            return PRPageBlock("Notifications") {
-                Picker("Ask follow-up reminder", selection: Binding(get: { reminder.delay }, set: { reminder.setDelay($0) })) {
-                    ForEach(PRHubAskReminders.Delay.allCases, id: \.self) { delay in
-                        Text(delay == .off ? "Off" : "\(delay.rawValue) minutes").tag(delay)
+            return PRPageBlock(
+                "Notifications", note: "Get one reminder to return to a PR after asking AI. A new delay applies to your next Ask."
+            ) {
+                PRValueLine("Ask reminder") {
+                    Picker("Ask reminder", selection: Binding(get: { reminder.delay }, set: { reminder.setDelay($0) })) {
+                        ForEach(PRHubAskReminders.Delay.allCases, id: \.self) { delay in
+                            Text(delay == .off ? "Off" : "\(delay.rawValue) minutes").tag(delay)
+                        }
                     }
+                    .pickerStyle(.menu)
+                    .labelsHidden()
                 }
-                .pickerStyle(.menu)
                 .accessibilityIdentifier("prhub-ask-reminder-delay")
-                Text("Get one reminder to return to a PR after asking AI. A new delay applies to your next Ask.")
-                    .font(.appFootnote)
-                    .fixedSize(horizontal: false, vertical: true)
                 if reminder.delay != .off {
                     switch permission.status {
                     case .notAsked:
