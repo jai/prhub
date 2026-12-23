@@ -31,7 +31,7 @@ struct PRThreadCard: View {
                     Divider()
                     replyArea
                 }
-                .transition(.fold)
+                .transition(.cardFold)
             }
         }
         .prCard()
@@ -73,7 +73,7 @@ struct PRThreadCard: View {
                 withAnimation(AppMotion.fold) { replyText = nil }
             }
             .padding(PRStyle.inset)
-            .transition(.fold)
+            .transition(.cardFold)
         } else {
             HStack(spacing: 0) {
                 Button("Reply") {
@@ -94,7 +94,7 @@ struct PRThreadCard: View {
                     .font(.appFootnote)
                     .foregroundStyle(Color.toneBad)
                     .padding([.horizontal, .bottom], PRStyle.inset)
-                    .transition(.fold)
+                    .transition(.cardFold)
             }
         }
     }

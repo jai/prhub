@@ -200,7 +200,7 @@ private struct PRPendingSheetRow: View {
                 } cancel: {
                     withAnimation(AppMotion.fold) { text.wrappedValue = nil }
                 }
-                .transition(.fold)
+                .transition(.cardFold)
             } else {
                 Button(action: jump) {
                     HStack(alignment: .center, spacing: Space.sm) {

@@ -301,7 +301,7 @@ struct PRDescriptionView: View {
                 }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
                 .id(Self.descriptionEditor)
-                .transition(.fold)
+                .transition(.cardFold)
             } else {
                 let text = detail.body.isEmpty ? "No description." : PRMarkdown.clean(detail.body)
                 let opening = PRMarkdown.leadingHeading(text)
@@ -416,7 +416,7 @@ struct PRDescriptionView: View {
                     PRCommentText(PRMarkdown.clean(body))
                         .padding(PRStyle.inset)
                 }
-                .transition(.fold)
+                .transition(.cardFold)
             }
         }
         .prCard()
