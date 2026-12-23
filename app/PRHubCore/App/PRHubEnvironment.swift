@@ -459,9 +459,8 @@ public final class PRHubEnvironment {
             askReminders.clear()
             return
         }
-        guard connection.isPaired else {
+        if !connection.isPaired {
             askReminders.clear(resetDelay: true)
-            return
         }
         update.check(connection.config)
         sendPrefetchReports()

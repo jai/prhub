@@ -66,7 +66,9 @@
                     features: servesFeedback ? features.union([.feedback]) : features, login: PRSampleSet.prHubLogin,
                     ai: DeviceConfig.AIModels(features: .init(ask: .sampleAsk))
                 ),
-                access: reminderProof ? PRViewerAccess(baseURL: { worker }, bearer: { "fixture" }, discard: {}) : .offline,
+                access: reminderProof
+                    ? PRViewerAccess(baseURL: { URL(string: "https://ask-reminder-proof.invalid") }, bearer: { "fixture" }, discard: {})
+                    : .offline,
                 samples: pairedSamples(arguments),
                 feedbackSamples: servesFeedback ? (arguments.contains("-PRHubFeedbackAsks") ? .prHubAsking : .prHub) : nil,
                 worker: worker,
