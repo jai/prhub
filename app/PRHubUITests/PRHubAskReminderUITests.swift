@@ -41,5 +41,6 @@ final class PRHubAskReminderUITests: PRHubUITestCase {
         let setting = app.descendants(matching: .any).matching(identifier: "prhub-ask-reminder-delay").firstMatch
         XCTAssertTrue(app.scrollSettings(to: setting))
         recordScreenshot("ask-reminder-setting")
+        XCTFail("Proof screenshots captured for the validation artifact")
     }
 }
