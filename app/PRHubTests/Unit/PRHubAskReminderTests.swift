@@ -18,6 +18,8 @@ struct PRHubAskReminderTests {
         var authorized = true
         var authorizationChecks = 0
         var additions = 0
+        var pendingReads = 0
+        var removals = 0
         var now = PRHubAskReminderTests.start
 
         var center: PRHubAskReminders.Center {
@@ -26,8 +28,12 @@ struct PRHubAskReminderTests {
                     self.additions += 1
                     self.requests[$0.identifier] = $0
                 },
-                pending: { Array(self.requests.values) },
+                pending: {
+                    self.pendingReads += 1
+                    return Array(self.requests.values)
+                },
                 remove: {
+                    self.removals += 1
                     self.requests[$0] = nil
                     self.delivered.remove($0)
                 },
@@ -50,6 +56,42 @@ struct PRHubAskReminderTests {
         func request(for ref: PullRequestRef) -> PRHubAskReminders.Request? {
             requests[PRHubAskReminders.Request.identifier(for: ref)]
         }
+    }
+
+    @Test func ordinaryReviewsAndRefreshesDoNoReminderWorkWhenThereAreNone() async {
+        let center = Notifications()
+        let reminders = center.reminders()
+        reminders.reconcile { _ in
+            Issue.record("An empty reminder list needs no review lookup")
+            return [:]
+        }
+        await reminders.waitForIdle()
+        let initialReads = center.pendingReads
+        #expect(initialReads == 1)
+
+        reminders.cancelled(Self.first)
+        reminders.observed(Self.first, activityAt: Self.start)
+        reminders.reconcile { _ in
+            Issue.record("An empty reminder list needs no review lookup")
+            return [:]
+        }
+        await reminders.waitForIdle()
+        #expect(center.pendingReads == initialReads)
+        #expect(center.removals == 0)
+    }
+
+    @Test func anUnrelatedReviewDoesNotReadOrRemoveNotifications() async {
+        let center = Notifications()
+        let reminders = center.reminders()
+        reminders.asked(Self.first, at: Self.start)
+        await reminders.waitForIdle()
+        let initialReads = center.pendingReads
+        reminders.cancelled(Self.second)
+        reminders.observed(Self.second, activityAt: Self.start)
+        await reminders.waitForIdle()
+        #expect(center.pendingReads == initialReads)
+        #expect(center.removals == 0)
+        #expect(center.request(for: Self.first) != nil)
     }
 
     @Test func anAskSchedulesOneReminderAtTheDefaultDelay() async {
