@@ -55,7 +55,11 @@
             }
             // `-PRHubPaired`, the one fixture mode left.
             let servesFeedback = arguments.contains("-PRHubFeedback")
-            let features: Set<DeviceFeature> = [.askAI, .keyLines, .rewrite, .push, .search]
+            let reminderProof = PRHubUITestResources.isAskReminderProof
+            let proofOutbox = reminderProof ? AskReminderProofOutbox() : nil
+            let worker = URL(string: "https://pr-review.octocat.workers.dev")!
+            let features: Set<DeviceFeature> = reminderProof ? [.askAI, .keyLines, .rewrite, .search]
+                : [.askAI, .keyLines, .rewrite, .push, .search]
             let environment = PRHubEnvironment.offline(
                 config: DeviceConfig(
                     features: servesFeedback ? features.union([.feedback]) : features, login: PRSampleSet.prHubLogin,
@@ -63,11 +67,15 @@
                 ),
                 samples: pairedSamples(arguments),
                 feedbackSamples: servesFeedback ? (arguments.contains("-PRHubFeedbackAsks") ? .prHubAsking : .prHub) : nil,
-                worker: URL(string: "https://pr-review.octocat.workers.dev")!,
-                isSample: false, usage: usage(resources.defaults), testFlightGroup: testFlightGroup,
-                storage: resources.storage(), build: .current, alertPermission: resources.alertPermission(),
-                network: PRNetwork(isOnline: true)
+                worker: worker,
+                isSample: false, usage: usage(resources.defaults), outbox: proofOutbox, testFlightGroup: testFlightGroup,
+                storage: resources.storage(), build: .current,
+                alertPermission: reminderProof
+                    ? PRHubAlertPermission(center: .live, defaults: resources.defaults) : resources.alertPermission(),
+                network: PRNetwork(isOnline: true), reminderCenter: reminderProof ? .live : nil,
+                reminderInterval: { _ in 20 }
             )
+            proofOutbox?.kit = environment.prs
             resources.isolateAlerts(in: environment)
             askStatus(arguments, in: environment)
             seedHandedness(arguments, in: resources.defaults)
@@ -430,6 +438,30 @@
                 samples: uncached, mergedReviewed: samples.mergedReviewed, mergedMine: samples.mergedMine,
                 answersOnPhone: true
             )
+        }
+    }
+
+    /// The reminder proof uses the real notification center, but the Ask never leaves the fixture.
+    @MainActor
+    private final class AskReminderProofOutbox: PRKitOutbox {
+        weak var kit: PRKitController?
+
+        private static let chat = Data("""
+        {"messages":[{"id":"ask","role":"you","text":"Explain this PR."},
+        {"id":"answer","role":"agent","text":"Fixture answer."}],"isWorking":false}
+        """.utf8)
+
+        func enqueue(_ job: PROutboxJob) async throws -> String {
+            guard case .question = job else {
+                throw URLError(.unsupportedURL)
+            }
+            let identifier = UUID().uuidString
+            kit?.outboxAnswered(id: identifier, data: Self.chat)
+            return identifier
+        }
+
+        func isQueued(_: PROutboxJob.Kind, about _: PullRequestRef) -> Bool {
+            false
         }
     }
 

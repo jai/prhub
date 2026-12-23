@@ -19,7 +19,8 @@ public final class PRHubEnvironment {
             storage: storage, alertPermission: PRHubAlertPermission(center: .live, defaults: storage.prs.settings),
             build: .current, authenticate: WebSignIn.live, usage: usage, testFlightGroup: testFlightGroup,
             outbox: { PRHubOutbox(client: $0, file: PRHubOutbox.file, send: AppNetwork.outbox) },
-            metricReports: PRDiskFileStore(directory: metricKitDirectory)
+            metricReports: PRDiskFileStore(directory: metricKitDirectory),
+            reminderCenter: AppIdentity.receivesPushes ? .live : nil
         )
     }
 
@@ -60,6 +61,7 @@ public final class PRHubEnvironment {
     public private(set) var sample: PRHubEnvironment?
     /// Review alerts: whether they may show, and the one offer to turn them on.
     public let alertPermission: PRHubAlertPermission
+    public let askReminders: PRHubAskReminders
     /// Update available, when TestFlight has a newer build than this one.
     public let update: PRHubUpdate
     #if os(iOS)
@@ -88,11 +90,15 @@ public final class PRHubEnvironment {
         endpoint: WorkerEndpoint, secrets: DeviceSecretStore, storage: PRHubStorage,
         alertPermission: PRHubAlertPermission, build: PRHubBuild, authenticate: @escaping Authenticate,
         usage: UsageAnalytics, testFlightGroup: TestFlightGroup,
-        outbox makeOutbox: (PRViewerClient) -> PRHubOutbox, metricReports: any PRFileStore
+        outbox makeOutbox: (PRViewerClient) -> PRHubOutbox, metricReports: any PRFileStore,
+        reminderCenter: PRHubAskReminders.Center? = nil
     ) {
         let defaults = storage.prs.settings
         self.alertPermission = alertPermission
         alertPermission.usage = usage
+        askReminders = PRHubAskReminders(
+            defaults: defaults, center: reminderCenter ?? .disabled, authorize: { await alertPermission.authorizeAskReminder() }
+        )
         update = PRHubUpdate(group: testFlightGroup, defaults: defaults, usage: usage)
         self.usage = usage
         self.storage = storage
@@ -133,6 +139,10 @@ public final class PRHubEnvironment {
             // The config as last read: MetricKit hands its payloads early in a launch, a wake's too.
             metricKit?.update(isOn: connection.config?.metricKit == true)
         #endif
+        if reminderCenter != nil {
+            host.reviewActivity = { [weak self] activity in self?.receiveReviewActivity(activity) }
+            host.reviewObservation = { [weak self] ref in self?.shouldObserveReviewActivity(for: ref) == true }
+        }
         followFeedbackPath()
     }
 
@@ -142,11 +152,17 @@ public final class PRHubEnvironment {
         connection: WorkerConnection, storage: PRHubStorage, alertPermission: PRHubAlertPermission,
         access: PRViewerAccess = .offline, samples: PRSampleSet? = nil, isSample: Bool = false,
         usage: UsageAnalytics, outbox: (any PRKitOutbox)? = nil, update: PRHubUpdate? = nil,
-        transport: (any HTTPTransport)? = nil, network: PRNetwork? = nil, feedbackSamples: FeatureSamples? = nil
+        transport: (any HTTPTransport)? = nil, network: PRNetwork? = nil, feedbackSamples: FeatureSamples? = nil,
+        reminderCenter: PRHubAskReminders.Center? = nil,
+        reminderInterval: @escaping @MainActor (PRHubAskReminders.Delay) -> TimeInterval = { TimeInterval($0.rawValue * 60) }
     ) {
         let defaults = storage.prs.settings
         self.alertPermission = alertPermission
         alertPermission.usage = usage
+        askReminders = PRHubAskReminders(
+            defaults: defaults, center: reminderCenter ?? .disabled, authorize: { await alertPermission.authorizeAskReminder() },
+            interval: reminderInterval
+        )
         self.update = update ?? PRHubUpdate(
             defaults: defaults, usage: UsageAnalytics(hasProject: false, sink: nil, defaults: defaults)
         )
@@ -170,6 +186,10 @@ public final class PRHubEnvironment {
         host.config = { connection.config }
         host.isCheckingInstallations = { connection.isCheckingInstallations }
         host.leavesForGitHub = { connection.leavesForGitHub($0) }
+        if reminderCenter != nil, !isSample {
+            host.reviewActivity = { [weak self] activity in self?.receiveReviewActivity(activity) }
+            host.reviewObservation = { [weak self] ref in self?.shouldObserveReviewActivity(for: ref) == true }
+        }
     }
 
     /// Pairing posts the code to the setup link's Worker once, and never retries: a code is single use. A pr-worker
@@ -327,6 +347,7 @@ public final class PRHubEnvironment {
         await forgetFeedbackDevice()
         await connection.disconnect()
         forgetLocalData()
+        await askReminders.waitForIdle()
     }
 
     /// Sign in with GitHub, from onboarding or Sign in again. Another account than the last one starts from nothing.
@@ -336,6 +357,8 @@ public final class PRHubEnvironment {
         }
         if outcome == .newPerson {
             prs.forgetEverything()
+            askReminders.clear(resetDelay: true)
+            await askReminders.waitForIdle()
             await outbox?.forget()
         }
         followFeedbackPath()
@@ -346,6 +369,7 @@ public final class PRHubEnvironment {
         await forgetFeedbackDevice()
         await connection.signOut()
         forgetLocalData()
+        await askReminders.waitForIdle()
     }
 
     /// Settings' Delete Account: the Worker deletes the account and revokes PRHub on GitHub; the phone forgets it all.
@@ -353,24 +377,7 @@ public final class PRHubEnvironment {
         await forgetFeedbackDevice()
         try await connection.deleteAccount()
         forgetLocalData()
-    }
-
-    /// The `signed_out` push.
-    public func signedOutByGitHub() async {
-        await connection.signedOutByGitHub()
-    }
-
-    private func forgetLocalData() {
-        guard !connection.isPaired else {
-            return
-        }
-        pendingFeedbackLink = nil
-        prs.forgetEverything()
-        alertPermission.forgetDecline()
-        forgetFeedback()
-        if let outbox {
-            Task { await outbox.forget() }
-        }
+        await askReminders.waitForIdle()
     }
 
     /// A tapped review alert: its PR on the PRs tab, from the row it carried. Nothing while no Worker is paired, as
@@ -451,7 +458,11 @@ public final class PRHubEnvironment {
         }
         await connection.refreshConfig()
         guard !connection.needsSignInAgain else {
+            askReminders.clear()
             return
+        }
+        if !connection.isPaired {
+            askReminders.clear(resetDelay: true)
         }
         update.check(connection.config)
         sendPrefetchReports()
@@ -472,6 +483,56 @@ public final class PRHubEnvironment {
             metricKit?.update(isOn: connection.config?.metricKit == true)
             await metricKit?.flush()
         #endif
+    }
+}
+
+extension PRHubEnvironment {
+    /// The `signed_out` push.
+    public func signedOutByGitHub() async {
+        askReminders.clear()
+        await connection.signedOutByGitHub()
+        askReminders.clear()
+        await askReminders.waitForIdle()
+    }
+
+    private func forgetLocalData() {
+        guard !connection.isPaired else {
+            return
+        }
+        pendingFeedbackLink = nil
+        askReminders.clear(resetDelay: true)
+        prs.forgetEverything()
+        alertPermission.forgetDecline()
+        forgetFeedback()
+        if let outbox {
+            Task { await outbox.forget() }
+        }
+    }
+
+    private func receiveReviewActivity(_ activity: PRKitReviewActivity) {
+        guard connection.isPaired, !connection.needsSignInAgain, sample == nil else {
+            return
+        }
+        switch activity {
+        case let .asked(ref, askedAt):
+            askReminders.asked(ref, at: askedAt)
+        case let .acted(ref):
+            askReminders.cancelled(ref)
+        case let .observed(ref, activityAt):
+            askReminders.observed(ref, activityAt: activityAt)
+        case let .listed(rows):
+            askReminders.reconcile { [weak prs] refs in
+                await prs?.latestReviewActivity(for: refs, in: rows, includeDetails: false) ?? [:]
+            }
+        case let .refreshed(rows):
+            askReminders.reconcile { [weak prs] refs in
+                await prs?.latestReviewActivity(for: refs, in: rows) ?? [:]
+            }
+        }
+    }
+
+    private func shouldObserveReviewActivity(for ref: PullRequestRef?) -> Bool {
+        connection.isPaired && !connection.needsSignInAgain && sample == nil && askReminders.needsObservation(for: ref)
     }
 }
 
