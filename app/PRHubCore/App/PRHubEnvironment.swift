@@ -378,28 +378,6 @@ public final class PRHubEnvironment {
         await askReminders.waitForIdle()
     }
 
-    /// The `signed_out` push.
-    public func signedOutByGitHub() async {
-        askReminders.clear()
-        await connection.signedOutByGitHub()
-        askReminders.clear()
-        await askReminders.waitForIdle()
-    }
-
-    private func forgetLocalData() {
-        guard !connection.isPaired else {
-            return
-        }
-        pendingFeedbackLink = nil
-        askReminders.clear(resetDelay: true)
-        prs.forgetEverything()
-        alertPermission.forgetDecline()
-        forgetFeedback()
-        if let outbox {
-            Task { await outbox.forget() }
-        }
-    }
-
     /// A tapped review alert: its PR on the PRs tab, from the row it carried. Nothing while no Worker is paired, as
     /// during the samples: `alert_ignored` says so, as the tap opened nothing.
     func openAlert(_ ref: PullRequestRef, row: PullRequestRow? = nil) {
@@ -508,6 +486,28 @@ public final class PRHubEnvironment {
 }
 
 extension PRHubEnvironment {
+    /// The `signed_out` push.
+    public func signedOutByGitHub() async {
+        askReminders.clear()
+        await connection.signedOutByGitHub()
+        askReminders.clear()
+        await askReminders.waitForIdle()
+    }
+
+    private func forgetLocalData() {
+        guard !connection.isPaired else {
+            return
+        }
+        pendingFeedbackLink = nil
+        askReminders.clear(resetDelay: true)
+        prs.forgetEverything()
+        alertPermission.forgetDecline()
+        forgetFeedback()
+        if let outbox {
+            Task { await outbox.forget() }
+        }
+    }
+
     private func receiveReviewActivity(_ activity: PRKitReviewActivity) {
         guard connection.isPaired, !connection.needsSignInAgain, sample == nil else {
             return

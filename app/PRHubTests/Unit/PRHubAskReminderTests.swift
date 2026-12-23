@@ -143,7 +143,9 @@ struct PRHubAskReminderTests {
 
     @Test func realListAndDetailRefreshesCancelRemindersThroughTheHost() async throws {
         let center = Notifications()
-        let environment = environment(center, activityAt: Date.now.addingTimeInterval(60).ISO8601Format())
+        let now = Self.start
+        let environment = environment(center, activityAt: now.addingTimeInterval(60).ISO8601Format())
+        environment.prs.model.reviewControl.wallNow = { now }
         let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
         _ = try await environment.prs.model.ask(question, about: Self.first)
         await environment.askReminders.waitForIdle()

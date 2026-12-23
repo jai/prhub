@@ -10,14 +10,14 @@ extension PRsModel {
         guard let outbox else {
             let chat = try await client.ask(question, about: ref)
             if reviewGeneration == reviewActivityGeneration {
-                onReviewActivity(.asked(ref, .now))
+                onReviewActivity(.asked(ref, reviewControl.wallNow()))
             }
             return .answered(chat)
         }
         let job = PROutboxJob.question(question, ref: ref)
         let id = try await enqueue(job, using: outbox)
         if reviewGeneration == reviewActivityGeneration, accepted(id) {
-            onReviewActivity(.asked(ref, .now))
+            onReviewActivity(.asked(ref, reviewControl.wallNow()))
         }
         switch try await answer(to: id) {
         case let .answered(data): return try .answered(JSONDecoder().decode(PRAskChat.self, from: data))
