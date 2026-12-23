@@ -80,9 +80,9 @@ public final class PRKitController {
     /// The latest published review/comment by this viewer for the requested PRs in a refreshed list.
     /// Only those PRs' local detail files are decoded, alongside the list's viewer-specific review timestamp.
     public func latestReviewActivity(
-        for refs: [PullRequestRef], in refreshed: [PullRequestRow]
+        for refs: [PullRequestRef], in refreshed: [PullRequestRow], includeDetails: Bool = true
     ) -> [PullRequestRef: Date] {
-        model.latestReviewActivity(for: refs, in: refreshed)
+        model.latestReviewActivity(for: refs, in: refreshed, includeDetails: includeDetails)
     }
 
     /// At each wake, the rows of the alerts still in Notification Center (`PRPush.row(in:)` of each), newest first: a

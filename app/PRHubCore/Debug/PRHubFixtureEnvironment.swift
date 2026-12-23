@@ -57,6 +57,7 @@
             // `-PRHubPaired`, the one fixture mode left.
             let servesFeedback = arguments.contains("-PRHubFeedback")
             let reminderProof = PRHubUITestResources.isAskReminderProof
+            let proofOutbox = reminderProof ? AskReminderProofOutbox() : nil
             let worker = URL(string: "https://pr-review.octocat.workers.dev")!
             let features: Set<DeviceFeature> = reminderProof ? [.askAI, .keyLines, .rewrite, .search]
                 : [.askAI, .keyLines, .rewrite, .push, .search]
@@ -69,7 +70,7 @@
                 samples: pairedSamples(arguments),
                 feedbackSamples: servesFeedback ? (arguments.contains("-PRHubFeedbackAsks") ? .prHubAsking : .prHub) : nil,
                 worker: worker,
-                isSample: false, usage: usage(resources.defaults), testFlightGroup: testFlightGroup,
+                isSample: false, usage: usage(resources.defaults), outbox: proofOutbox, testFlightGroup: testFlightGroup,
                 transport: reminderProof ? AskReminderProofTransport() : nil,
                 storage: resources.storage(), build: .current,
                 alertPermission: reminderProof
@@ -77,6 +78,7 @@
                 network: PRNetwork(isOnline: true), reminderCenter: reminderProof ? .live : nil,
                 reminderInterval: { _ in 15 }
             )
+            proofOutbox?.kit = environment.prs
             resources.isolateAlerts(in: environment)
             askStatus(arguments, in: environment)
             seedHandedness(arguments, in: resources.defaults)
@@ -443,19 +445,38 @@
     }
 
     /// The reminder proof uses the real notification center, but the Ask never leaves the fixture.
+    @MainActor
+    private final class AskReminderProofOutbox: PRKitOutbox {
+        weak var kit: PRKitController?
+
+        func enqueue(_ job: PROutboxJob) async throws -> String {
+            guard case .question = job else {
+                throw URLError(.unsupportedURL)
+            }
+            let identifier = UUID().uuidString
+            kit?.outboxAnswered(id: identifier, data: AskReminderProofTransport.chat)
+            return identifier
+        }
+
+        func isQueued(_: PROutboxJob.Kind, about _: PullRequestRef) -> Bool {
+            false
+        }
+    }
+
     private struct AskReminderProofTransport: HTTPTransport {
+        static let chat = Data("""
+        {"messages":[{"id":"ask","role":"you","text":"Explain this PR."},
+        {"id":"answer","role":"agent","text":"Fixture answer."}],"isWorking":false}
+        """.utf8)
+
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
             guard let url = request.url, url.path.hasSuffix("/ask") else {
                 throw URLError(.unsupportedURL)
             }
-            let chat = Data("""
-            {"messages":[{"id":"ask","role":"you","text":"Explain this PR."},
-            {"id":"answer","role":"agent","text":"Fixture answer."}],"isWorking":false}
-            """.utf8)
             guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
                 throw URLError(.badServerResponse)
             }
-            return (chat, response)
+            return (Self.chat, response)
         }
     }
 

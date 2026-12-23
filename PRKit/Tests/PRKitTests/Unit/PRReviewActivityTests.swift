@@ -61,6 +61,17 @@ struct PRReviewActivityTests {
         #expect(read.latestReviewActivity(by: Self.viewer) == nil)
     }
 
+    @Test func aListReviewTimestampCanIncludeFractionalSeconds() {
+        let row = PullRequestRow(
+            repo: "acme/app", number: 7, title: "Fixture", head: "head", revision: "revision", diff: .ready,
+            detail: "detail", status: .init(
+                list: "review", author: "other", checks: "passing", review: "required", merge: "clean",
+                jaiReview: "commented", jaiReviewedAt: "2026-01-01T12:30:00.500Z"
+            )
+        )
+        #expect(row.latestReviewActivity == Date(timeIntervalSince1970: 1_767_270_600.5))
+    }
+
     @MainActor @Test func aRefreshedListFindsTheViewersLatestReviewOrCachedPublishedComment() throws {
         let date = "2026-01-01T12:30:00Z"
         let later = "2026-01-01T12:45:00Z"

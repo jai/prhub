@@ -382,6 +382,7 @@ public final class PRHubEnvironment {
     public func signedOutByGitHub() async {
         askReminders.clear()
         await connection.signedOutByGitHub()
+        askReminders.clear()
         await askReminders.waitForIdle()
     }
 
@@ -518,6 +519,10 @@ extension PRHubEnvironment {
             askReminders.cancelled(ref)
         case let .observed(ref, activityAt):
             askReminders.observed(ref, activityAt: activityAt)
+        case let .listed(rows):
+            askReminders.reconcile { [weak prs] refs in
+                prs?.latestReviewActivity(for: refs, in: rows, includeDetails: false) ?? [:]
+            }
         case let .refreshed(rows):
             askReminders.reconcile { [weak prs] refs in
                 prs?.latestReviewActivity(for: refs, in: rows) ?? [:]

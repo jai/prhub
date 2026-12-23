@@ -101,77 +101,6 @@ struct PROutboxJobTests {
         return try #require(host.held.jobs.first?.id)
     }
 
-    @Test func anAcceptedAskStartsTheReminderBeforeTheWorkerAnswers() async throws {
-        let (kit, host) = kit()
-        let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
-        let sent = Task { try await kit.model.ask(question, about: ref) }
-        let id = try await firstJob(kit, host)
-        let asked = host.reviewActivities.contains {
-            if case let .asked(named, _) = $0 {
-                return named == ref
-            }
-            return false
-        }
-        #expect(asked)
-        let answer = Data(#"{"messages":[],"isWorking":true}"#.utf8)
-        kit.outboxAnswered(id: id, data: answer)
-        _ = try await sent.value
-        #expect(host.reviewActivities.count == 1)
-    }
-
-    @Test(arguments: [PRReviewEvent.approve, .requestChanges, .comment])
-    func submittingAReviewCancelsTheReminderBeforeTheWorkerAnswers(_ verdict: PRReviewEvent) async throws {
-        let (kit, host) = kit()
-        let sent = Task {
-            try await kit.model.write(.review(verdict, body: "", commit: "head", comments: []), to: ref)
-        }
-        let id = try await firstJob(kit, host)
-        #expect(host.reviewActivities == [.acted(ref)])
-        kit.outboxAnswered(id: id, data: Self.detail)
-        _ = try await sent.value
-        #expect(host.reviewActivities == [.acted(ref)])
-    }
-
-    @Test(arguments: [
-        PRWrite.comment(body: "Comment"),
-        .line(path: "README.md", line: 1, side: .right, body: "Comment", commit: "head"),
-        .reply(thread: "thread", body: "Reply"),
-        .pendingSubmit(.comment, body: ""),
-        .removeRequest,
-    ])
-    func publishedCommentsAndLeavingTheReviewCancelTheReminder(_ write: PRWrite) async throws {
-        let (kit, host) = kit()
-        let sent = Task { try await kit.model.write(write, to: ref) }
-        let id = try await firstJob(kit, host)
-        #expect(host.reviewActivities == [.acted(ref)])
-        kit.outboxAnswered(id: id, data: Self.detail)
-        _ = try await sent.value
-    }
-
-    @Test func aPendingDraftDoesNotCancelTheReminder() async throws {
-        let (kit, host) = kit()
-        let sent = Task {
-            try await kit.model.write(
-                .pendingAdd(pullRequest: "ID", path: "README.md", line: 1, side: .right, body: "Draft"), to: ref
-            )
-        }
-        let id = try await firstJob(kit, host)
-        #expect(host.reviewActivities.isEmpty)
-        kit.outboxAnswered(id: id, data: Self.detail)
-        _ = try await sent.value
-    }
-
-    @Test func anAskStillEnqueuingWhenTheAccountIsClearedCannotRemindTheNextAccount() async throws {
-        let (kit, host) = kit()
-        host.held.beforeReturn = { _ in kit.model.forgetEverything() }
-        let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
-        let sent = Task { try await kit.model.ask(question, about: ref) }
-        let id = try await firstJob(kit, host)
-        #expect(host.reviewActivities.isEmpty)
-        kit.outboxAnswered(id: id, data: Data(#"{"messages":[],"isWorking":true}"#.utf8))
-        _ = try await sent.value
-    }
-
     @Test func aWriteAnsweredInTimeIsPosted() async throws {
         let (kit, host) = kit(wait: .seconds(5))
         let sent = Task { try await kit.model.write(.comment(body: "Ship it."), to: ref) }
@@ -498,5 +427,94 @@ struct PROutboxJobTests {
         try JSONDecoder().decode(PullRequestDetail.Thread.self, from: Data("""
         {"id":"t","isResolved":false,"path":"f","line":1,"diffSide":"RIGHT","comments":{"nodes":[]}}
         """.utf8))
+    }
+}
+
+extension PROutboxJobTests {
+    @Test func anAcceptedAskStartsTheReminderBeforeTheWorkerAnswers() async throws {
+        let (kit, host) = kit()
+        let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
+        let sent = Task { try await kit.model.ask(question, about: ref) }
+        let id = try await firstJob(kit, host)
+        let asked = host.reviewActivities.contains {
+            if case let .asked(named, _) = $0 {
+                return named == ref
+            }
+            return false
+        }
+        #expect(asked)
+        let answer = Data(#"{"messages":[],"isWorking":true}"#.utf8)
+        kit.outboxAnswered(id: id, data: answer)
+        _ = try await sent.value
+        #expect(host.reviewActivities.count == 1)
+    }
+
+    @Test func aLateAskRefusalDoesNotUndoTheAcceptedUserAction() async throws {
+        let (kit, host) = kit()
+        let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
+        let sent = Task { try await kit.model.ask(question, about: ref) }
+        let id = try await firstJob(kit, host)
+        kit.outboxRefused(id: id, kind: .question, reason: "AI unavailable")
+        _ = await sent.result
+        #expect(host.reviewActivities.count == 1)
+        #expect(host.reviewActivities.contains {
+            if case let .asked(named, _) = $0 {
+                return named == ref
+            }
+            return false
+        })
+    }
+
+    @Test(arguments: [PRReviewEvent.approve, .requestChanges, .comment])
+    func submittingAReviewCancelsTheReminderBeforeTheWorkerAnswers(_ verdict: PRReviewEvent) async throws {
+        let (kit, host) = kit()
+        let sent = Task {
+            try await kit.model.write(.review(verdict, body: "", commit: "head", comments: []), to: ref)
+        }
+        let id = try await firstJob(kit, host)
+        #expect(host.reviewActivities == [.acted(ref)])
+        kit.outboxAnswered(id: id, data: Self.detail)
+        _ = try await sent.value
+        #expect(host.reviewActivities == [.acted(ref)])
+    }
+
+    @Test(arguments: [
+        PRWrite.comment(body: "Comment"),
+        .line(path: "README.md", line: 1, side: .right, body: "Comment", commit: "head"),
+        .reply(thread: "thread", body: "Reply"),
+        .pendingSubmit(.comment, body: ""),
+        .removeRequest,
+    ])
+    func publishedCommentsAndLeavingTheReviewCancelTheReminder(_ write: PRWrite) async throws {
+        let (kit, host) = kit()
+        let sent = Task { try await kit.model.write(write, to: ref) }
+        let id = try await firstJob(kit, host)
+        #expect(host.reviewActivities == [.acted(ref)])
+        kit.outboxAnswered(id: id, data: Self.detail)
+        _ = try await sent.value
+    }
+
+    @Test func aPendingDraftDoesNotCancelTheReminder() async throws {
+        let (kit, host) = kit()
+        let sent = Task {
+            try await kit.model.write(
+                .pendingAdd(pullRequest: "ID", path: "README.md", line: 1, side: .right, body: "Draft"), to: ref
+            )
+        }
+        let id = try await firstJob(kit, host)
+        #expect(host.reviewActivities.isEmpty)
+        kit.outboxAnswered(id: id, data: Self.detail)
+        _ = try await sent.value
+    }
+
+    @Test func anAskStillEnqueuingWhenTheAccountIsClearedCannotRemindTheNextAccount() async throws {
+        let (kit, host) = kit()
+        host.held.beforeReturn = { _ in kit.model.forgetEverything() }
+        let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
+        let sent = Task { try await kit.model.ask(question, about: ref) }
+        let id = try await firstJob(kit, host)
+        #expect(host.reviewActivities.isEmpty)
+        kit.outboxAnswered(id: id, data: Data(#"{"messages":[],"isWorking":true}"#.utf8))
+        _ = try await sent.value
     }
 }

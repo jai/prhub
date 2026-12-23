@@ -61,6 +61,9 @@ public final class PRHubAskReminders {
                         .compactMap(Request.init(notification:))
                 },
                 remove: { identifier in
+                    guard identifier.hasPrefix(Request.prefix) else {
+                        return
+                    }
                     let center = UNUserNotificationCenter.current()
                     center.removePendingNotificationRequests(withIdentifiers: [identifier])
                     center.removeDeliveredNotifications(withIdentifiers: [identifier])
@@ -162,6 +165,9 @@ public final class PRHubAskReminders {
     }
 
     func observed(_ ref: PullRequestRef, activityAt: Date) {
+        guard delay != .off else {
+            return
+        }
         let identifier = Request.identifier(for: ref)
         if let intent = intents[identifier], activityAt > intent.askedAt {
             intents[identifier] = nil
@@ -175,6 +181,9 @@ public final class PRHubAskReminders {
 
     /// Check only the outstanding PRs, including requests made before this launch. An unrelated or older action is ignored.
     func reconcile(_ latest: @escaping @MainActor ([PullRequestRef]) -> [PullRequestRef: Date]) {
+        guard delay != .off else {
+            return
+        }
         enqueue { [center] in
             let requests = await center.pending()
             guard !requests.isEmpty else {

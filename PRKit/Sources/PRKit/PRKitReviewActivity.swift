@@ -6,6 +6,7 @@ public enum PRKitReviewActivity: Equatable, Sendable {
     case asked(PullRequestRef, Date)
     case acted(PullRequestRef)
     case observed(PullRequestRef, Date)
+    case listed([PullRequestRow])
     case refreshed([PullRequestRow])
 }
 
@@ -40,12 +41,15 @@ extension PullRequestRow {
         else {
             return nil
         }
-        return try? Date(date, strategy: .iso8601)
+        return (try? Date(date, strategy: .iso8601))
+            ?? (try? Date(date, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
     }
 }
 
 extension PRsModel {
-    func latestReviewActivity(for refs: [PullRequestRef], in refreshed: [PullRequestRow]) -> [PullRequestRef: Date] {
+    func latestReviewActivity(
+        for refs: [PullRequestRef], in refreshed: [PullRequestRow], includeDetails: Bool = true
+    ) -> [PullRequestRef: Date] {
         var activities: [PullRequestRef: Date] = [:]
         for ref in refs {
             guard let row = refreshed.first(where: {
@@ -53,7 +57,7 @@ extension PRsModel {
             }) else {
                 continue
             }
-            let detail = mirror.files.read(row.detailFileName).flatMap { try? PullRequestDetail.decode($0) }
+            let detail = includeDetails ? mirror.files.read(row.detailFileName).flatMap { try? PullRequestDetail.decode($0) } : nil
             let detailDate = configuration.login.flatMap { detail?.latestReviewActivity(by: $0) }
             activities[ref] = [row.latestReviewActivity, detailDate].compactMap { $0 }.max()
         }

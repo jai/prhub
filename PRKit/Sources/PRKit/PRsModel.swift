@@ -689,7 +689,7 @@ extension PRsModel {
                generation == self.generation
             {
                 rows = shown
-                onReviewActivity(.refreshed(list.prs))
+                onReviewActivity(.listed(list.prs))
                 if retry {
                     notUpdated = []
                 }
@@ -812,13 +812,6 @@ struct PROpenEvent: Encodable, Sendable {
 struct SamplesPostNothing: LocalizedError {
     var errorDescription: String? {
         "Sample PRs don't post to Linear."
-    }
-}
-
-extension PullRequestRef {
-    /// Case-insensitive key for matching a PR across standalone macOS Ask windows and routes.
-    var normalizedAskKey: String {
-        "\(repo.lowercased())#\(number)"
     }
 }
 
