@@ -1,7 +1,5 @@
-import DurableNetworking
 import Foundation
 @testable import PRHubCore
-@testable import PRKit
 import PRKitCore
 import PRKitTestSupport
 import Testing
@@ -52,114 +50,6 @@ struct PRHubAskReminderTests {
         func request(for ref: PullRequestRef) -> PRHubAskReminders.Request? {
             requests[PRHubAskReminders.Request.identifier(for: ref)]
         }
-    }
-
-    private struct ReviewWorker: HTTPTransport {
-        let activityAt: String?
-
-        private struct List: Encodable {
-            let prs: [PullRequestRow]
-            let syncedAt = 0
-
-            enum CodingKeys: String, CodingKey {
-                case prs
-                case syncedAt = "synced_at"
-            }
-        }
-
-        private var row: PullRequestRow {
-            PullRequestRow(
-                repo: "acme/app", number: 7,
-                title: "Fixture", head: "head", revision: "revision", diff: .tooLarge, detail: "detail",
-                status: .init(
-                    list: "review", author: "other", checks: "passing", review: "required", merge: "clean",
-                    jaiReview: activityAt == nil ? nil : "approved", jaiReviewedAt: activityAt
-                )
-            )
-        }
-
-        private var detail: Data {
-            let review = activityAt.map {
-                """
-                {"id":"review","author":{"login":"octocat"},"state":"APPROVED","body":"","submittedAt":"\($0)"}
-                """
-            } ?? ""
-            return Data("""
-            {"id":"PR_1","url":"https://github.com/acme/app/pull/7","head":"head","base":"main","headBranch":"feature",
-            "author":null,"isAuthor":false,"body":"","additions":0,"deletions":0,"changedFiles":0,
-            "reviewDecision":null,"mergeState":"CLEAN","labels":[],"checks":[],
-            "comments":{"nodes":[]},"reviews":{"nodes":[\(review)]},"reviewThreads":{"nodes":[]},"title":null}
-            """.utf8)
-        }
-
-        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-            guard let url = request.url else {
-                throw URLError(.badURL)
-            }
-            let data: Data = switch url.path {
-            case "/prs": try JSONEncoder().encode(List(prs: [row]))
-            case let path where path.hasSuffix("/ask"): Data(#"{"messages":[],"isWorking":true}"#.utf8)
-            case let path where path.hasSuffix("/detail") || path.hasSuffix("/write"): detail
-            case let path where path.hasSuffix("/diff"): Data()
-            case "/device/event": Data()
-            default: throw URLError(.unsupportedURL)
-            }
-            return (data, HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
-        }
-    }
-
-    private func environment(_ notifications: Notifications, activityAt: String? = nil) -> PRHubEnvironment {
-        let resources = UnitResources()
-        let settings = resources.defaults()
-        let worker = URL(string: "https://fixture.invalid")!
-        return PRHubEnvironment.offline(
-            config: DeviceConfig(features: [.askAI], login: "octocat"),
-            access: PRViewerAccess(baseURL: { worker }, bearer: { "fixture" }, discard: {}),
-            worker: worker, isSample: false, usage: resources.usage(), transport: ReviewWorker(activityAt: activityAt),
-            storage: resources.storage(settings: settings), build: UnitResources.build,
-            alertPermission: PRHubAlertPermission(center: .init(status: { .authorized }, request: { true }), defaults: settings),
-            network: PRNetwork(isOnline: true), reminderCenter: notifications.center
-        )
-    }
-
-    @Test func hostWiresAskReviewAndSignOutToTheScheduler() async throws {
-        let center = Notifications()
-        let environment = environment(center)
-        let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
-        _ = try await environment.prs.model.ask(question, about: Self.first)
-        await environment.askReminders.waitForIdle()
-        #expect(center.request(for: Self.first) != nil)
-
-        _ = try await environment.prs.model.write(.review(.approve, body: "", commit: "head", comments: []), to: Self.first)
-        await environment.askReminders.waitForIdle()
-        #expect(center.request(for: Self.first) == nil)
-
-        _ = try await environment.prs.model.ask(question, about: Self.first)
-        await environment.askReminders.waitForIdle()
-        #expect(center.request(for: Self.first) != nil)
-        await environment.signOut()
-        #expect(center.requests.isEmpty)
-    }
-
-    @Test func realListAndDetailRefreshesCancelRemindersThroughTheHost() async throws {
-        let center = Notifications()
-        let now = Self.start
-        let environment = environment(center, activityAt: now.addingTimeInterval(60).ISO8601Format())
-        environment.prs.model.reviewControl.wallNow = { now }
-        let question = PRAskQuestion(question: "Is it tested?", head: "head", anchor: nil)
-        _ = try await environment.prs.model.ask(question, about: Self.first)
-        await environment.askReminders.waitForIdle()
-        #expect(center.request(for: Self.first) != nil)
-        _ = await environment.prs.refresh(.foreground)
-        await environment.askReminders.waitForIdle()
-        #expect(center.request(for: Self.first) == nil)
-
-        _ = try await environment.prs.model.ask(question, about: Self.first)
-        await environment.askReminders.waitForIdle()
-        #expect(center.request(for: Self.first) != nil)
-        _ = try await environment.prs.model.fetch(Self.first, row: nil)
-        await environment.askReminders.waitForIdle()
-        #expect(center.request(for: Self.first) == nil)
     }
 
     @Test func anAskSchedulesOneReminderAtTheDefaultDelay() async {

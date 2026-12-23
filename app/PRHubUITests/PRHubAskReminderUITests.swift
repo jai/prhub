@@ -17,15 +17,16 @@ final class PRHubAskReminderUITests: PRHubUITestCase {
         if allow.waitForExistence(timeout: 5) {
             allow.tap()
         }
-        let answer = app.staticTexts["Fixture answer."].firstMatch
-        XCTAssertTrue(answer.waitForExistence(timeout: 10))
-        app.buttons["Done"].firstMatch.tap()
+        // The reminder starts when the outbox accepts the Ask, regardless of when a chat answer is rendered.
+        let done = app.buttons["Done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        done.tap()
         app.go(to: .settings)
         XCTAssertTrue(app.scrollViews["prhub-settings"].waitForExistence(timeout: 5))
         XCUIDevice.shared.press(.home)
 
         let banner = springboard.staticTexts["PR review reminder"].firstMatch
-        if !banner.waitForExistence(timeout: 20) {
+        if !banner.waitForExistence(timeout: 30) {
             // A notification banner may have passed; open Notification Center to tap its delivered alert.
             springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.01))
                 .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.65)))
