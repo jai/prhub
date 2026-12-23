@@ -570,11 +570,7 @@ extension PRsModel {
             throw error
         }
         let content = PRContent(detail: decoded, document: diffData.map(DiffDocument.init))
-        if reviewGeneration == reviewActivityGeneration, needsReviewObservation(ref), let login = configuration.login,
-           let activity = await decoded.reviewActivityOffMain(by: login), reviewGeneration == reviewActivityGeneration
-        {
-            onReviewActivity(.observed(ref, activity))
-        }
+        await noteObservedReview(decoded, for: ref, generation: reviewGeneration)
         return PRFetched(
             content: content, networkMilliseconds: (arrived - started).milliseconds,
             decodeMilliseconds: (ContinuousClock.now - arrived).milliseconds
@@ -690,9 +686,7 @@ extension PRsModel {
                generation == self.generation
             {
                 rows = shown
-                if needsReviewObservation(nil) {
-                    onReviewActivity(.listed(list.prs))
-                }
+                noteReviewList(.listed(list.prs))
                 if retry {
                     notUpdated = []
                 }
@@ -720,9 +714,7 @@ extension PRsModel {
         }
         let changed = result.rows != before
         rows = result.rows
-        if needsReviewObservation(nil) {
-            onReviewActivity(.refreshed(result.rows))
-        }
+        noteReviewList(.refreshed(result.rows))
         recordSeenTicketLabels(from: result.rows)
         notUpdated = result.failed
         removedRequests.formIntersection(rows.map(\.id))

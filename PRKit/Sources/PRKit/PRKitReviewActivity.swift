@@ -51,6 +51,20 @@ extension PullRequestRow {
 }
 
 extension PRsModel {
+    func noteObservedReview(_ detail: PullRequestDetail, for ref: PullRequestRef, generation: Int) async {
+        if generation == reviewActivityGeneration, needsReviewObservation(ref), let login = configuration.login,
+           let activity = await detail.reviewActivityOffMain(by: login), generation == reviewActivityGeneration
+        {
+            onReviewActivity(.observed(ref, activity))
+        }
+    }
+
+    func noteReviewList(_ activity: PRKitReviewActivity) {
+        if needsReviewObservation(nil) {
+            onReviewActivity(activity)
+        }
+    }
+
     func latestReviewActivity(
         for refs: [PullRequestRef], in refreshed: [PullRequestRow], includeDetails: Bool = true
     ) async -> [PullRequestRef: Date] {
