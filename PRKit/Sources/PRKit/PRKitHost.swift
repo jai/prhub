@@ -24,6 +24,8 @@ public protocol PRKitHost: AnyObject, Sendable {
     var launchOptions: PRKitLaunchOptions { get }
     /// Everything PRKit tells the app, as it happens (`PRKitEvent`).
     func receive(_ event: PRKitEvent)
+    /// An Ask or review action accepted for delivery, or observed when reading a PR.
+    func receiveReviewActivity(_ activity: PRKitReviewActivity)
     /// A PR's files that failed to download or be written: for the host's event log.
     func log(_ line: String)
     /// Where the PR mirror keeps its files (`PRMirrorLocation`): the app group's, so a Notification Service Extension
@@ -35,6 +37,8 @@ public protocol PRKitHost: AnyObject, Sendable {
 }
 
 public extension PRKitHost {
+    func receiveReviewActivity(_: PRKitReviewActivity) {}
+
     var mirrorDirectory: URL? {
         nil
     }
