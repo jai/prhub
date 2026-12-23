@@ -8,8 +8,8 @@
     "build": "357"
   },
   "publicPending": {
-    "version": "0.59.9",
-    "build": "359",
-    "state": "WAITING_FOR_BETA_REVIEW"
+    "version": "0.59.10",
+    "build": "360",
+    "state": "READY_FOR_BETA_SUBMISSION"
   }
 }
