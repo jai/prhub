@@ -16,12 +16,20 @@ struct PRHubAskReminderIntegrationTests {
     @MainActor
     private final class Notifications {
         var requests: [String: PRHubAskReminders.Request] = [:]
+        var pendingReads = 0
+        var removals = 0
 
         var center: PRHubAskReminders.Center {
             PRHubAskReminders.Center(
                 add: { self.requests[$0.identifier] = $0 },
-                pending: { Array(self.requests.values) },
-                remove: { self.requests[$0] = nil },
+                pending: {
+                    self.pendingReads += 1
+                    return Array(self.requests.values)
+                },
+                remove: {
+                    self.removals += 1
+                    self.requests[$0] = nil
+                },
                 clear: { self.requests.removeAll() }
             )
         }
@@ -137,5 +145,22 @@ struct PRHubAskReminderIntegrationTests {
         _ = try await environment.prs.model.fetch(Self.first, row: nil)
         await environment.askReminders.waitForIdle()
         #expect(center.request(for: Self.first) == nil)
+    }
+
+    @Test func approvalAndRefreshWithoutAnAskOnlyRestoreTheReminderIndexOnce() async throws {
+        let center = Notifications()
+        let environment = environment(center, activityAt: Self.start.ISO8601Format())
+        _ = await environment.prs.refresh(.foreground)
+        await environment.askReminders.waitForIdle()
+        #expect(center.pendingReads == 1)
+        #expect(!environment.prs.model.needsReviewObservation(Self.first))
+
+        _ = try await environment.prs.model.write(.review(.approve, body: "", commit: "head", comments: []), to: Self.first)
+        _ = await environment.prs.refresh(.foreground)
+        _ = try await environment.prs.model.fetch(Self.first, row: nil)
+        await environment.askReminders.waitForIdle()
+        #expect(center.pendingReads == 1)
+        #expect(center.removals == 0)
+        #expect(!environment.prs.model.needsReviewObservation(nil))
     }
 }

@@ -32,6 +32,10 @@ extension PullRequestDetail {
         let posted = comments.nodes + reviewThreads.nodes.flatMap(\.comments.nodes)
         return (submitted + posted.filter { isViewer($0.author) }.map(\.createdAt)).max()
     }
+
+    @concurrent func reviewActivityOffMain(by login: String) async -> Date? {
+        latestReviewActivity(by: login)
+    }
 }
 
 extension PullRequestRow {
@@ -49,7 +53,28 @@ extension PullRequestRow {
 extension PRsModel {
     func latestReviewActivity(
         for refs: [PullRequestRef], in refreshed: [PullRequestRow], includeDetails: Bool = true
-    ) -> [PullRequestRef: Date] {
+    ) async -> [PullRequestRef: Date] {
+        await ReviewActivityReader.latest(
+            for: refs, in: refreshed, files: mirror.files, login: configuration.login, includeDetails: includeDetails
+        )
+    }
+
+    func noteReminderReview(_ write: PRWrite, to ref: PullRequestRef) {
+        guard needsReviewObservation(ref) else { return }
+        switch PRWriteKind(write) {
+        case .approve, .requestChanges, .review, .comment, .line, .reply, .removeRequest:
+            onReviewActivity(.acted(ref))
+        default:
+            break
+        }
+    }
+}
+
+private enum ReviewActivityReader {
+    /// File reads, JSON decoding and the scan of published comments are outside the main actor.
+    @concurrent static func latest(
+        for refs: [PullRequestRef], in refreshed: [PullRequestRow], files: any PRFileStore, login: String?, includeDetails: Bool
+    ) async -> [PullRequestRef: Date] {
         var activities: [PullRequestRef: Date] = [:]
         for ref in refs {
             guard let row = refreshed.first(where: {
@@ -57,19 +82,10 @@ extension PRsModel {
             }) else {
                 continue
             }
-            let detail = includeDetails ? mirror.files.read(row.detailFileName).flatMap { try? PullRequestDetail.decode($0) } : nil
-            let detailDate = configuration.login.flatMap { detail?.latestReviewActivity(by: $0) }
+            let detail = includeDetails && login != nil ? files.read(row.detailFileName).flatMap { try? PullRequestDetail.decode($0) } : nil
+            let detailDate = login.flatMap { detail?.latestReviewActivity(by: $0) }
             activities[ref] = [row.latestReviewActivity, detailDate].compactMap { $0 }.max()
         }
         return activities
-    }
-
-    func noteReminderReview(_ write: PRWrite, to ref: PullRequestRef) {
-        switch PRWriteKind(write) {
-        case .approve, .requestChanges, .review, .comment, .line, .reply, .removeRequest:
-            onReviewActivity(.acted(ref))
-        default:
-            break
-        }
     }
 }

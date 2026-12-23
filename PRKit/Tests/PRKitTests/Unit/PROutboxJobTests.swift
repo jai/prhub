@@ -66,6 +66,10 @@ struct PROutboxJobTests {
         func receiveReviewActivity(_ activity: PRKitReviewActivity) {
             reviewActivities.append(activity)
         }
+
+        func needsReviewObservation(for _: PullRequestRef?) -> Bool {
+            true
+        }
     }
 
     private let ref = PullRequestRef(repo: "acme/api", number: 7)

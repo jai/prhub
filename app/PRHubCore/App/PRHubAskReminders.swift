@@ -89,6 +89,9 @@ public final class PRHubAskReminders {
     @ObservationIgnored private let interval: @MainActor (Delay) -> TimeInterval
     @ObservationIgnored private var tail: Task<Void, Never>?
     @ObservationIgnored private var intents: [String: Intent] = [:]
+    /// The OS is authoritative. Load its pending requests once per launch, then keep this index as we add and remove
+    /// them. A refresh rechecks it only while there are outstanding reminders, so ordinary review activity is free.
+    @ObservationIgnored private var pending: [String: Request]?
     private static let delayKey = "prhubAskFollowUpMinutes"
 
     /// Permission or adding the OS request can suspend. A later Ask, review, or sign-out invalidates older work at once.
@@ -143,62 +146,110 @@ public final class PRHubAskReminders {
                 intents[identifier] = nil
             }
         }
+        await loadPending()
+        guard intents[identifier] == intent else {
+            return
+        }
         let allowed = await authorize()
         guard intents[identifier] == intent else {
             return
         }
         guard allowed else {
-            center.remove(identifier)
+            remove(identifier)
             return
         }
         let remaining = max(1, interval(delay) - now().timeIntervalSince(intent.askedAt))
-        await center.add(Request(ref: ref, askedAt: intent.askedAt, seconds: remaining))
+        let request = Request(ref: ref, askedAt: intent.askedAt, seconds: remaining)
+        await center.add(request)
+        pending?[identifier] = request
         if intents[identifier] != intent {
-            center.remove(identifier)
+            remove(identifier)
         }
     }
 
+    /// An unknown index needs one restoration from Notification Center. Once empty, no PR requires inspection.
+    func needsObservation(for ref: PullRequestRef?) -> Bool {
+        guard delay != .off else {
+            return false
+        }
+        guard let pending else {
+            return true
+        }
+        if let ref {
+            let identifier = Request.identifier(for: ref)
+            return pending[identifier] != nil || intents[identifier] != nil
+        }
+        return !pending.isEmpty || !intents.isEmpty
+    }
+
     func cancelled(_ ref: PullRequestRef) {
+        guard needsObservation(for: ref) else {
+            return
+        }
         let identifier = Request.identifier(for: ref)
         intents[identifier] = nil
-        enqueue { [center] in center.remove(identifier) }
+        enqueue { [weak self] in
+            guard let self else { return }
+            await loadPending()
+            if pending?[identifier] != nil {
+                remove(identifier)
+            }
+        }
     }
 
     func observed(_ ref: PullRequestRef, activityAt: Date) {
-        guard delay != .off else {
+        guard needsObservation(for: ref) else {
             return
         }
         let identifier = Request.identifier(for: ref)
         if let intent = intents[identifier], activityAt > intent.askedAt {
             intents[identifier] = nil
         }
-        enqueue { [center] in
-            if await center.pending().contains(where: { $0.identifier == identifier && activityAt > $0.askedAt }) {
-                center.remove(identifier)
+        enqueue { [weak self] in
+            guard let self else { return }
+            await loadPending()
+            if let request = pending?[identifier], activityAt > request.askedAt {
+                remove(identifier)
             }
         }
     }
 
     /// Check only the outstanding PRs, including requests made before this launch. An unrelated or older action is ignored.
-    func reconcile(_ latest: @escaping @MainActor ([PullRequestRef]) -> [PullRequestRef: Date]) {
-        guard delay != .off else {
+    func reconcile(_ latest: @escaping @MainActor ([PullRequestRef]) async -> [PullRequestRef: Date]) {
+        guard needsObservation(for: nil) else {
             return
         }
-        enqueue { [center] in
-            let requests = await center.pending()
-            guard !requests.isEmpty else {
+        enqueue { [weak self] in
+            guard let self else { return }
+            // Load once, or refresh a nonempty index to forget alarms already delivered by the OS.
+            if pending == nil || pending?.isEmpty == false {
+                await loadPending(refresh: true)
+            }
+            guard let requests = pending, !requests.isEmpty else {
                 return
             }
-            let reviewDates = latest(requests.map(\.ref))
+            let reviewDates = await latest(requests.values.map(\.ref))
             let latestByIdentifier = Dictionary(
                 reviewDates.map { (Request.identifier(for: $0.key), $0.value) }, uniquingKeysWith: max
             )
-            for request in requests {
+            for request in requests.values {
                 if let reviewedAt = latestByIdentifier[request.identifier], reviewedAt > request.askedAt {
-                    center.remove(request.identifier)
+                    remove(request.identifier)
                 }
             }
         }
+    }
+
+    private func loadPending(refresh: Bool = false) async {
+        guard pending == nil || refresh else { return }
+        pending = Dictionary(
+            await center.pending().map { ($0.identifier, $0) }, uniquingKeysWith: { _, newest in newest }
+        )
+    }
+
+    private func remove(_ identifier: String) {
+        center.remove(identifier)
+        pending?[identifier] = nil
     }
 
     /// Account removal forgets the user's choice as well as their reminders. Off keeps the choice and clears only reminders.
@@ -208,7 +259,10 @@ public final class PRHubAskReminders {
             delay = .sixty
             defaults.removeObject(forKey: Self.delayKey)
         }
-        enqueue { [center] in await center.clear() }
+        enqueue { [center, weak self] in
+            await center.clear()
+            self?.pending = [:]
+        }
     }
 
     private func enqueue(_ operation: @escaping @MainActor () async -> Void) {

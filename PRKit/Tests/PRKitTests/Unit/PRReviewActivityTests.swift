@@ -6,6 +6,38 @@ import Testing
 struct PRReviewActivityTests {
     private static let viewer = "octocat"
 
+    private struct ReviewFileStore: PRFileStore {
+        let file: String
+        let storage = InMemoryFileStore()
+
+        func read(_ name: String) -> Data? {
+            if name == file {
+                #expect(!Thread.isMainThread, "Reminder reconciliation must not read PR detail on the main thread")
+            }
+            return storage.read(name)
+        }
+
+        func write(_ data: Data, to name: String) throws {
+            try storage.write(data, to: name)
+        }
+
+        func remove(_ name: String) {
+            storage.remove(name)
+        }
+
+        func exists(_ name: String) -> Bool {
+            storage.exists(name)
+        }
+
+        func names() -> [String] {
+            storage.names()
+        }
+
+        func modified(_ name: String) -> Date? {
+            storage.modified(name)
+        }
+    }
+
     private func detail(comments: String = "", reviews: String = "", replies: String = "") throws -> PullRequestDetail {
         try PullRequestDetail.decode(detailData(comments: comments, reviews: reviews, replies: replies))
     }
@@ -74,7 +106,7 @@ struct PRReviewActivityTests {
         #expect(row.latestReviewActivity.map { $0 == Date(timeIntervalSince1970: 1_767_270_600.5) } ?? false)
     }
 
-    @MainActor @Test func aRefreshedListFindsTheViewersLatestReviewOrCachedPublishedComment() throws {
+    @MainActor @Test func aRefreshedListFindsTheViewersLatestReviewOrCachedPublishedComment() async throws {
         let date = "2026-01-01T12:30:00Z"
         let later = "2026-01-01T12:45:00Z"
         let row = PullRequestRow(
@@ -85,16 +117,17 @@ struct PRReviewActivityTests {
                 jaiReview: "changes_requested", jaiReviewedAt: date
             )
         )
-        let storage = PRKitStorage.inMemory()
+        var storage = PRKitStorage.inMemory()
+        storage.mirror = ReviewFileStore(file: row.detailFileName)
         let client = PRViewerClient(access: .offline, transport: UnexpectedTransport())
         let model = PRsModel(client: client, storage: storage, network: PRNetwork(isOnline: true))
         model.featureSource = { PRKitConfiguration(features: [], orgDefault: .everyOwner, login: Self.viewer) }
         let ref = PullRequestRef(repo: "ACME/app", number: 7)
         let missing = PullRequestRef(repo: "acme/app", number: 8)
         let reviewed = try Date(date, strategy: .iso8601)
-        #expect(model.latestReviewActivity(for: [ref, missing], in: [row]) == [ref: reviewed])
+        #expect(await model.latestReviewActivity(for: [ref, missing], in: [row]) == [ref: reviewed])
         try storage.mirror.write(detailData(comments: comment(Self.viewer, at: later)), to: row.detailFileName)
         let commented = try Date(later, strategy: .iso8601)
-        #expect(model.latestReviewActivity(for: [ref, missing], in: [row]) == [ref: commented])
+        #expect(await model.latestReviewActivity(for: [ref, missing], in: [row]) == [ref: commented])
     }
 }

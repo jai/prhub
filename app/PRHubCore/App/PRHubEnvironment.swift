@@ -141,6 +141,7 @@ public final class PRHubEnvironment {
         #endif
         if reminderCenter != nil {
             host.reviewActivity = { [weak self] activity in self?.receiveReviewActivity(activity) }
+            host.reviewObservation = { [weak self] ref in self?.shouldObserveReviewActivity(for: ref) == true }
         }
         followFeedbackPath()
     }
@@ -187,6 +188,7 @@ public final class PRHubEnvironment {
         host.leavesForGitHub = { connection.leavesForGitHub($0) }
         if reminderCenter != nil, !isSample {
             host.reviewActivity = { [weak self] activity in self?.receiveReviewActivity(activity) }
+            host.reviewObservation = { [weak self] ref in self?.shouldObserveReviewActivity(for: ref) == true }
         }
     }
 
@@ -520,13 +522,17 @@ extension PRHubEnvironment {
             askReminders.observed(ref, activityAt: activityAt)
         case let .listed(rows):
             askReminders.reconcile { [weak prs] refs in
-                prs?.latestReviewActivity(for: refs, in: rows, includeDetails: false) ?? [:]
+                await prs?.latestReviewActivity(for: refs, in: rows, includeDetails: false) ?? [:]
             }
         case let .refreshed(rows):
             askReminders.reconcile { [weak prs] refs in
-                prs?.latestReviewActivity(for: refs, in: rows) ?? [:]
+                await prs?.latestReviewActivity(for: refs, in: rows) ?? [:]
             }
         }
+    }
+
+    private func shouldObserveReviewActivity(for ref: PullRequestRef?) -> Bool {
+        connection.isPaired && !connection.needsSignInAgain && sample == nil && askReminders.needsObservation(for: ref)
     }
 }
 
