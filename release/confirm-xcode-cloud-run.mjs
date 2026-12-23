@@ -12,7 +12,11 @@
 //   the same tag object again, at most REPUSHES times, and waits as long after each. Still no run: it exits 1 and says
 //   what to do.
 // - It pushes again only after App Store Connect answered "no run". A look that fails is tried again; when the last
-//   look of a wait fails, it exits 1 and has pushed nothing.
+//   look of a wait fails, it exits 1 and has pushed nothing. The last look of a wait is right before the push.
+// - A run is the tag's when its git reference is the tag. A run whose reference App Store Connect gives without a name
+//   (after a push again it gave one, most likely the deleted tag's: jai/prhub#187) is the tag's when it built the
+//   tag's commit. A run with neither a name nor a commit makes the look fail, so the tag is not pushed again for it.
+// - A push again can make Xcode Cloud start a second run for the tag (when the first one was only late). It says so.
 // - It deletes the tag only while origin's tag is the object this checkout has, so a tag someone moved is left alone.
 // - --dry-run looks once, waits for nothing and pushes nothing. It prints what it found and what it would do.
 // Needs ASC_KEY_P8 (the .p8 key's PEM text), ASC_KEY_ID and ASC_ISSUER_ID, and a checkout whose `origin` may push tags.
@@ -28,32 +32,59 @@ export const INTERVAL = 15;
 /** How many times the tag is pushed again. */
 export const REPUSHES = 2;
 
-/** Xcode Cloud's newest run for the tag named `tag`: { number, created }, or undefined when it has none. */
-export async function runFor(request, tag) {
+/**
+ * Xcode Cloud's newest run for the tag named `tag`, whose commit is `commit`: { number, created }, with `others` (the
+ * numbers of its other runs for the tag) when there are some; undefined when it has none. Throws when a run may be the
+ * tag's and App Store Connect's answer cannot tell.
+ */
+export async function runFor(request, tag, { commit } = {}) {
   const product = await request("GET", `apps/${APP_ID}/ciProduct?fields[ciProducts]=name`);
+  const productID = product?.data?.id;
+  if (!productID) throw new Error(`App Store Connect has no Xcode Cloud product for app ${APP_ID}`);
   const query = [
-    "sort=-number", "limit=25", "include=sourceBranchOrTag", "fields[ciBuildRuns]=number,createdDate,sourceBranchOrTag",
-    "fields[scmGitReferences]=name,kind",
+    "sort=-number", "limit=25", "include=sourceBranchOrTag",
+    "fields[ciBuildRuns]=number,createdDate,sourceBranchOrTag,sourceCommit", "fields[scmGitReferences]=name,kind",
   ].join("&");
-  const runs = await request("GET", `ciProducts/${product.data.id}/buildRuns?${query}`);
-  const tags = new Set(
-    (runs.included ?? [])
-      .filter((ref) => ref.type === "scmGitReferences" && ref.attributes.kind === "TAG" && ref.attributes.name === tag)
-      .map((ref) => ref.id),
+  const runs = await request("GET", `ciProducts/${productID}/buildRuns?${query}`);
+  const names = new Map(
+    (runs?.included ?? [])
+      .filter((ref) => ref?.type === "scmGitReferences" && ref.attributes?.name)
+      .map((ref) => [ref.id, ref.attributes]),
   );
-  const run = runs.data.find((candidate) => tags.has(candidate.relationships?.sourceBranchOrTag?.data?.id));
-  return run && { number: run.attributes.number, created: run.attributes.createdDate };
+  // true, false, or undefined when the answer cannot tell.
+  const isTags = (run) => {
+    const ref = names.get(run?.relationships?.sourceBranchOrTag?.data?.id);
+    if (ref) return ref.kind === "TAG" && ref.name === tag;
+    const built = run?.attributes?.sourceCommit?.commitSha;
+    return built && commit ? built === commit : undefined;
+  };
+  const candidates = runs?.data ?? [];
+  const [run, ...others] = candidates.filter((candidate) => isTags(candidate) === true);
+  if (!run) {
+    const unknown = candidates.find((candidate) => isTags(candidate) === undefined);
+    if (unknown) {
+      throw new Error(`Xcode Cloud run #${unknown.attributes?.number} has no tag or branch name and no commit to compare`);
+    }
+    return undefined;
+  }
+  return {
+    number: run.attributes?.number, created: run.attributes?.createdDate,
+    ...(others.length ? { others: others.map((other) => other.attributes?.number) } : {}),
+  };
 }
 
 /** Looks `looks` times, INTERVAL apart, and returns the run once there is one. Throws when the last look failed. */
-async function awaitRun({ find, sleep, log, looks }) {
+async function awaitRun({ tag, find, sleep, log, looks }) {
   for (let look = 1; look <= looks; look += 1) {
     try {
       const run = await find();
       if (run) return run;
     } catch (error) {
-      if (look === looks) throw new Error(`App Store Connect did not answer, so nothing was pushed again: ${error.message}`);
-      log(`App Store Connect did not answer (${error.message}). Looking again.`);
+      if (look === looks) {
+        throw new Error(`Reading Xcode Cloud's runs from App Store Connect failed and could not tell whether Xcode ` +
+          `Cloud has a run for ${tag}, so nothing was pushed again: ${error.message}`);
+      }
+      log(`Could not read Xcode Cloud's runs from App Store Connect (${error.message}). Looking again.`);
     }
     if (look < looks) await sleep(INTERVAL);
   }
@@ -68,9 +99,10 @@ async function awaitRun({ find, sleep, log, looks }) {
 export async function confirm({ tag, find, repush, sleep, log = console.log, dryRun = false }) {
   const ref = `refs/tags/${tag}`;
   for (let pushes = 0; ; pushes += 1) {
-    const run = await awaitRun({ find, sleep, log, looks: dryRun ? 1 : PATIENCE / INTERVAL + 1 });
+    const run = await awaitRun({ tag, find, sleep, log, looks: dryRun ? 1 : PATIENCE / INTERVAL + 1 });
     if (run) {
       log(`Xcode Cloud run #${run.number} is for ${tag} (created ${run.created}).`);
+      if (run.others) log(`Xcode Cloud also has run #${run.others.join(", #")} for ${tag}.`);
       return run;
     }
     if (dryRun) {
@@ -119,12 +151,13 @@ async function main() {
     }
   }
   const [tag] = tags;
+  const commit = execFileSync("git", ["rev-parse", "--verify", `refs/tags/${tag}^{commit}`], { encoding: "utf8" }).trim();
   const request = client({
     keyPEM: process.env.ASC_KEY_P8, keyID: process.env.ASC_KEY_ID, issuerID: process.env.ASC_ISSUER_ID,
   });
   await confirm({
     tag,
-    find: () => runFor(request, tag),
+    find: () => runFor(request, tag, { commit }),
     repush: () => repushTag(tag),
     sleep: (seconds) => wait(seconds * 1000),
     dryRun: args.includes("--dry-run"),

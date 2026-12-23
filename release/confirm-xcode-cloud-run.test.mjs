@@ -66,6 +66,64 @@ test("Xcode Cloud's run for a tag is found by the tag's name, among other tags a
   assert.match(paths[1], /^GET ciProducts\/product1\/buildRuns\?sort=-number&limit=25&include=sourceBranchOrTag&/);
 });
 
+const COMMIT = "83550a4c0ffee0000000000000000000000000aa";
+
+/**
+ * A build runs document as App Store Connect gave it after the tag was deleted and pushed again (jai/prhub#187): run
+ * 316's git reference comes without attributes. `commit` is the commit run 316 built, or none.
+ */
+function afterRepush({ commit } = {}) {
+  const runs = buildRuns([315, "ios-v0.38.0"], [314, TAG, "BRANCH"]);
+  runs.data.unshift({
+    id: "run316",
+    attributes: { number: 316, createdDate: "2026-12-23T01:29:00Z", ...(commit ? { sourceCommit: { commitSha: commit } } : {}) },
+    relationships: { sourceBranchOrTag: { data: { type: "scmGitReferences", id: "deleted-ref" } } },
+  });
+  runs.included.unshift({ type: "scmGitReferences", id: "deleted-ref" });
+  return runs;
+}
+
+/** `request` for runFor that answers `runs` for the build runs. */
+const answering = (runs) => async (method, path) => (path.startsWith("apps/") ? { data: { id: "product1" } } : runs);
+
+test("#187 a git reference without attributes does not hide the run for the right tag", async () => {
+  const runs = afterRepush({ commit: "another0commit" });
+  runs.data.push(...buildRuns([313, TAG]).data);
+  runs.included.push(...buildRuns([313, TAG]).included);
+  assert.deepEqual(await runFor(answering(runs), TAG, { commit: COMMIT }), { number: 313, created: "2026-11-25T03:00:00Z" });
+});
+
+test("#187 a stale git reference without attributes is not the tag's run: the answer is no run, not a failure", async () => {
+  assert.equal(await runFor(answering(afterRepush({ commit: "another0commit" })), TAG, { commit: COMMIT }), undefined);
+});
+
+test("#187 a run whose git reference has no attributes is the tag's run when it built the tag's commit", async () => {
+  assert.deepEqual(await runFor(answering(afterRepush({ commit: COMMIT })), TAG, { commit: COMMIT }), {
+    number: 316, created: "2026-12-23T01:29:00Z",
+  });
+  // Without the tag's commit there is no telling: that is not "no run".
+  await assert.rejects(runFor(answering(afterRepush({ commit: COMMIT })), TAG), /run #316 has no tag or branch name/);
+});
+
+test("#187 the tag is not pushed again while a run has neither a name nor a commit", async () => {
+  const none = buildRuns([312, "ios-v0.38.0"]);
+  const { calls, options } = stub([...Array(LOOKS).fill(none), afterRepush()]);
+  await assert.rejects(confirm(options), (error) => {
+    assert.match(error.message, /could not tell whether Xcode Cloud has a run for ios-v0\.39\.0, so nothing was pushed again/);
+    assert.match(error.message, /run #316 has no tag or branch name and no commit/);
+    return true;
+  });
+  assert.deepEqual([calls.pushes, calls.looks], [1, 2 * LOOKS]);
+});
+
+test("#187 more than one run for the tag: the newest is the answer and the others are named", async () => {
+  const runs = buildRuns([316, TAG], [315, "ios-v0.38.0"], [313, TAG]);
+  assert.deepEqual(await runFor(answering(runs), TAG), { number: 316, created: "2026-11-25T06:00:00Z", others: [313] });
+  const { calls, options } = stub([runs]);
+  assert.equal((await confirm(options)).number, 316);
+  assert.match(calls.log.at(-1), /Xcode Cloud also has run #313 for ios-v0\.39\.0/);
+});
+
 test("a run that is there at once: nothing is pushed again and nothing waits", async () => {
   const { calls, options } = stub([buildRuns([313, TAG])]);
   assert.equal((await confirm(options)).number, 313);
@@ -107,7 +165,7 @@ test("a look that fails is tried again", async () => {
 
 test("App Store Connect not answering is not 'no run': nothing is pushed again", async () => {
   const { calls, options } = stub([new Error("HTTP 503")]);
-  await assert.rejects(confirm(options), /App Store Connect did not answer, so nothing was pushed again: HTTP 503/);
+  await assert.rejects(confirm(options), /could not tell whether Xcode Cloud has a run for ios-v0\.39\.0, so nothing was pushed again: HTTP 503/);
   assert.deepEqual([calls.looks, calls.pushes], [LOOKS, 0]);
 });
 
