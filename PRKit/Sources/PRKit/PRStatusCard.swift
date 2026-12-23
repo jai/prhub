@@ -29,7 +29,7 @@ struct PRStatusCard: View {
                     VStack(alignment: .leading, spacing: 0) {
                         ForEach(liveDetail.checkGroups) { PRCheckLines(group: $0, folds: folds) }
                     }
-                    .transition(.fold)
+                    .transition(.cardFold)
                 }
                 Divider()
             }
@@ -81,7 +81,7 @@ struct PRStatusCard: View {
                 .foregroundStyle(Color.inkQuiet)
                 .padding(.horizontal, PRStyle.inset)
                 .padding(.bottom, PRStyle.listRowPadding)
-                .transition(.fold)
+                .transition(.cardFold)
             }
         } else {
             actionRow(symbol: status.symbol, color: status.color, text: status.text) {
@@ -155,7 +155,7 @@ struct PRStatusCard: View {
                             .padding(.horizontal, PRStyle.inset)
                             .padding(.vertical, Space.xs)
                             .accessibilityIdentifier("pr-reviewers-problem")
-                            .transition(.fold)
+                            .transition(.cardFold)
                     }
                     let policyURL = current.policy?.url.flatMap(URL.init(string:))
                     if canAdd || policyURL != nil {
@@ -171,7 +171,7 @@ struct PRStatusCard: View {
                     }
                 }
                 .padding(.bottom, Space.xs)
-                .transition(.fold)
+                .transition(.cardFold)
             }
         }
     }
@@ -437,7 +437,7 @@ struct PRCheckLines: View {
                     ForEach(group.legs) { check($0.check, name: $0.label) }
                 }
                 .padding(.leading, Space.lg)
-                .transition(.fold)
+                .transition(.cardFold)
             }
         } else if let job = group.job {
             check(job, name: job.name, detail: group.detail)

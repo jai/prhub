@@ -36,6 +36,36 @@ extension View {
     }
 }
 
+/// Fold the card's changing section without clipping the card's resting selectable text.
+extension AnyTransition {
+    static var cardFold: AnyTransition {
+        .modifier(active: PRCardFoldReveal(progress: 0), identity: PRCardFoldReveal(progress: 1))
+    }
+}
+
+nonisolated struct PRCardFoldReveal: ViewModifier, Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    @MainActor func body(content: Content) -> some View {
+        if progress >= 1 {
+            content
+        } else {
+            let visible = max(0, progress)
+            // The card's layout grows or shrinks as the section fades. Reveal only the part it has room for.
+            content
+                .opacity(visible)
+                .mask(alignment: .top) {
+                    Rectangle().scaleEffect(x: 1, y: visible, anchor: .top)
+                }
+        }
+    }
+}
+
 public extension View {
     /// A field to type in, on every screen: words 12 by 8 from its edge on the fill, in a control's corner, ringed in
     /// the accent while it has focus. The system's rounded border reads as stock.

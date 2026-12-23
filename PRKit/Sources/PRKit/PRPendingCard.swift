@@ -111,7 +111,7 @@ struct PRPendingCard: View {
                 } cancel: {
                     withAnimation(AppMotion.fold) { text.wrappedValue = nil }
                 }
-                .transition(.fold)
+                .transition(.cardFold)
             } else {
                 PRCommentText(comment.body)
                 if let failure = comment.failure {
