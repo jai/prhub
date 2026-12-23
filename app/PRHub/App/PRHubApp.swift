@@ -12,7 +12,7 @@ struct PRHubApp: App {
 
     /// A fixture launch (`-PRHubPaired`, `-PRHubHosted`, `-PRHubFirstRun`): PRHub over the sample PRs and a fake
     /// Worker, for the UI tests, the screenshot captures and Tester Army (`PRHubFixtureEnvironment`). Debug only.
-    @MainActor private static let screenshotEnvironment: PRHubEnvironment? = {
+    @MainActor static let screenshotEnvironment: PRHubEnvironment? = {
         #if DEBUG
             PRHubFixtureLaunch.environment()
         #else

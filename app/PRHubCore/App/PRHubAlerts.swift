@@ -162,6 +162,16 @@ public final class PRHubAlertPermission {
         usage.record(.alertsAnswered(status == .allowed ? .allowed : .denied))
     }
 
+    /// Ask follow-up reminders also work with Workers that do not push. The first accepted Ask can request permission
+    /// if the user has not already answered the existing offer.
+    func authorizeAskReminder() async -> Bool {
+        await reload()
+        if status == .notAsked, !defaults.bool(forKey: Self.declinedKey) {
+            await ask()
+        }
+        return status == .allowed
+    }
+
     /// "Not now".
     public func decline() {
         isOffering = false

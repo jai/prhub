@@ -70,6 +70,9 @@ final class PRsModel {
     @ObservationIgnored var apnsEnvironment = ""
     /// Where `PRKitEvent`s go: the host.
     @ObservationIgnored var onEvent: (PRKitEvent) -> Void = { _ in }
+    @ObservationIgnored var onReviewActivity: (PRKitReviewActivity) -> Void = { _ in }
+    /// A request that finishes after disconnect must not report review activity for the next account.
+    @ObservationIgnored var reviewActivityGeneration = 0
     /// Where the empty list's link goes before it opens: the host (`PRKitHost.opensEmptyHintLink`).
     @ObservationIgnored var onEmptyHintLink: (URL) -> Void = { _ in }
     /// A queued job refused after Jai left its screen, in its own words, until he dismisses it.
@@ -310,6 +313,7 @@ final class PRsModel {
     /// PRHub's Disconnect: the rows, the mirror's files, the answers and the filter, so another Worker's PRs start
     /// from nothing.
     func forgetEverything() {
+        reviewActivityGeneration += 1
         rows = []
         merged = [:]
         mergedError = [:]
@@ -551,6 +555,7 @@ extension PRsModel {
     /// from its stored copy, else (a PR on no list) GitHub, through the Worker, now. With how long the Worker took and
     /// how long reading what came took.
     func fetch(_ ref: PullRequestRef, row: PullRequestRow?) async throws -> PRFetched {
+        let reviewGeneration = reviewActivityGeneration
         let started = ContinuousClock.now
         async let detail = readDetail(ref, row: row)
         async let diff = readDiff(ref, row: row)
@@ -564,6 +569,11 @@ extension PRsModel {
             throw error
         }
         let content = PRContent(detail: decoded, document: diffData.map(DiffDocument.init))
+        if reviewGeneration == reviewActivityGeneration, let login = configuration.login,
+           let activity = decoded.latestReviewActivity(by: login)
+        {
+            onReviewActivity(.observed(ref, activity))
+        }
         return PRFetched(
             content: content, networkMilliseconds: (arrived - started).milliseconds,
             decodeMilliseconds: (ContinuousClock.now - arrived).milliseconds
@@ -679,6 +689,7 @@ extension PRsModel {
                generation == self.generation
             {
                 rows = shown
+                onReviewActivity(.refreshed(list.prs))
                 if retry {
                     notUpdated = []
                 }
@@ -706,6 +717,7 @@ extension PRsModel {
         }
         let changed = result.rows != before
         rows = result.rows
+        onReviewActivity(.refreshed(result.rows))
         recordSeenTicketLabels(from: result.rows)
         notUpdated = result.failed
         removedRequests.formIntersection(rows.map(\.id))

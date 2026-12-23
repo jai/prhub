@@ -1,0 +1,87 @@
+import Foundation
+@testable import PRKit
+import PRKitTestSupport
+import Testing
+
+struct PRReviewActivityTests {
+    private static let viewer = "octocat"
+
+    private func detail(comments: String = "", reviews: String = "", replies: String = "") throws -> PullRequestDetail {
+        try PullRequestDetail.decode(detailData(comments: comments, reviews: reviews, replies: replies))
+    }
+
+    private func detailData(comments: String = "", reviews: String = "", replies: String = "") -> Data {
+        Data("""
+        {
+          "id":"PR_1","url":"https://github.com/acme/app/pull/7","head":"head","base":"main","headBranch":"feature",
+          "author":null,"isAuthor":false,"body":"","additions":0,"deletions":0,"changedFiles":0,
+          "reviewDecision":null,"mergeState":"CLEAN","labels":[],"checks":[],
+          "comments":{"nodes":[\(comments)]},"reviews":{"nodes":[\(reviews)]},
+          "reviewThreads":{"nodes":[{"id":"thread","isResolved":false,"path":"README.md","line":1,
+          "diffSide":"RIGHT","comments":{"nodes":[\(replies)]}}]},"title":null
+        }
+        """.utf8)
+    }
+
+    private func comment(_ author: String, at date: String) -> String {
+        """
+        {"id":"comment","author":{"login":"\(author)"},"body":"Comment","createdAt":"\(date)"}
+        """
+    }
+
+    private func review(_ author: String, state: String, at date: String) -> String {
+        """
+        {"id":"review","author":{"login":"\(author)"},"state":"\(state)","body":"","submittedAt":"\(date)"}
+        """
+    }
+
+    @Test(arguments: ["APPROVED", "CHANGES_REQUESTED", "COMMENTED"])
+    func aPublishedReviewByTheViewerIsActivity(_ verdict: String) throws {
+        let date = "2026-01-01T12:30:00Z"
+        let read = try detail(reviews: review("OCTOCAT", state: verdict, at: date))
+        #expect(try read.latestReviewActivity(by: Self.viewer) == Date(date, strategy: .iso8601))
+    }
+
+    @Test func anExternalCommentAndAThreadReplyCountButOthersDoNot() throws {
+        let date = "2026-01-01T12:30:00Z"
+        let read = try detail(
+            comments: comment(Self.viewer, at: "2026-01-01T12:10:00Z"),
+            reviews: review("someone-else", state: "APPROVED", at: "2026-01-01T13:00:00Z"),
+            replies: comment(Self.viewer, at: date)
+        )
+        #expect(try read.latestReviewActivity(by: Self.viewer) == Date(date, strategy: .iso8601))
+    }
+
+    @Test func aPendingReviewAndOtherUsersAreNotActivity() throws {
+        let date = "2026-01-01T12:30:00Z"
+        let read = try detail(
+            comments: comment("someone-else", at: date),
+            reviews: review(Self.viewer, state: "PENDING", at: date)
+        )
+        #expect(read.latestReviewActivity(by: Self.viewer) == nil)
+    }
+
+    @MainActor @Test func aRefreshedListFindsTheViewersLatestReviewOrCachedPublishedComment() throws {
+        let date = "2026-01-01T12:30:00Z"
+        let later = "2026-01-01T12:45:00Z"
+        let row = PullRequestRow(
+            repo: "acme/app", number: 7, title: "Fixture", head: "head", revision: "revision",
+            diff: .ready, detail: "detail",
+            status: .init(
+                list: "review", author: "other", checks: "passing", review: "required", merge: "clean",
+                jaiReview: "changes_requested", jaiReviewedAt: date
+            )
+        )
+        let storage = PRKitStorage.inMemory()
+        let client = PRViewerClient(access: .offline, transport: UnexpectedTransport())
+        let model = PRsModel(client: client, storage: storage, network: PRNetwork(isOnline: true))
+        model.featureSource = { PRKitConfiguration(features: [], orgDefault: .everyOwner, login: Self.viewer) }
+        let ref = PullRequestRef(repo: "ACME/app", number: 7)
+        let missing = PullRequestRef(repo: "acme/app", number: 8)
+        let reviewed = try Date(date, strategy: .iso8601)
+        #expect(model.latestReviewActivity(for: [ref, missing], in: [row]) == [ref: reviewed])
+        try storage.mirror.write(detailData(comments: comment(Self.viewer, at: later)), to: row.detailFileName)
+        let commented = try Date(later, strategy: .iso8601)
+        #expect(model.latestReviewActivity(for: [ref, missing], in: [row]) == [ref: commented])
+    }
+}

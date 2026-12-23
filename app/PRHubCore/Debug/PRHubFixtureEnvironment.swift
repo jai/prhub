@@ -1,4 +1,5 @@
 #if DEBUG
+    import DurableNetworking
     import Foundation
     import PRKit
     import Synchronization
@@ -55,18 +56,26 @@
             }
             // `-PRHubPaired`, the one fixture mode left.
             let servesFeedback = arguments.contains("-PRHubFeedback")
-            let features: Set<DeviceFeature> = [.askAI, .keyLines, .rewrite, .push, .search]
+            let reminderProof = PRHubUITestResources.isAskReminderProof
+            let worker = URL(string: "https://pr-review.octocat.workers.dev")!
+            let features: Set<DeviceFeature> = reminderProof ? [.askAI, .keyLines, .rewrite, .search]
+                : [.askAI, .keyLines, .rewrite, .push, .search]
             let environment = PRHubEnvironment.offline(
                 config: DeviceConfig(
                     features: servesFeedback ? features.union([.feedback]) : features, login: PRSampleSet.prHubLogin,
                     ai: DeviceConfig.AIModels(features: .init(ask: .sampleAsk))
                 ),
+                access: reminderProof ? PRViewerAccess(baseURL: { worker }, bearer: { "fixture" }, discard: {}) : .offline,
                 samples: pairedSamples(arguments),
                 feedbackSamples: servesFeedback ? (arguments.contains("-PRHubFeedbackAsks") ? .prHubAsking : .prHub) : nil,
-                worker: URL(string: "https://pr-review.octocat.workers.dev")!,
+                worker: worker,
                 isSample: false, usage: usage(resources.defaults), testFlightGroup: testFlightGroup,
-                storage: resources.storage(), build: .current, alertPermission: resources.alertPermission(),
-                network: PRNetwork(isOnline: true)
+                transport: reminderProof ? AskReminderProofTransport() : nil,
+                storage: resources.storage(), build: .current,
+                alertPermission: reminderProof
+                    ? PRHubAlertPermission(center: .live, defaults: resources.defaults) : resources.alertPermission(),
+                network: PRNetwork(isOnline: true), reminderCenter: reminderProof ? .live : nil,
+                reminderInterval: { _ in 15 }
             )
             resources.isolateAlerts(in: environment)
             askStatus(arguments, in: environment)
@@ -430,6 +439,23 @@
                 samples: uncached, mergedReviewed: samples.mergedReviewed, mergedMine: samples.mergedMine,
                 answersOnPhone: true
             )
+        }
+    }
+
+    /// The reminder proof uses the real notification center, but the Ask never leaves the fixture.
+    private struct AskReminderProofTransport: HTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            guard let url = request.url, url.path.hasSuffix("/ask") else {
+                throw URLError(.unsupportedURL)
+            }
+            let chat = Data("""
+            {"messages":[{"id":"ask","role":"you","text":"Explain this PR."},
+            {"id":"answer","role":"agent","text":"Fixture answer."}],"isWorking":false}
+            """.utf8)
+            guard let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil) else {
+                throw URLError(.badServerResponse)
+            }
+            return (chat, response)
         }
     }
 
