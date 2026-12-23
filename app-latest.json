@@ -1,15 +1,15 @@
 {
   "internal": {
-    "version": "0.59.8",
-    "build": "358"
+    "version": "0.59.9",
+    "build": "359"
   },
   "public": {
     "version": "0.59.7",
     "build": "357"
   },
   "publicPending": {
-    "version": "0.59.8",
-    "build": "358",
+    "version": "0.59.9",
+    "build": "359",
     "state": "WAITING_FOR_BETA_REVIEW"
   }
 }
