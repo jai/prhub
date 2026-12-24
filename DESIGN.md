@@ -472,6 +472,7 @@ rules:
     has no mark, never initials or the account's picture. A bot's PR with no one behind it is the account alone.
   - Signals wrap whole. Words in status never truncate.
   - The Review button is the one button in a row. With it, meta and signals stop short of the state column.
+  - VoiceOver says the state and the whole reference first ("Merged, acme/web#412"), then what the row shows.
   - A long press opens the row's menu: Open, Review changes, Open in GitHub, Copy link, then the swipe's actions.
   - Answered: you approved, requested changes or commented on a PR the list asked of you. It fades from the moment
     GitHub takes it, and stays until the PR closes. "You approved · 3m" says it in words.

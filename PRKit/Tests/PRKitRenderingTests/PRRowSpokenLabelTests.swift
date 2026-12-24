@@ -36,17 +36,25 @@
             defer { window.close() }
             host.layoutSubtreeIfNeeded()
             // SwiftUI builds the elements only for an app that assistive software has asked for them.
-            _ = NSApplication.shared.perform(
-                NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: true, with: "AXEnhancedUserInterface"
-            )
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
-
-            let rows = Self.elements(in: host).filter { Self.text("accessibilityIdentifier", of: $0) == "list-pr-row" }
+            Self.setAssistiveAccess(true)
+            defer { Self.setAssistiveAccess(false) }
+            var rows: [NSObject] = []
+            let deadline = Date(timeIntervalSinceNow: 5)
+            while rows.isEmpty, Date() < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+                rows = Self.elements(in: host).filter { Self.text("accessibilityIdentifier", of: $0) == "list-pr-row" }
+            }
             #expect(rows.count == 1)
             let label = try #require(rows.first.flatMap { Self.text("accessibilityLabel", of: $0) })
             #expect(label.hasPrefix("\(word), acme/api#88, "), "\(label)")
             #expect(label.contains("Rate-limit the password reset endpoint"), "\(label)")
             #expect(label.components(separatedBy: word).count == 2, "the state is said once: \(label)")
+        }
+
+        private static func setAssistiveAccess(_ isOn: Bool) {
+            _ = NSApplication.shared.perform(
+                NSSelectorFromString("accessibilitySetValue:forAttribute:"), with: isOn, with: "AXEnhancedUserInterface"
+            )
         }
 
         /// SwiftUI's own elements answer the accessibility methods without declaring `NSAccessibilityProtocol`.
