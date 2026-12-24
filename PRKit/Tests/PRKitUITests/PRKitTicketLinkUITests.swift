@@ -37,6 +37,8 @@ final class PRKitTicketLinkUITests: PRHubUITestCase {
     func testATapOnARowsTicketOpensItOverTheList() {
         let row = app.staticTexts[checkout]
         XCTAssertTrue(row.waitForExistence(timeout: 30))
+        let spoken = NSPredicate(format: "identifier == 'list-pr-row' AND label BEGINSWITH 'Open, acme/web#412, '")
+        XCTAssertTrue(app.buttons.matching(spoken).firstMatch.exists, "the row says its state and whole reference first")
         let ticket = app.buttons.matching(NSPredicate(format: "label CONTAINS 'WEB-31'")).firstMatch
         for _ in 0 ..< 10 {
             guard !app.holdsOnceStill(ticket, { app.isClearOfBars(ticket) }) else { break }

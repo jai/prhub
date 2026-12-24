@@ -393,6 +393,12 @@ public extension PRListPullRequest {
         }
     }
 
+    /// What VoiceOver says first for its row: "Merged, acme/sms-sender#341". The row shows its state as an icon, and an
+    /// open PR with a Review button shows none.
+    var spokenLead: String {
+        "\(listState.rawValue), \(ref)"
+    }
+
     /// Who opened it, shortly: the first word of the name on their GitHub profile, else their login; `nil` until the hub
     /// has looked it up.
     var authorShortName: String? {

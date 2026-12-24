@@ -203,6 +203,7 @@ public struct PrListBlock: View {
                         if showsStateIcon {
                             PrStateIcon(state: pullRequest.listState)
                                 .padding(.vertical, -Space.xxs)
+                                .accessibilityHidden(true) // The row's label starts with the state.
                         }
                     }
                     .padding(.trailing, titleTrailing)
@@ -228,6 +229,11 @@ public struct PrListBlock: View {
             }
             .contentShape(.rect)
         })
+        .accessibilityLabel { shown in
+            Text(pullRequest.spokenLead)
+            shown
+        }
+        .accessibilityIdentifier("list-pr-row")
     }
 
     private func title(_ text: String) -> some View {

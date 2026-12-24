@@ -28,6 +28,15 @@ struct PRListDisplayTests {
         #expect(Fixture.ticket("ENG-9", found: false).spokenLine == "Linear ticket ENG-9, Not found")
     }
 
+    @Test func aPullRequestsRowSaysItsStateThenItsWholeReference() {
+        #expect(Fixture.pullRequest(state: .open).spokenLead == "Open, acme/web-app#6798")
+        #expect(Fixture.pullRequest(state: .draft).spokenLead == "Draft, acme/web-app#6798")
+        #expect(Fixture.pullRequest(state: .merged).spokenLead == "Merged, acme/web-app#6798")
+        #expect(Fixture.pullRequest(state: .closed).spokenLead == "Closed, acme/web-app#6798")
+        #expect(Fixture.pullRequest(found: nil).spokenLead == "Resolving…, acme/web-app#6798")
+        #expect(Fixture.pullRequest(found: false).spokenLead == "Not found, acme/web-app#6798")
+    }
+
     @Test func withoutATicketTheHeadlineIsTheFirstPRsTitleElseTheItemsTitleElseTheRef() {
         let first = Fixture.pullRequest(title: "fix: Use full-page redirects for sign-in")
         let second = Fixture.pullRequest("acme/tools", 58, title: "Lists")
