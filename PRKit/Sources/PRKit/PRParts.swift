@@ -36,6 +36,25 @@ extension View {
     }
 }
 
+/// A Button's label cannot select text. Let macOS handle selection on the words and activate the row
+/// on a tap, retaining its button role and accessibility action.
+struct PRSelectableAction<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        #if os(macOS)
+            label()
+                .textSelection(.enabled)
+                .simultaneousGesture(TapGesture().onEnded { action() })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { action() }
+        #else
+            Button(action: action, label: label)
+        #endif
+    }
+}
+
 /// Fold the card's changing section without clipping the card's resting selectable text.
 extension AnyTransition {
     static var cardFold: AnyTransition {
@@ -323,6 +342,7 @@ public struct InlineComposer: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             if let context {
                 Text(verbatim: context)
+                    .textSelection(.enabled)
                     .diffCodeFont()
                     .foregroundStyle(.secondary)
             }

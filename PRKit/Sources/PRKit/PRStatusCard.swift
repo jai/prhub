@@ -19,7 +19,7 @@ struct PRStatusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !liveDetail.listedChecks.isEmpty {
-                Button { folds.toggle("checks") } label: {
+                PRSelectableAction { folds.toggle("checks") } label: {
                     row(symbol: symbol, color: color, text: liveDetail.checksSummary, isCollapsed: !isOpen)
                 }
                 .buttonStyle(.plain)
@@ -59,7 +59,7 @@ struct PRStatusCard: View {
         let status = merge
         if liveDetail.mergeState == "BLOCKED", liveDetail.state != "merged", liveDetail.state != "closed", !session.isMerged {
             let isOpen = folds.isFlipped("merge-block")
-            Button { folds.toggle("merge-block") } label: {
+            PRSelectableAction { folds.toggle("merge-block") } label: {
                 row(symbol: status.symbol, color: status.color, text: status.text, isCollapsed: !isOpen)
             }
             .buttonStyle(.plain)
@@ -91,10 +91,16 @@ struct PRStatusCard: View {
     }
 
     private func mergeDetailLines(_ lines: [String]) -> some View {
-        ForEach(lines.indices, id: \.self) { index in
-            Text(verbatim: lines[index])
+        #if os(macOS)
+            Text(verbatim: lines.joined(separator: "\n"))
+                .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
-        }
+        #else
+            ForEach(lines.indices, id: \.self) { index in
+                Text(verbatim: lines[index])
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        #endif
     }
 
     /// Nothing for a PR that is merged or closed: its row says so.
@@ -131,7 +137,7 @@ struct PRStatusCard: View {
                 }
             }
         } else {
-            Button { folds.toggle("reviewers") } label: {
+            PRSelectableAction { folds.toggle("reviewers") } label: {
                 row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: !isOpen)
             }
             .buttonStyle(.plain)
@@ -150,6 +156,7 @@ struct PRStatusCard: View {
                     }
                     if !session.reviewerEditing.isShowing, let problem = session.reviewerEditing.problem {
                         Text(problem)
+                            .textSelection(.enabled)
                             .font(.appCaption)
                             .foregroundStyle(Color.toneBad)
                             .padding(.horizontal, PRStyle.inset)
@@ -187,10 +194,12 @@ struct PRStatusCard: View {
                 PRAvatar(author: .init(login: person.login, avatarUrl: person.avatarUrl))
             }
             Text(person.login)
+                .textSelection(.enabled)
                 .font(.appCaption)
                 .lineLimit(1)
             Spacer(minLength: Space.xs)
             Text(state.text)
+                .textSelection(.enabled)
                 .font(.appCaption)
                 .foregroundStyle(.secondary)
             Image(systemName: state.symbol)
@@ -367,6 +376,7 @@ struct PRStatusCard: View {
                 .foregroundStyle(color)
                 .frame(width: statusIconWidth)
             Text(text)
+                .textSelection(.enabled)
                 .font(.appFootnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -422,7 +432,7 @@ struct PRCheckLines: View {
 
     var body: some View {
         if group.isGroup {
-            Button { folds.toggle("check-group:\(group.id)") } label: {
+            PRSelectableAction { folds.toggle("check-group:\(group.id)") } label: {
                 checkLine(name: group.name, detail: group.detail, state: group.state, required: group.required) {
                     PRChevron(isCollapsed: !isOpen)
                 }
@@ -445,7 +455,7 @@ struct PRCheckLines: View {
     }
 
     private func check(_ check: PullRequestDetail.Check, name: String, detail: String? = nil) -> some View {
-        Button {
+        PRSelectableAction {
             if let url = check.url.flatMap(URL.init(string:)) {
                 PRPlatform.openExternally(url)
             }
