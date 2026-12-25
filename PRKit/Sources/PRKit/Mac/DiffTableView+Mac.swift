@@ -541,6 +541,19 @@
             return dragged || selection == nil
         }
 
+        // NSTableView reserves Select All for selectable rows. Route the shortcut to the code range while the
+        // table owns focus, leaving fields and other hosted views to their own responders.
+        override func performKeyEquivalent(with event: NSEvent) -> Bool {
+            guard window?.firstResponder === self,
+                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.charactersIgnoringModifiers == "a"
+            else {
+                return super.performKeyEquivalent(with: event)
+            }
+            selectAll(nil)
+            return true
+        }
+
         override func selectAll(_: Any?) {
             pendingClick?.cancel()
             guard let diff, let first = diff.items.indices.first(where: { diff.code(at: $0) != nil }),

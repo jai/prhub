@@ -78,7 +78,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(copySelection().contains("await retryPayment(order.id);"))
         app.typeKey("a", modifierFlags: .command)
         let wholeDiff = copySelection()
-        XCTAssertTrue(wholeDiff.contains("import { useState }"))
+        XCTAssertTrue(wholeDiff.contains("import { useState }"), String(wholeDiff.prefix(200)))
         XCTAssertTrue(wholeDiff.contains("export async function retryPayment(orderId)"))
         XCTAssertFalse(wholeDiff.contains("Add to review"))
     }
