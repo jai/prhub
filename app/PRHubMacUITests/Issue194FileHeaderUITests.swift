@@ -1,0 +1,76 @@
+import XCTest
+
+@MainActor
+final class Issue194FileHeaderUITests: PRHubMacUITestCase {
+    func testIssue194LightHeader() throws {
+        try checkHeader("light", interfaceStyle: "Dark")
+    }
+
+    func testIssue194DarkHeader() throws {
+        try checkHeader("dark", interfaceStyle: "Light")
+    }
+
+    private func checkHeader(_ appearance: String, interfaceStyle: String) throws {
+        // The window can override the app's appearance. The header must follow the window.
+        app.launchArguments = [
+            "-ApplePersistenceIgnoreState", "YES",
+            "-AppleInterfaceStyle", interfaceStyle,
+            "-PRHubAppearance", appearance,
+            "-PRHubPaired",
+        ]
+        app.launch()
+        let card = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Show a retry button when checkout fails")
+        ).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 30))
+        app.activate()
+        card.click()
+        let review = app.buttons["pr-review-changes"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 15))
+        review.click()
+        let path = app.descendants(matching: .any)["file-header-0"].firstMatch
+        XCTAssertTrue(path.waitForExistence(timeout: 15))
+        let window = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
+        window.name = "Issue194-\(appearance)"
+        window.lifetime = .keepAlways
+        add(window)
+
+        let screenshot = path.screenshot()
+        let attachment = XCTAttachment(screenshot: screenshot)
+        attachment.name = "Issue194-path-\(appearance)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        let image = try XCTUnwrap(screenshot.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+        let pixels = try luminances(image)
+        // The path occupies a small part of the label. Its median is the background and the
+        // darkest or lightest ink comes from the bold filename, away from the colored counts.
+        let background = pixels[pixels.count / 2]
+        let ink = appearance == "light" ? pixels[0] : pixels[pixels.count - 1]
+        let contrast = (max(ink, background) + 0.05) / (min(ink, background) + 0.05)
+        let details = "\(appearance) header: background \(background), ink \(ink), contrast \(contrast)"
+        XCTAssertTrue(appearance == "light" ? background > 0.5 : background < 0.2, details)
+        XCTAssertGreaterThanOrEqual(contrast, 4.5, details)
+    }
+
+    private func luminances(_ image: CGImage) throws -> [Double] {
+        let count = image.width * image.height
+        var bytes = [UInt8](repeating: 0, count: count * 4)
+        let space = try XCTUnwrap(CGColorSpace(name: CGColorSpace.sRGB))
+        try bytes.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: image.width, height: image.height,
+                bitsPerComponent: 8, bytesPerRow: image.width * 4, space: space,
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        }
+        return stride(from: 0, to: bytes.count, by: 4).map { index in
+            0.2126 * linear(bytes[index]) + 0.7152 * linear(bytes[index + 1]) + 0.0722 * linear(bytes[index + 2])
+        }.sorted()
+    }
+
+    private func linear(_ byte: UInt8) -> Double {
+        let value = Double(byte) / 255
+        return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+    }
+}
