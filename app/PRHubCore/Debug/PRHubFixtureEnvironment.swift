@@ -454,8 +454,8 @@
                 var detail = sample.detail
                     .replacingOccurrences(of: "## What this does", with: "## Checkout recovery")
                     .replacingOccurrences(
-                        of: "The retry calls",
-                        with: "begin begin\\n\\nA paragraph with **bold**, `code` and 🧭.\\n\\nfinish finish\\n\\nThe retry calls"
+                        of: "end. The retry calls",
+                        with: "end.\\n\\nbegin begin\\n\\nA paragraph with **bold**, `code` and 🧭.\\n\\nfinish finish\\n\\nThe retry calls"
                     )
                 if withComment {
                     detail = detail.replacingOccurrences(
