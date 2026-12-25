@@ -149,6 +149,34 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertEqual(copySelection(), fixture)
     }
 
+    func testIssue193AskRightClickKeepsTheMessageMenu() {
+        openPR()
+        app.buttons["pr-ask"].click()
+        let answer = text("reuses the original cart")
+        XCTAssertTrue(answer.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let stop = app.menuItems["Stop Selecting"].firstMatch
+        let copy = app.menuItems["Copy"].firstMatch
+        point(answer, 0.2, 0.45).rightClick()
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        XCTAssertTrue(copy.exists)
+        app.typeKey(.escape, modifierFlags: [])
+        point(answer, 0.2, 0.45).doubleClick()
+        point(answer, 0.2, 0.45).rightClick()
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        NSPasteboard.general.clearContents()
+        copy.click()
+        let message = NSPasteboard.general.string(forType: .string) ?? ""
+        XCTAssertTrue(message.hasPrefix("Yes. CheckoutView disables"), message)
+        XCTAssertTrue(message.contains("**How duplicate charges are blocked**"), message)
+        XCTAssertTrue(message.hasSuffix("instead of creating a new charge."), message)
+        point(answer, 0.2, 0.45).rightClick()
+        XCTAssertTrue(stop.waitForExistence(timeout: 5))
+        stop.click()
+        point(answer, 0.2, 0.45).rightClick()
+        XCTAssertTrue(app.menuItems["Select Text"].waitForExistence(timeout: 5))
+        app.typeKey(.escape, modifierFlags: [])
+    }
+
     func testIssue193AskAnswerAcrossWrappedLines() {
         openPR()
         app.buttons["pr-ask"].click()

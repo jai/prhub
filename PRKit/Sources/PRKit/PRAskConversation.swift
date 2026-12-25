@@ -163,6 +163,14 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
             )
             .contentShape(.rect(cornerRadius: ChatStyle.radius, style: .continuous))
             .contextMenu { messageMenu }
+            #if os(macOS)
+                .overlay {
+                    if isSelectingWords {
+                        PRAskMessageMenu(copy: copyMessage, stop: toggleSelection)
+                            .accessibilityHidden(true)
+                    }
+                }
+            #endif
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("pr-ask-assistant-bubble")
             captionLine
@@ -211,15 +219,25 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
     }
 
     @ViewBuilder private var messageMenu: some View {
-        Button("Copy", systemImage: AppIcon.copy.symbol) { Pasteboard.copy(message.text) }
+        Button("Copy", systemImage: AppIcon.copy.symbol, action: copyMessage)
             .accessibilityIdentifier("bubble-copy")
         #if os(macOS)
-            Button(isSelectingWords ? "Stop Selecting" : "Select Text", systemImage: AppIcon.selectText.symbol) {
-                isSelectingWords.toggle()
-            }
+            Button(
+                isSelectingWords ? "Stop Selecting" : "Select Text", systemImage: AppIcon.selectText.symbol, action: toggleSelection
+            )
             .accessibilityIdentifier("bubble-select")
         #endif
     }
+
+    private func copyMessage() {
+        Pasteboard.copy(message.text)
+    }
+
+    #if os(macOS)
+        private func toggleSelection() {
+            isSelectingWords.toggle()
+        }
+    #endif
 }
 
 /// Right-aligned layout for user questions: leaves a clean leading inset so user prompts read at a glance while
