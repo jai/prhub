@@ -79,5 +79,49 @@
             #expect(!copied.contains("import { useState }"))
             #expect(copied.contains("export async function retryPayment(orderId)"))
         }
+
+        @Test func issue193CopyPreservesThePasteboardWithOnlyACaret() throws {
+            let diff = try checkout()
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            board.setString("Previous copy", forType: .string)
+            let caret = DiffPosition(row: 2, offset: 3)
+            diff.table.selection = DiffSelection(anchor: caret, head: caret)
+            diff.table.copySelection(to: board)
+            #expect(board.string(forType: .string) == "Previous copy")
+        }
+
+        @Test func issue193CopyWritesTheExactRangeToAPasteboard() throws {
+            let diff = try checkout()
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let first = try #require(diff.items.indices.first { diff.code(at: $0) != nil })
+            diff.table.selection = DiffSelection(
+                anchor: DiffPosition(row: first, offset: 0),
+                head: DiffPosition(row: first + 1, offset: Int.max)
+            )
+            diff.table.copySelection(to: board)
+            #expect(board.string(forType: .string) == "import { useState } from \"react\";\nimport { retryPayment } from \"./payments\";")
+        }
+
+        @Test func issue193ClosingAFileInvalidatesAnExistingSelection() throws {
+            let diff = try checkout()
+            diff.table.selectAll(nil)
+            diff.toggleFile(0)
+            #expect(diff.table.selection == nil)
+        }
+
+        @Test func issue193ChangingWrapModeInvalidatesTheOldRowOffsets() throws {
+            let diff = try checkout()
+            diff.table.selectAll(nil)
+            let rows = DiffRows(
+                document: diff.document, threads: [], pending: diff.rows.pending, longLines: .init(wraps: false)
+            )
+            diff.update(document: diff.document, rows: rows)
+            #expect(diff.table.selection == nil)
+            diff.table.selectAll(nil)
+            let selection = try #require(diff.table.selection)
+            #expect(diff.selectedCode(selection).contains("await retryPayment(order.id);"))
+        }
     }
 #endif

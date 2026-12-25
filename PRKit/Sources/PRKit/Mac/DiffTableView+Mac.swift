@@ -478,27 +478,30 @@
         private var pendingClick: DispatchWorkItem?
         private var initialWord: ClosedRange<DiffPosition>?
 
-        var hasFocus: Bool {
-            window?.firstResponder === self
-        }
+        private(set) var hasFocus = false
 
         private func repaintSelection(active: Bool) {
+            hasFocus = active
             enumerateAvailableRowViews { _, row in
                 self.cell(at: row)?.highlight(self.selection, row: row, active: active)
             }
         }
 
-        override func becomeFirstResponder() -> Bool {
-            guard super.becomeFirstResponder() else { return false }
-            repaintSelection(active: true)
-            return true
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let center = NotificationCenter.default
+            center.removeObserver(self, name: NSWindow.didUpdateNotification, object: nil)
+            if let window {
+                center.addObserver(self, selector: #selector(updateFocus), name: NSWindow.didUpdateNotification, object: window)
+            }
+            updateFocus()
         }
 
-        override func resignFirstResponder() -> Bool {
-            guard super.resignFirstResponder() else { return false }
-            pendingClick?.cancel()
-            repaintSelection(active: false)
-            return true
+        @objc private func updateFocus() {
+            let active = window?.firstResponder === self && window?.isKeyWindow == true
+            if active != hasFocus {
+                repaintSelection(active: active)
+            }
         }
 
         func resetSelection() {
@@ -526,6 +529,7 @@
                 return
             }
             window.makeFirstResponder(self)
+            updateFocus()
             let range = positions(in: cell, row: clicked, point: point, clicks: event.clickCount)
             let extend = event.modifierFlags.contains(.shift)
             if !extend || initialWord == nil {
@@ -580,8 +584,8 @@
                 autoscroll(with: event)
                 let pointInTable = convert(event.locationInWindow, from: nil)
                 let visible = visibleRect
-                let y = min(max(pointInTable.y, visible.minY), visible.maxY - 1)
-                let index = row(at: NSPoint(x: visible.midX, y: y))
+                let visibleY = min(max(pointInTable.y, visible.minY), visible.maxY - 1)
+                let index = row(at: NSPoint(x: visible.midX, y: visibleY))
                 if let cell = cell(at: index), diff?.code(at: index) != nil {
                     extendSelection(from: initial, to: positions(in: cell, row: index, point: pointInTable, clicks: clicks))
                 }
@@ -630,12 +634,15 @@
         }
 
         @objc func copy(_: Any?) {
+            copySelection(to: .general)
+        }
+
+        func copySelection(to board: NSPasteboard) {
             guard let diff, let selection, selection.anchor != selection.head else {
                 return
             }
             let text = diff.selectedCode(selection)
             guard !text.isEmpty else { return }
-            let board = NSPasteboard.general
             board.clearContents()
             board.setString(text, forType: .string)
         }
