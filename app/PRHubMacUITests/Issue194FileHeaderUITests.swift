@@ -49,6 +49,7 @@ final class Issue194FileHeaderUITests: PRHubMacUITestCase {
         let ink = appearance == "light" ? pixels[0] : pixels[pixels.count - 1]
         let contrast = (max(ink, background) + 0.05) / (min(ink, background) + 0.05)
         let details = "\(appearance) header: background \(background), ink \(ink), contrast \(contrast)"
+        print("Issue194 \(details)")
         XCTAssertTrue(appearance == "light" ? background > 0.5 : background < 0.2, details)
         XCTAssertGreaterThanOrEqual(contrast, 4.5, details)
     }
