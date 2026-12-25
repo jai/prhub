@@ -75,7 +75,9 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCUIElement.perform(withKeyModifiers: .shift) {
             last.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 175, dy: 0)).click()
         }
-        XCTAssertTrue(copySelection().contains("await retryPayment(order.id);"))
+        let extended = copySelection()
+        XCTAssertTrue(extended.hasPrefix("setRetrying(true);"), extended)
+        XCTAssertTrue(extended.contains("await retryPayment(order.id);"), extended)
         app.typeKey("a", modifierFlags: .command)
         let wholeDiff = copySelection()
         XCTAssertTrue(wholeDiff.contains("import { useState }"), String(wholeDiff.prefix(200)))

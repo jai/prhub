@@ -551,8 +551,8 @@
 
         private func extendSelection(from initial: ClosedRange<DiffPosition>, at point: NSPoint) {
             let visible = visibleRect
-            let y = min(max(point.y, visible.minY), visible.maxY - 1)
-            let index = row(at: NSPoint(x: visible.midX, y: y))
+            let visibleY = min(max(point.y, visible.minY), visible.maxY - 1)
+            let index = row(at: NSPoint(x: visible.midX, y: visibleY))
             guard let cell = cell(at: index) else {
                 return
             }
