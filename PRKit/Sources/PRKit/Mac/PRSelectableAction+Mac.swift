@@ -55,7 +55,7 @@
                     }
                     // Return can be claimed by the window's default button before SwiftUI sees it.
                     if self.focused, event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
-                       event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty
+                       event.modifierFlags.isDisjoint(with: [.shift, .control, .option, .command])
                     {
                         self.pending?.cancel()
                         if !event.isARepeat {

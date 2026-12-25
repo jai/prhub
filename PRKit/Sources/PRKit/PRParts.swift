@@ -67,7 +67,7 @@ struct PRSelectableAction<Label: View>: View {
                 }
                 .focusable(interactions: .activate)
                 .focused($focused)
-                .onKeyPress(.space) { press in
+                .onKeyPress(.space, phases: .down) { press in
                     guard press.modifiers.isEmpty else {
                         return .ignored
                     }
