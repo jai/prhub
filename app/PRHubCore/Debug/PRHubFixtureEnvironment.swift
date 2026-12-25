@@ -476,6 +476,10 @@
                     return sample
                 }
                 var detail = sample.detail
+                    .replacingOccurrences(
+                        of: #""name": "test", "state": "success","# + "\n             " + #""url": null"#,
+                        with: #""name": "Checkout regression", "state": "success", "url": "https://example.invalid/check""#
+                    )
                     .replacingOccurrences(of: "## What this does", with: "## Checkout recovery")
                     .replacingOccurrences(
                         of: "end. The retry calls",

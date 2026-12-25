@@ -86,6 +86,74 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(text("When a payment fails").wait(for: \.isHittable, toEqual: true, timeout: 5))
     }
 
+    private func checksHeader() -> XCUIElement {
+        openPR()
+        let header = app.buttons["checks-header"]
+        let page = app.scrollViews.containing(.button, identifier: "pr-review-changes").firstMatch
+        for _ in 0 ..< 4 where !header.isHittable {
+            page.scroll(byDeltaX: 0, deltaY: -page.frame.height * 0.4)
+        }
+        XCTAssertTrue(header.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(app.buttons.matching(identifier: "checks-header").count, 1)
+        return header
+    }
+
+    private func waitForSingleClick() {
+        RunLoop.current.run(until: Date.now.addingTimeInterval(NSEvent.doubleClickInterval + 0.3))
+    }
+
+    private func expectValue(_ value: String, of element: XCUIElement, line: UInt = #line) {
+        let predicate = NSPredicate(format: "value == %@", value)
+        let change = XCTNSPredicateExpectation(predicate: predicate, object: element)
+        XCTAssertEqual(XCTWaiter.wait(for: [change], timeout: 5), .completed, line: line)
+    }
+
+    func testIssue193SelectingFoldTextDoesNotToggleIt() {
+        let header = checksHeader()
+        let word = point(header, 0).withOffset(CGVector(dx: 85, dy: 0))
+        word.doubleClick()
+        waitForSingleClick()
+        XCTAssertEqual(header.value as? String, "collapsed")
+        XCTAssertEqual(copySelection(), "required")
+        word.click()
+        waitForSingleClick()
+        XCTAssertEqual(header.value as? String, "collapsed", "Clearing the selection must not open the fold")
+        word.click()
+        expectValue("open", of: header)
+        app.typeKey(.space, modifierFlags: [])
+        expectValue("collapsed", of: header)
+        app.typeKey(.return, modifierFlags: [])
+        expectValue("open", of: header)
+    }
+
+    func testIssue193SelectingCheckNameDoesNotOpenItsURL() {
+        let header = checksHeader()
+        header.click()
+        expectValue("open", of: header)
+        let checks = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Checkout regression"))
+        let check = checks.firstMatch
+        XCTAssertTrue(check.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(checks.count, 1)
+        let word = point(check, 0).withOffset(CGVector(dx: 55, dy: 0))
+        word.doubleClick()
+        waitForSingleClick()
+        XCTAssertEqual(check.value as? String, "0")
+        XCTAssertEqual(copySelection(), "Checkout")
+        let dragged = dragAndCopy(
+            point(check, 0).withOffset(CGVector(dx: 34, dy: 0)),
+            point(check, 0).withOffset(CGVector(dx: 135, dy: 0)),
+            name: "Issue193-check"
+        )
+        XCTAssertTrue(dragged.contains("regression"), dragged)
+        waitForSingleClick()
+        XCTAssertEqual(check.value as? String, "0")
+        word.click()
+        waitForSingleClick()
+        XCTAssertEqual(check.value as? String, "0")
+        word.click()
+        expectValue("1", of: check)
+    }
+
     func testIssue193DiffAcrossCodeRows() {
         openDiff()
         let first = text("setRetrying(true)")
@@ -117,6 +185,15 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(wholeDiff.contains("export async function retryPayment(orderId)"))
         XCTAssertFalse(wholeDiff.contains("Add to review"))
         XCTAssertFalse(wholeDiff.contains("@@"))
+        XCUIElement.perform(withKeyModifiers: .shift) {
+            codePoint(last, columns: 10.5).click()
+        }
+        let shortened = copySelection()
+        XCTAssertTrue(shortened.contains("import { useState }"))
+        XCTAssertFalse(shortened.contains("export async function retryPayment(orderId)"))
+        word.click()
+        XCTAssertFalse(composer.waitForExistence(timeout: NSEvent.doubleClickInterval + 0.5))
+        XCTAssertEqual(copySelection(), "")
     }
 
     func testIssue193ComposerAcrossLines() {
@@ -211,7 +288,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         let first = text("setRetrying(true)")
         let last = text("setRetrying(false)")
         codePoint(first, columns: 1.6).click()
-        RunLoop.current.run(until: Date.now.addingTimeInterval(NSEvent.doubleClickInterval + 0.3))
+        waitForSingleClick()
         XCUIElement.perform(withKeyModifiers: .shift) {
             codePoint(last, columns: 10.5).click()
         }

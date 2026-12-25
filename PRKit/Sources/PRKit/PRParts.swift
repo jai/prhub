@@ -46,16 +46,35 @@ extension View {
 }
 
 /// A Button's label cannot select text. Let macOS handle selection on the words and activate the row
-/// on a tap, retaining its button role and accessibility action.
+/// on a single click, retaining its button role and keyboard activation.
 struct PRSelectableAction<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: () -> Label
+    #if os(macOS)
+        @FocusState private var focused: Bool
+    #endif
 
     var body: some View {
         #if os(macOS)
             label()
                 .textSelection(.enabled)
-                .simultaneousGesture(TapGesture().onEnded { action() })
+                .background {
+                    PRRowClickObserver {
+                        focused = true
+                        action()
+                    }
+                    .accessibilityHidden(true)
+                }
+                .focusable()
+                .focused($focused)
+                .onKeyPress(keys: [.space, .return]) { press in
+                    guard press.modifiers.isEmpty else {
+                        return .ignored
+                    }
+                    action()
+                    return .handled
+                }
+                .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isButton)
                 .accessibilityAction { action() }
         #else

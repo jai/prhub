@@ -530,6 +530,7 @@
             }
             window.makeFirstResponder(self)
             updateFocus()
+            let clearing = selection.map { $0.anchor != $0.head } ?? false
             let range = positions(in: cell, row: clicked, point: point, clicks: event.clickCount)
             let extend = event.modifierFlags.contains(.shift)
             if !extend || initialWord == nil {
@@ -538,7 +539,7 @@
             let initial = initialWord ?? range
             extendSelection(from: initial, to: range)
             let dragged = trackDrag(from: initial, start: point, in: window, clicks: event.clickCount)
-            guard !dragged, !extend, event.clickCount == 1 else {
+            guard !dragged, !clearing, !extend, event.clickCount == 1 else {
                 return
             }
 
@@ -626,9 +627,10 @@
             guard let diff, let first = diff.items.indices.first(where: { diff.code(at: $0) != nil }),
                   let last = diff.items.indices.last(where: { diff.code(at: $0) != nil })
             else { return }
-            initialWord = nil
+            let anchor = DiffPosition(row: first, offset: 0)
+            initialWord = anchor ... anchor
             selection = DiffSelection(
-                anchor: DiffPosition(row: first, offset: 0),
+                anchor: anchor,
                 head: DiffPosition(row: last, offset: Int.max)
             )
         }
