@@ -160,7 +160,7 @@
                 samples = Self.blockedStatusSamples(from: samples)
             }
             if arguments.contains("-PRHubSlowReview") {
-                samples.reviewDelay = .seconds(10)
+                samples.reviewDelay = .zero
                 samples.reviewDwell = .seconds(3600)
             }
             if arguments.contains("-PRHubPendingAddRefused") {
