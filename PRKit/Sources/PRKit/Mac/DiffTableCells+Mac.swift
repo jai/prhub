@@ -263,7 +263,9 @@
                 fatalError("not used from a storyboard")
             }
 
-            override var wantsUpdateLayer: Bool { true }
+            override var wantsUpdateLayer: Bool {
+                true
+            }
 
             override func updateLayer() {
                 layer?.backgroundColor = color.cgColor

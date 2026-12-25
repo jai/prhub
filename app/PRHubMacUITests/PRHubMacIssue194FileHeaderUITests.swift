@@ -13,7 +13,9 @@ final class PRHubMacIssue194FileHeaderUITests: PRHubMacUITestCase {
     private enum Appearance: String {
         case light, dark
 
-        var opposite: Appearance { self == .light ? .dark : .light }
+        var opposite: Appearance {
+            self == .light ? .dark : .light
+        }
 
         func matches(_ ground: Double) -> Bool {
             self == .light ? ground > 0.5 : ground < 0.2
