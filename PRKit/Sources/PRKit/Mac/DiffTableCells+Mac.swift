@@ -247,8 +247,8 @@
 
     /// A file's header: it sticks to the top while its file scrolls, a click folds it, and the circle marks it viewed.
     final class DiffFileHeaderView: NSView, PinnedToWindow {
-        // Resolve the colors while drawing in the window's appearance. A CGColor captured at
-        // initialization keeps the old appearance when the path's label colors change.
+        /// Resolve the colors while drawing in the window's appearance. A CGColor captured at
+        /// initialization keeps the old appearance when the path's label colors change.
         private final class HeaderBar: NSView {
             override func draw(_ dirtyRect: NSRect) {
                 NSColor.windowBackgroundColor.setFill()
