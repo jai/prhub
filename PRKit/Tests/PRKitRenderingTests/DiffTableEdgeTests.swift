@@ -126,7 +126,7 @@ struct DiffTableEdgeTests {
         }
 
         @Test func issue193SelectionKeepsIndentationAcrossPiecesOfOneLine() throws {
-            let code = "    " + String(repeating: "value ", count: 240)
+            let code = "    " + String(repeating: "value ", count: DiffDocument.wholeBytes / 6 + 1)
             let document = DiffDocument(data: Data("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(code)\n".utf8))
             let line = try #require(document.lines.last)
             var longLines = DiffRows.LongLines()
@@ -148,9 +148,13 @@ struct DiffTableEdgeTests {
             let code = "    " + String(repeating: "value ", count: 20)
             let document = DiffDocument(data: Data("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(code)\n".utf8))
             let table = container(showing: document)
+            table.frame = CGRect(x: 0, y: 0, width: 220, height: 800)
+            table.tile()
+            table.layoutSubtreeIfNeeded()
             let cell = try #require(table.lineView(4) as? DiffLineView)
             cell.frame.size = CGSize(width: 220, height: 160)
-            cell.layout()
+            cell.layoutSubtreeIfNeeded()
+            #expect(cell.label.bounds.width > 0)
             let first = cell.offsets(at: CGPoint(x: 0, y: 5), clicks: 1)
             let later = cell.offsets(at: CGPoint(x: 0, y: 55), clicks: 1)
             #expect(first.lowerBound == 0)

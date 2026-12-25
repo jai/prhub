@@ -72,6 +72,7 @@
         private var textView: NSTextView {
             let view = NSTextView(frame: label.bounds)
             view.textContainerInset = .zero
+            view.textContainer?.containerSize = label.bounds.size
             view.textContainer?.lineFragmentPadding = 2
             view.textContainer?.maximumNumberOfLines = label.maximumNumberOfLines
             view.textContainer?.lineBreakMode = label.lineBreakMode
@@ -84,16 +85,17 @@
             if clicks >= 3 {
                 return 0 ..< (code.length + indent)
             }
-            let index = view.characterIndexForInsertion(at: point)
-            if clicks == 1 {
-                let offset = index == 0 && point.x <= 2 ? 0 : min(index, code.length) + indent
-                return offset ..< offset
-            }
-            // A word is under the pointer, even on the right half of its last glyph. A caret rounds to the next gap.
             guard let layout = view.layoutManager, let container = view.textContainer else {
                 return indent ..< indent
             }
+            layout.ensureLayout(for: container)
+            // A word is under the pointer, even on the right half of its last glyph. A caret rounds to the next gap.
             let character = layout.characterIndex(for: point, in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+            if clicks == 1 {
+                let index = point.x <= container.lineFragmentPadding ? character : view.characterIndexForInsertion(at: point)
+                let offset = index == 0 && point.x <= container.lineFragmentPadding ? 0 : min(index, code.length) + indent
+                return offset ..< offset
+            }
             let proposed = NSRange(location: min(character, code.length), length: 0)
             let selected = view.selectionRange(forProposedRange: proposed, granularity: .selectByWord)
             guard selected.location != NSNotFound else {
