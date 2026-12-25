@@ -28,7 +28,7 @@ final class PRHubMacIssue194FileHeaderUITests: PRHubMacUITestCase {
         ]
         app.launch()
         let card = app.buttons.matching(
-            NSPredicate(format: "label CONTAINS[c] %@", "Show a retry button when checkout fails")
+            NSPredicate(format: "identifier == 'list-pr-row' AND label BEGINSWITH 'Open, acme/web#412, '")
         ).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 30))
         app.activate()
@@ -67,13 +67,16 @@ final class PRHubMacIssue194FileHeaderUITests: PRHubMacUITestCase {
     private func switchedWindow(_ appearance: Appearance) throws -> XCUIScreenshot {
         let deadline = Date.now.addingTimeInterval(5)
         let window = app.windows.firstMatch
+        var previousGround: Double?
         while true {
             let screenshot = window.screenshot()
             let image = try XCTUnwrap(screenshot.image.cgImage(forProposedRect: nil, context: nil, hints: nil))
             let top = CGRect(x: 0, y: 0, width: image.width, height: image.height / 16)
             let toolbar = try luminances(XCTUnwrap(image.cropping(to: top)))
             let ground = toolbar[toolbar.count / 2]
-            if appearance.matches(ground) { return screenshot }
+            // Wait for the transition to settle, not just for a mid-fade sample to cross the threshold.
+            if appearance.matches(ground), previousGround == ground { return screenshot }
+            previousGround = ground
             if Date.now >= deadline {
                 XCTFail("Toolbar did not switch to \(appearance), luminance \(ground)")
                 return screenshot

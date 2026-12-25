@@ -247,8 +247,31 @@
 
     /// A file's header: it sticks to the top while its file scrolls, a click folds it, and the circle marks it viewed.
     final class DiffFileHeaderView: NSView, PinnedToWindow {
-        private let bar = NSView()
-        private let separator = NSView()
+        /// Resolve semantic colors under the view's current appearance. The table caches headers,
+        /// so a solid layer fill avoids allocating a drawing surface for each file.
+        private final class HeaderFill: NSView {
+            private let color: NSColor
+
+            init(_ color: NSColor) {
+                self.color = color
+                super.init(frame: .zero)
+                wantsLayer = true
+            }
+
+            @available(*, unavailable)
+            required init?(coder _: NSCoder) {
+                fatalError("not used from a storyboard")
+            }
+
+            override var wantsUpdateLayer: Bool { true }
+
+            override func updateLayer() {
+                layer?.backgroundColor = color.cgColor
+            }
+        }
+
+        private let bar = HeaderFill(.windowBackgroundColor)
+        private let separator = HeaderFill(.separatorColor)
         private let chevron = NSImageView()
         private let path = NSTextField(labelWithString: "")
         private let rawPath: String
@@ -270,10 +293,6 @@
             showsWhole = file.showsWhole
             super.init(frame: .zero)
             menu = Self.menu(for: file, target: self)
-            bar.wantsLayer = true
-            bar.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            separator.wantsLayer = true
-            separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
             chevron.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: metrics.chevronSymbolSize, weight: .semibold))
             chevron.contentTintColor = .secondaryLabelColor
