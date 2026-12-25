@@ -32,6 +32,7 @@ extension View {
             .overlay(
                 RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
                     .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
+                    .allowsHitTesting(false)
             )
     }
 }
@@ -76,6 +77,7 @@ public extension View {
             .overlay(
                 RoundedRectangle(cornerRadius: PRStyle.controlRadius, style: .continuous)
                     .strokeBorder(isFocused ? Color.accentColor : .clear, lineWidth: PRStyle.focusRing)
+                    .allowsHitTesting(false)
             )
             .animation(AppMotion.press, value: isFocused)
     }
