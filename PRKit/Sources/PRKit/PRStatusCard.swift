@@ -406,6 +406,12 @@ struct PRStatusCard: View {
 struct PRCheckLines: View {
     let group: PullRequestDetail.CheckGroup
     let folds: FoldSet
+    #if DEBUG && os(macOS)
+        @State private var fixtureOpens = 0
+        private var isSelectionFixture: Bool {
+            ProcessInfo.processInfo.arguments.contains("-PRHubIssue193")
+        }
+    #endif
 
     var isOpen: Bool {
         folds.isFlipped("check-group:\(group.id)") != (group.state == "failure")
@@ -457,6 +463,13 @@ struct PRCheckLines: View {
     private func check(_ check: PullRequestDetail.Check, name: String, detail: String? = nil) -> some View {
         PRSelectableAction {
             if let url = check.url.flatMap(URL.init(string:)) {
+                #if DEBUG && os(macOS)
+                    // Count each attempted launch for the UI test, including a double launch.
+                    if isSelectionFixture {
+                        fixtureOpens += 1
+                        return
+                    }
+                #endif
                 PRPlatform.openExternally(url)
             }
         } label: {
@@ -469,6 +482,15 @@ struct PRCheckLines: View {
             }
         }
         .buttonStyle(.plain)
+    }
+
+    private func checkValue(_ state: String) -> String {
+        #if DEBUG && os(macOS)
+            if isSelectionFixture {
+                return String(fixtureOpens)
+            }
+        #endif
+        return state
     }
 
     /// A check's line: its state, its name, what tells it apart (quieter), whether it is required, and what a tap does.
@@ -503,7 +525,7 @@ struct PRCheckLines: View {
         .accessibilityLabel(
             [name, detail, required == false ? nil : "required"].compactMap(\.self).joined(separator: ", ")
         )
-        .accessibilityValue(state)
+        .accessibilityValue(checkValue(state))
         .padding(.horizontal, PRStyle.inset)
         .padding(.vertical, PRStyle.listRowPadding)
         .contentShape(.rect)
