@@ -163,6 +163,8 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
             )
             .contentShape(.rect(cornerRadius: ChatStyle.radius, style: .continuous))
             .contextMenu { messageMenu }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("pr-ask-assistant-bubble")
             #if os(macOS)
                 .overlay {
                     if isSelectingWords {
@@ -171,8 +173,6 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
                     }
                 }
             #endif
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("pr-ask-assistant-bubble")
             captionLine
             if message.hasExtras {
                 extras()
