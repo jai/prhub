@@ -42,7 +42,9 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         add(picture)
         app.typeKey("c", modifierFlags: .command)
         for _ in 0 ..< 20 {
-            if let value = board.string(forType: .string) { return value }
+            if let value = board.string(forType: .string) {
+                return value
+            }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.05))
         }
         return ""
@@ -60,6 +62,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(copied.contains("await retryPayment(order.id);"), copied)
         XCTAssertTrue(copied.contains("setRetrying(false"), copied)
         XCTAssertTrue(copied.contains("\n"), copied)
+        XCTAssertFalse(app.descendants(matching: .any)["inline-composer-field"].exists)
     }
 
     func testIssue193ComposerAcrossLines() {
@@ -75,7 +78,9 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(board.setString(fixture, forType: .string))
         app.typeKey("v", modifierFlags: .command)
         for _ in 0 ..< 30 {
-            if field.value as? String == fixture { break }
+            if field.value as? String == fixture {
+                break
+            }
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
         }
         XCTAssertEqual(field.value as? String, fixture)
