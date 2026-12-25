@@ -202,6 +202,17 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(copied.contains("ignore repeats"), copied)
     }
 
+    func testIssue193DescriptionFromMiddleOfBlockTwoToMiddleOfBlockFour() {
+        openPR()
+        revealDescription()
+        let first = text("begin begin")
+        let last = text("finish finish")
+        XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let copied = dragAndCopy(point(first, 0.53), point(last, 0.47), name: "Issue193-description-partial")
+        XCTAssertEqual(copied, "begin\n\nA paragraph with bold, code and 🧭.\n\nfinish")
+    }
+
     func testIssue193DescriptionAcrossWrappedLines() {
         openPR()
         let title = app.staticTexts["Show a retry button when checkout fails"].firstMatch
