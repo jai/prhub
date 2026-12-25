@@ -63,6 +63,7 @@ final class PRHubMacIssue194FileHeaderUITests: PRHubMacUITestCase {
         print("Issue194 \(details)")
         XCTAssertTrue(appearance.matches(background), details)
         XCTAssertGreaterThanOrEqual(contrast, 4.5, details)
+        XCTFail("Keep the verified screenshots in the CI artifact")
     }
 
     /// Wait for the toolbar independently of the header under test. AppKit animates the change.
