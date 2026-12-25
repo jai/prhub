@@ -305,8 +305,8 @@ public struct StackLink<Value: Hashable, Label: View>: View {
 
 /// A tab's `NavigationStack`, whose open screens outlast a trip to another tab. The Mac's sidebar takes a tab's view away
 /// while it is not showing: on the way out the stack can clear its path, and coming back it can show its root with a path
-/// still set. So on the Mac a tab remembers what it had open as it goes, and opens that again as it comes back. The path
-/// is a `NavigationPath`, or an array of one type of screen.
+/// still set. So on the Mac a tab remembers what it had open as it goes, and opens that again as it comes back, or what a
+/// link opened since (`LeftOpenPath`). The path is a `NavigationPath`, or an array of one type of screen.
 public struct TabStack<Path: Equatable, Root: View>: View {
     @Binding public var path: Path
     @ViewBuilder public let root: Root
@@ -314,7 +314,7 @@ public struct TabStack<Path: Equatable, Root: View>: View {
     private let stack: (Binding<Path>, Root) -> NavigationStack<Path, Root>
 
     #if os(macOS)
-        @State private var leftOpen: Path?
+        @State private var leftOpen = LeftOpenPath<Path>()
     #endif
 
     public var body: some View {
@@ -322,19 +322,20 @@ public struct TabStack<Path: Equatable, Root: View>: View {
             stack($path, root)
         #else
             stack($path, root)
-                .onDisappear { leftOpen = path }
+                .onDisappear { leftOpen.leave(path) }
                 .onAppear {
-                    guard let open = leftOpen, open != empty else {
+                    guard let open = leftOpen.comeBack(to: path, empty: empty) else {
                         return
                     }
-                    leftOpen = nil
                     path = empty
                     // On the next turn of the run loop, when the new stack is up, and without the push animation: the
                     // screens are simply there, as if they had never gone.
                     Task { @MainActor in
                         var transaction = Transaction()
                         transaction.disablesAnimations = true
-                        withTransaction(transaction) { path = open }
+                        withTransaction(transaction) {
+                            path = LeftOpenPath.reopened(open, over: path, empty: empty)
+                        }
                     }
                 }
         #endif
