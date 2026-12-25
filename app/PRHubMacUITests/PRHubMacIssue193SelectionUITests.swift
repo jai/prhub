@@ -38,10 +38,10 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         picture.name = name
         picture.lifetime = .keepAlways
         add(picture)
-        return copy()
+        return copySelection()
     }
 
-    private func copy() -> String {
+    private func copySelection() -> String {
         let board = NSPasteboard.general
         board.clearContents()
         app.typeKey("c", modifierFlags: .command)
@@ -60,24 +60,24 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         let last = text("setRetrying(false)")
         let copied = dragAndCopy(
             first.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 28, dy: 0)),
-            last.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 145, dy: 0)),
+            last.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 175, dy: 0)),
             name: "Issue193-diff"
         )
         XCTAssertTrue(copied.contains("await retryPayment(order.id);"), copied)
-        XCTAssertTrue(copied.contains("setRetrying(false"), copied)
+        XCTAssertTrue(copied.contains("setRetrying(false);"), copied)
         XCTAssertTrue(copied.contains("\n"), copied)
         let composer = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         XCTAssertFalse(composer.waitForExistence(timeout: NSEvent.doubleClickInterval + 0.5))
 
         let word = first.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 65, dy: 0))
         word.doubleClick()
-        XCTAssertEqual(copy(), "setRetrying")
+        XCTAssertEqual(copySelection(), "setRetrying")
         XCUIElement.perform(withKeyModifiers: .shift) {
-            last.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 160, dy: 0)).click()
+            last.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 175, dy: 0)).click()
         }
-        XCTAssertTrue(copy().contains("await retryPayment(order.id);"))
+        XCTAssertTrue(copySelection().contains("await retryPayment(order.id);"))
         app.typeKey("a", modifierFlags: .command)
-        let wholeDiff = copy()
+        let wholeDiff = copySelection()
         XCTAssertTrue(wholeDiff.contains("import { useState }"))
         XCTAssertTrue(wholeDiff.contains("export async function retryPayment(orderId)"))
         XCTAssertFalse(wholeDiff.contains("Add to review"))
@@ -111,7 +111,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(copied.contains("second line\nthird"), copied)
         XCTAssertTrue(copied.contains("line\nsecond"), copied)
         app.typeKey("a", modifierFlags: .command)
-        XCTAssertEqual(copy(), fixture)
+        XCTAssertEqual(copySelection(), fixture)
     }
 
     func testIssue193AskAnswerAcrossWrappedLines() {
