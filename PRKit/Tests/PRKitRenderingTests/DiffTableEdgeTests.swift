@@ -104,6 +104,37 @@ struct DiffTableEdgeTests {
         }
     #endif
 
+    #if os(macOS)
+        @Test func issue193SelectionCopiesOnlyCodeBetweenEndpointsInEitherDirection() throws {
+            let document = DiffDocument(data: Data("""
+            diff --git a/a b/a
+            --- a/a
+            +++ b/a
+            @@ -0,0 +1,3 @@
+            +  first line
+            +    middle
+            +  last line
+            """.utf8))
+            let table = container(showing: document)
+            let first = try #require(table.items.indices.first { table.code(at: $0)?.codeLine == 4 })
+            let last = try #require(table.items.indices.first { table.code(at: $0)?.codeLine == 6 })
+            let start = DiffPosition(row: first, offset: 2)
+            let end = DiffPosition(row: last, offset: 6)
+            let expected = "first line\n    middle\n  last"
+            #expect(table.selectedCode(DiffSelection(anchor: start, head: end)) == expected)
+            #expect(table.selectedCode(DiffSelection(anchor: end, head: start)) == expected)
+        }
+
+        @Test func issue193SelectionDoesNotSurviveAChangedDiff() {
+            let table = container(showing: diff(lines: 3))
+            table.table.selectAll(nil)
+            #expect(table.table.selection != nil)
+            let replacement = diff(lines: 1)
+            table.update(document: replacement, rows: DiffRows(document: replacement, threads: []))
+            #expect(table.table.selection == nil)
+        }
+    #endif
+
     private func container(showing document: DiffDocument) -> DiffTableContainer {
         DiffTableContainer(
             document: document, rows: DiffRows(document: document, threads: []), viewed: [], font: .standard,

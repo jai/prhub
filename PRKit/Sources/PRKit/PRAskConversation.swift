@@ -103,7 +103,7 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
     let macTextScale: Double
     @ViewBuilder let extras: () -> Extras
     @Environment(\.chatTheme) private var theme
-    @State private var isSelectingWords = false
+    @State private var isSelectingWords = true
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         !lhs.message.hasExtras && !rhs.message.hasExtras

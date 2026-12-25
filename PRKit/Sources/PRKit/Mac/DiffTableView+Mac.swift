@@ -105,6 +105,7 @@
             table.floatsGroupRows = true
             table.dataSource = self
             table.delegate = self
+            table.diff = self
             table.onClick = { [weak self] in self?.clicked($0) }
             documentView = table
             contentView.postsBoundsChangedNotifications = true
@@ -149,6 +150,7 @@
                 return
             }
             let rewraps = rows.wraps != self.rows.wraps
+            table.resetSelection()
             self.document = document
             self.rows = rows
             wrapHeights.removeAll()
@@ -334,9 +336,13 @@
 
         /// Every file's header, then its rows when it's open.
         func rebuild() {
-            items = rows.files.indices.flatMap { section -> [Item] in
+            let next = rows.files.indices.flatMap { section -> [Item] in
                 [.header(section)] + (0 ..< rowCount(section)).map { .row(section: section, row: $0) }
             }
+            if next != items {
+                table.resetSelection()
+            }
+            items = next
         }
 
         private func rowCount(_ section: Int) -> Int {
@@ -428,8 +434,8 @@
                 return headerView(section)
             case let .row(section, index):
                 switch self.row(section: section, row: index) {
-                case let .line(line): return lineView(line)
-                case let .piece(line, piece): return lineView(line, piece: piece)
+                case let .line(line): return lineView(line, row: row)
+                case let .piece(line, piece): return lineView(line, piece: piece, row: row)
                 case let .rest(line): return restView(line)
                 case let .less(line): return restView(line, isLess: true)
                 case let .gapMore(gap): return gapView(rows.gaps[gap], part: "more")
@@ -454,10 +460,105 @@
     final class ClickableTableView: NSTableView {
         var onClick: (Int) -> Void = { _ in }
 
+        weak var diff: DiffTableContainer?
+        var selection: DiffSelection? {
+            didSet {
+                enumerateAvailableRowViews { _, row in
+                    self.cell(at: row)?.highlight(self.selection, row: row)
+                }
+            }
+        }
+
+        private var pendingClick: DispatchWorkItem?
+
+        func resetSelection() {
+            pendingClick?.cancel()
+            selection = nil
+        }
+
+        private func cell(at row: Int) -> DiffLineView? {
+            guard row >= 0, row < numberOfRows else {
+                return nil
+            }
+            return view(atColumn: 0, row: row, makeIfNecessary: false) as? DiffLineView
+        }
+
         override func mouseDown(with event: NSEvent) {
-            let clicked = row(at: convert(event.locationInWindow, from: nil))
-            super.mouseDown(with: event)
-            onClick(clicked)
+            pendingClick?.cancel()
+            let point = convert(event.locationInWindow, from: nil)
+            let clicked = row(at: point)
+            guard let window, let cell = cell(at: clicked),
+                  cell.label.bounds.contains(cell.label.convert(point, from: self))
+            else {
+                selection = nil
+                super.mouseDown(with: event)
+                onClick(clicked)
+                return
+            }
+            window.makeFirstResponder(self)
+            let local = cell.label.convert(point, from: self)
+            let offsets = cell.offsets(at: local, clicks: event.clickCount)
+            let start = DiffPosition(row: clicked, offset: offsets.lowerBound)
+            let end = DiffPosition(row: clicked, offset: offsets.upperBound)
+            let extend = event.modifierFlags.contains(.shift)
+            let anchor = extend ? (selection?.anchor ?? start) : start
+            selection = DiffSelection(anchor: anchor, head: end)
+            let dragged = trackDrag(from: anchor, start: point, in: window)
+            guard !dragged, !extend, event.clickCount == 1 else {
+                return
+            }
+
+            // A second click must still find the same word, before a single click opens the comment box.
+            let work = DispatchWorkItem { [weak self, weak window] in
+                guard let self, window?.firstResponder === self else {
+                    return
+                }
+                self.onClick(clicked)
+            }
+            pendingClick = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+        }
+
+        private func trackDrag(from anchor: DiffPosition, start: NSPoint, in window: NSWindow) -> Bool {
+            var dragged = false
+            while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), event.type == .leftMouseDragged {
+                guard selection != nil else {
+                    return true
+                }
+                let point = convert(event.locationInWindow, from: nil)
+                guard dragged || hypot(point.x - start.x, point.y - start.y) >= 3 else {
+                    continue
+                }
+                dragged = true
+                autoscroll(with: event)
+                let index = row(at: point)
+                guard let cell = cell(at: index) else {
+                    continue
+                }
+                let offset = cell.offsets(at: cell.label.convert(point, from: self), clicks: 1).lowerBound
+                selection = DiffSelection(anchor: anchor, head: DiffPosition(row: index, offset: offset))
+            }
+            return dragged || selection == nil
+        }
+
+        override func selectAll(_: Any?) {
+            pendingClick?.cancel()
+            guard let diff, let first = diff.items.indices.first(where: { diff.code(at: $0) != nil }),
+                  let last = diff.items.indices.last(where: { diff.code(at: $0) != nil })
+            else { return }
+            selection = DiffSelection(
+                anchor: DiffPosition(row: first, offset: 0),
+                head: DiffPosition(row: last, offset: Int.max)
+            )
+        }
+
+        @objc func copy(_: Any?) {
+            guard let diff, let selection, selection.anchor != selection.head else {
+                return
+            }
+            let board = NSPasteboard.general
+            board.clearContents()
+            board.setString(diff.selectedCode(selection), forType: .string)
         }
     }
 

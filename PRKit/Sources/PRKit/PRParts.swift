@@ -323,6 +323,7 @@ public struct InlineComposer: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             if let context {
                 Text(verbatim: context)
+                    .textSelection(.enabled)
                     .diffCodeFont()
                     .foregroundStyle(.secondary)
             }

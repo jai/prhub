@@ -64,6 +64,50 @@
         let sign = NSTextField(labelWithString: "")
         let oldNumber = NSTextField(labelWithString: "")
         let newNumber = NSTextField(labelWithString: "")
+        // Use the same attributed text and wrapping as the label for AppKit's insertion and word boundaries.
+        // Create the text system only for the endpoints a reader actually hits.
+        private var code = NSAttributedString()
+        var indent = 0
+
+        private var textView: NSTextView {
+            let view = NSTextView(frame: label.bounds)
+            view.textContainerInset = .zero
+            view.textContainer?.lineFragmentPadding = 2
+            view.textContainer?.maximumNumberOfLines = label.maximumNumberOfLines
+            view.textContainer?.lineBreakMode = label.lineBreakMode
+            view.textStorage?.setAttributedString(code)
+            return view
+        }
+
+        func offsets(at point: NSPoint, clicks: Int) -> Range<Int> {
+            let view = textView
+            let index = view.characterIndexForInsertion(at: point)
+            let proposed = NSRange(location: min(index, code.length), length: 0)
+            let selected = switch clicks {
+            case 1: proposed
+            case 2: view.selectionRange(forProposedRange: proposed, granularity: .selectByWord)
+            default: NSRange(location: 0, length: code.length)
+            }
+            guard selected.location != NSNotFound else {
+                return indent ..< indent
+            }
+            return (selected.location + indent) ..< (NSMaxRange(selected) + indent)
+        }
+
+        func highlight(_ selection: DiffSelection?, row: Int) {
+            let range = selection?.characters(in: row, length: code.length + indent)
+            guard let range, NSMaxRange(range) > indent, range.length > 0 else {
+                label.attributedStringValue = code
+                return
+            }
+            let start = max(0, range.location - indent)
+            let selected = NSRange(location: start, length: NSMaxRange(range) - indent - start)
+            let painted = NSMutableAttributedString(attributedString: code)
+            painted.addAttribute(.backgroundColor, value: NSColor.selectedTextBackgroundColor, range: selected)
+            painted.addAttribute(.foregroundColor, value: NSColor.selectedTextColor, range: selected)
+            label.attributedStringValue = painted
+        }
+
         private var numberWidth: CGFloat = 0
         private var signWidth: CGFloat = 0
         private var lineNumbers: DiffLineNumbers = .standard
@@ -114,7 +158,9 @@
             for field in [label, sign, oldNumber, newNumber] {
                 field.font = metrics.code
             }
+            indent = 0
             label.stringValue = text
+            code = label.attributedStringValue
             setGutter(line, showSign: true, metrics: metrics, digits: digits)
         }
 
@@ -132,6 +178,7 @@
             }
             label.lineBreakMode = DiffWrap.lineBreakMode(of: text)
             label.attributedStringValue = text
+            code = text
             setGutter(isFirstPiece ? line : nil, showSign: isFirstPiece, metrics: metrics, digits: digits)
         }
 
@@ -452,24 +499,29 @@
 
     extension DiffTableContainer {
         /// A line of code, or one piece of a long one where lines wrap: the line's numbers are beside its first.
-        func lineView(_ index: Int, piece: Int = 0) -> NSView {
+        func lineView(_ index: Int, piece: Int = 0, row: Int? = nil) -> NSView {
             let reused = table.makeView(withIdentifier: DiffLineView.identifier, owner: nil) as? DiffLineView
             let view = reused ?? DiffLineView()
             let line = document.lines[index]
             if rows.wraps {
                 // Before the list has a width a row is asked for by a test alone, and nothing is narrow enough to wrap.
                 let wrap = wrap ?? DiffWrap(metrics: metrics, width: DiffWrap.unbounded)
+                let text = wrap.text(line: index, piece: piece, of: document)
                 view.configure(
-                    line: line, wrapped: wrap.text(line: index, piece: piece, of: document), isFirstPiece: piece == 0,
+                    line: line, wrapped: text, isFirstPiece: piece == 0,
                     rows: rows.cut.contains(index) ? DiffWrap.shownRows : 0, metrics: metrics,
                     digits: document.lineNumberDigits
                 )
+                view.indent = max(0, document.codeText(ofLine: index, piece: piece).utf16.count - text.length)
             } else {
                 let text = document.codeText(of: line, limit: DiffDocument.columns)
                 view.configure(
                     line: line, text: document.isClipped(line) ? "\(text)⋯" : text,
                     metrics: metrics, digits: document.lineNumberDigits
                 )
+            }
+            if let row, let selection = table.selection {
+                view.highlight(selection, row: row)
             }
             view.setAccessibilityIdentifier(DiffLineNames.identifier(line, index: index, piece: piece))
             return view

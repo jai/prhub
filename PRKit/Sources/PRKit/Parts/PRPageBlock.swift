@@ -25,8 +25,7 @@ public struct PRPageBlock<Content: View>: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(Space.lg)
-            .background(Color.groundCard)
-            .clipShape(shape)
+            .background(Color.groundCard, in: shape)
             .overlay {
                 shape
                     .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
