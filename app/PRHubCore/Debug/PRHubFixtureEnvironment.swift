@@ -145,6 +145,9 @@
 
         private static func pairedSamples(_ arguments: [String]) -> PRSampleSet {
             var samples: PRSampleSet = arguments.contains("-PRHubLongDiff") ? .prHubLongDiff : .prHub
+            if arguments.contains("-PRHubIssue193") {
+                samples = selectionSamples(from: samples, withComment: arguments.contains("-PRHubIssue193Comment"))
+            }
             if arguments.contains("-PRHubLongLines") {
                 let bytes = UserDefaults.standard.integer(forKey: "PRHubLongLineBytes")
                 samples = .prHubLongLines(bytes: bytes > 0 ? bytes : PRHubLongLineSamples.defaultBytes)
@@ -461,6 +464,41 @@
             return PRSampleSet(
                 samples: uncached, mergedReviewed: samples.mergedReviewed, mergedMine: samples.mergedMine,
                 answersOnPhone: true
+            )
+        }
+    }
+
+    extension PRHubFixtureEnvironment {
+        /// The checkout PR with distinct Markdown blocks on the page and inside the diff.
+        private static func selectionSamples(from base: PRSampleSet, withComment: Bool) -> PRSampleSet {
+            let samples = base.samples.map { sample -> PRSampleSet.Sample in
+                guard sample.row.number == 412 else {
+                    return sample
+                }
+                var detail = sample.detail
+                    .replacingOccurrences(of: "## What this does", with: "## Checkout recovery")
+                    .replacingOccurrences(
+                        of: "end. The retry calls",
+                        with: "end.\\n\\nbegin begin\\n\\nA paragraph with **bold**, `code` and 🧭.\\n\\nfinish finish\\n\\nThe retry calls"
+                    )
+                if withComment {
+                    detail = detail.replacingOccurrences(
+                        of: "Should a retry stop after a few tries?",
+                        with: "Please check the limit.\\n\\nA retry should stop eventually.\\n\\n- Keep the cart."
+                    )
+                    .replacingOccurrences(
+                        of: #""path": "src/checkout/payments.ts", "line": 13"#,
+                        with: #""path": "src/checkout/CheckoutError.tsx", "line": 9"#
+                    )
+                }
+                return PRSampleSet.Sample(
+                    row: sample.row, detail: detail, diff: sample.diff, keyLines: sample.keyLines,
+                    changeRequestCheck: sample.changeRequestCheck, files: sample.files
+                )
+            }
+            return PRSampleSet(
+                samples: samples, mergedReviewed: base.mergedReviewed, mergedMine: base.mergedMine,
+                answersOnPhone: base.answersOnPhone
             )
         }
     }

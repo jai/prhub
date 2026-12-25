@@ -3,6 +3,15 @@ import PRKitDesign
 import SwiftUI
 
 extension View {
+    /// Keep the phone's tap and long-press actions on the same surfaces as before.
+    @ViewBuilder func macTextSelection() -> some View {
+        #if os(macOS)
+            textSelection(.enabled)
+        #else
+            self
+        #endif
+    }
+
     package func sidebarSurface(dividerEdge: Alignment = .trailing) -> some View {
         background {
             Color.groundPage
@@ -33,6 +42,25 @@ extension View {
                 RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
                     .strokeBorder(Color.line, lineWidth: PRStyle.hairline)
             )
+    }
+}
+
+/// A Button's label cannot select text. Let macOS handle selection on the words and activate the row
+/// on a tap, retaining its button role and accessibility action.
+struct PRSelectableAction<Label: View>: View {
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        #if os(macOS)
+            label()
+                .textSelection(.enabled)
+                .simultaneousGesture(TapGesture().onEnded { action() })
+                .accessibilityAddTraits(.isButton)
+                .accessibilityAction { action() }
+        #else
+            Button(action: action, label: label)
+        #endif
     }
 }
 
@@ -323,6 +351,7 @@ public struct InlineComposer: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             if let context {
                 Text(verbatim: context)
+                    .macTextSelection()
                     .diffCodeFont()
                     .foregroundStyle(.secondary)
             }
