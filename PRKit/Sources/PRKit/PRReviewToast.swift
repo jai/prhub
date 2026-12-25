@@ -445,7 +445,11 @@ extension PRsModel {
 
     private func send(_ toast: PRReviewToast, token: UUID) async {
         if let samples {
-            try? await Task.sleep(for: samples.reviewDelay)
+            if let waitForResponse = samples.waitForReviewResponse {
+                await waitForResponse()
+            } else {
+                try? await Task.sleep(for: samples.reviewDelay)
+            }
             if let refusal = samples.refusesFirstReview, !sampleReviewRefused {
                 sampleReviewRefused = true
                 fail(toast.id, PRWorkerError.refused(refusal).localizedDescription, clearJob: true)
