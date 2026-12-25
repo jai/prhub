@@ -41,7 +41,7 @@ final class PRHubMacIssue194FileHeaderUITests: PRHubMacUITestCase {
         let path = app.descendants(matching: .any)["file-header-0"].firstMatch
         XCTAssertTrue(path.waitForExistence(timeout: 15))
         app.typeKey("a", modifierFlags: [.command, .shift, .option])
-        let window = XCTAttachment(screenshot: try switchedWindow(appearance))
+        let window = try XCTAttachment(screenshot: switchedWindow(appearance))
         window.name = "Issue194-\(appearance)"
         window.lifetime = .keepAlways
         add(window)
@@ -77,7 +77,9 @@ final class PRHubMacIssue194FileHeaderUITests: PRHubMacUITestCase {
             let toolbar = try luminances(XCTUnwrap(image.cropping(to: top)))
             let ground = toolbar[toolbar.count / 2]
             // Wait for the transition to settle, not just for a mid-fade sample to cross the threshold.
-            if appearance.matches(ground), previousGround == ground { return screenshot }
+            if appearance.matches(ground), previousGround == ground {
+                return screenshot
+            }
             previousGround = ground
             if Date.now >= deadline {
                 XCTFail("Toolbar did not switch to \(appearance), luminance \(ground)")
