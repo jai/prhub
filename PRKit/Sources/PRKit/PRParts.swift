@@ -59,24 +59,26 @@ struct PRSelectableAction<Label: View>: View {
             label()
                 .textSelection(.enabled)
                 .background {
-                    PRRowClickObserver {
+                    PRRowClickObserver(focused: focused) {
                         focused = true
                         action()
                     }
                     .accessibilityHidden(true)
                 }
-                .focusable()
+                .focusable(interactions: .activate)
                 .focused($focused)
-                .onKeyPress(keys: [.space, .return]) { press in
+                .onKeyPress(.space) { press in
                     guard press.modifiers.isEmpty else {
                         return .ignored
                     }
                     action()
                     return .handled
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isButton)
-                .accessibilityAction { action() }
+                // Use a real button for the accessibility tree. Adding the button trait alone
+                // can still expose this row as a group on macOS.
+                .accessibilityRepresentation {
+                    Button(action: action, label: label)
+                }
         #else
             Button(action: action, label: label)
         #endif

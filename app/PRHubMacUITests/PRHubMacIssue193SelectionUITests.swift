@@ -90,9 +90,8 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         openPR()
         let header = app.buttons["checks-header"]
         let page = app.scrollViews.containing(.button, identifier: "pr-review-changes").firstMatch
-        for _ in 0 ..< 4 where !header.isHittable {
-            page.scroll(byDeltaX: 0, deltaY: -page.frame.height * 0.4)
-        }
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        page.scroll(byDeltaX: 0, deltaY: -page.frame.height * 1.3)
         XCTAssertTrue(header.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "checks-header").count, 1)
         return header
@@ -132,6 +131,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         expectValue("open", of: header)
         let checks = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Checkout regression"))
         let check = checks.firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 5))
         XCTAssertTrue(check.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertEqual(checks.count, 1)
         let word = point(check, 0).withOffset(CGVector(dx: 55, dy: 0))

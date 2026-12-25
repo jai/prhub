@@ -5,6 +5,7 @@
     /// Observe the row's clicks without taking the mouse away from SwiftUI's text selection. A single
     /// click is only unambiguous once AppKit's double-click interval has elapsed.
     struct PRRowClickObserver: NSViewRepresentable {
+        let focused: Bool
         let action: () -> Void
 
         func makeNSView(context _: Context) -> RowView {
@@ -12,6 +13,7 @@
         }
 
         func updateNSView(_ view: RowView, context _: Context) {
+            view.focused = focused
             view.action = action
         }
 
@@ -21,6 +23,7 @@
 
         final class RowView: NSView {
             var action: (() -> Void)?
+            var focused = false
             private var monitor: Any?
             private(set) var pending: DispatchWorkItem?
             private var pressed = false
@@ -47,7 +50,20 @@
                 monitor = NSEvent.addLocalMonitorForEvents(
                     matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]
                 ) { [weak self] event in
-                    self?.observe(event)
+                    guard let self, event.window === self.window else {
+                        return event
+                    }
+                    // Return can be claimed by the window's default button before SwiftUI sees it.
+                    if self.focused, event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
+                       event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty
+                    {
+                        self.pending?.cancel()
+                        if !event.isARepeat {
+                            self.action?()
+                        }
+                        return nil
+                    }
+                    self.observe(event)
                     return event
                 }
             }
@@ -63,9 +79,6 @@
             }
 
             private func observe(_ event: NSEvent) {
-                guard let window, event.window === window else {
-                    return
-                }
                 let point = convert(event.locationInWindow, from: nil)
                 let inside = !isHiddenOrHasHiddenAncestor && visibleRect.contains(point)
                 handle(event, inside: inside)
