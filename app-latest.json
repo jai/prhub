@@ -1,15 +1,7 @@
 {
-  "internal": {
-    "version": "0.61.0",
-    "build": "363"
-  },
-  "public": {
-    "version": "0.60.1",
-    "build": "362"
-  },
   "publicPending": {
     "version": "0.61.0",
     "build": "363",
-    "state": "WAITING_FOR_BETA_REVIEW"
+    "state": "UNKNOWN"
   }
 }
