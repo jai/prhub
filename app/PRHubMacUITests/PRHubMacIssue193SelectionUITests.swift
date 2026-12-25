@@ -3,8 +3,11 @@ import XCTest
 
 @MainActor
 final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
-    private func openPR() {
+    private func openPR(withComment: Bool = false) {
         app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-PRHubAskState", "active", "-PRHubPaired", "-PRHubIssue193"]
+        if withComment {
+            app.launchArguments.append("-PRHubIssue193Comment")
+        }
         app.launch()
         let card = app.buttons.matching(
             NSPredicate(format: "label CONTAINS %@", "Show a retry button when checkout fails")
@@ -165,7 +168,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
     }
 
     func testIssue193CommentAcrossMarkdownBlocksInDiff() {
-        openPR()
+        openPR(withComment: true)
         app.buttons["pr-files-changed"].click()
         let copied = acrossBlocks("Please check the limit", "Keep the cart", name: "Issue193-comment")
         XCTAssertTrue(copied.contains("check the limit"), copied)
@@ -207,8 +210,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         continueAfterFailure = true
         XCTAssertTrue(selectedTitle.contains("retry button"), selectedTitle)
         revealDescription()
-        let heading = app.staticTexts["pr-description-heading"].firstMatch
-        XCTAssertTrue(heading.waitForExistence(timeout: 5))
+        let heading = text("What this does")
         let selectedHeading = dragAndCopy(point(heading, 0.01), point(heading, 0.95), name: "Issue193-heading")
         XCTAssertTrue(selectedHeading.contains("this does"), selectedHeading)
         let blocks = acrossBlocks("When a payment fails", "The retry calls", name: "Issue193-description")
