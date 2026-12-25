@@ -498,10 +498,12 @@ struct PRCheckLines: View {
                 .foregroundStyle(Self.color(state))
             HStack(spacing: Space.xs) {
                 Text(name)
+                    .macTextSelection()
                     .lineLimit(1)
                     .layoutPriority(1)
                 if let detail {
                     Text(verbatim: "· \(detail)")
+                        .macTextSelection()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }

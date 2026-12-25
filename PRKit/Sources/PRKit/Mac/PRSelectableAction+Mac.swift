@@ -5,7 +5,6 @@
     /// Observe the row's clicks without taking the mouse away from SwiftUI's text selection. A single
     /// click is only unambiguous once AppKit's double-click interval has elapsed.
     struct PRRowClickObserver: NSViewRepresentable {
-        let focused: Bool
         let action: () -> Void
 
         func makeNSView(context _: Context) -> RowView {
@@ -13,7 +12,6 @@
         }
 
         func updateNSView(_ view: RowView, context _: Context) {
-            view.focused = focused
             view.action = action
         }
 
@@ -23,7 +21,6 @@
 
         final class RowView: NSView {
             var action: (() -> Void)?
-            var focused = false
             private var monitor: Any?
             private(set) var pending: DispatchWorkItem?
             private var pressed = false
@@ -35,6 +32,33 @@
                     return false
                 }
                 return bounds.intersects(convert(editor.bounds, from: editor))
+            }
+
+            // Let AppKit put the row in the key view loop. A SwiftUI focusable label can
+            // steal focus from the diff or scroll the page when a fold changes its contents.
+            override var acceptsFirstResponder: Bool {
+                !isHiddenOrHasHiddenAncestor
+            }
+
+            override var focusRingMaskBounds: NSRect {
+                bounds
+            }
+
+            override func drawFocusRingMask() {
+                NSBezierPath(rect: bounds).fill()
+            }
+
+            override func keyDown(with event: NSEvent) {
+                let key = event.charactersIgnoringModifiers
+                guard event.modifierFlags.isDisjoint(with: [.shift, .command, .option, .control]),
+                      key == " " || key == "\r" || key == "\u{3}"
+                else {
+                    super.keyDown(with: event)
+                    return
+                }
+                if !event.isARepeat {
+                    action?()
+                }
             }
 
             override func hitTest(_: NSPoint) -> NSView? {
@@ -52,16 +76,6 @@
                 ) { [weak self] event in
                     guard let self, event.window === self.window else {
                         return event
-                    }
-                    // Return can be claimed by the window's default button before SwiftUI sees it.
-                    if self.focused, event.type == .keyDown, event.charactersIgnoringModifiers == "\r",
-                       event.modifierFlags.isDisjoint(with: [.shift, .control, .option, .command])
-                    {
-                        self.pending?.cancel()
-                        if !event.isARepeat {
-                            self.action?()
-                        }
-                        return nil
                     }
                     self.observe(event)
                     return event
@@ -121,6 +135,7 @@
                         guard let self, self.window?.isKeyWindow == true, !self.isHiddenOrHasHiddenAncestor else {
                             return
                         }
+                        self.window?.makeFirstResponder(self)
                         self.action?()
                     }
                     pending = work

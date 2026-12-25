@@ -50,29 +50,14 @@ extension View {
 struct PRSelectableAction<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: () -> Label
-    #if os(macOS)
-        @FocusState private var focused: Bool
-    #endif
 
     var body: some View {
         #if os(macOS)
             label()
                 .textSelection(.enabled)
                 .background {
-                    PRRowClickObserver(focused: focused) {
-                        focused = true
-                        action()
-                    }
-                    .accessibilityHidden(true)
-                }
-                .focusable(interactions: .activate)
-                .focused($focused)
-                .onKeyPress(.space, phases: .down) { press in
-                    guard press.modifiers.isEmpty else {
-                        return .ignored
-                    }
-                    action()
-                    return .handled
+                    PRRowClickObserver(action: action)
+                        .accessibilityHidden(true)
                 }
                 // Use a real button for the accessibility tree. Adding the button trait alone
                 // can still expose this row as a group on macOS.

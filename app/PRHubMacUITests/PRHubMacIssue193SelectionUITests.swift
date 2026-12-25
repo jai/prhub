@@ -23,6 +23,13 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         app.buttons["pr-review-changes"].click()
         let line = app.buttons["key-line-src/checkout/CheckoutError.tsx:RIGHT:9"].firstMatch
         XCTAssertTrue(line.waitForExistence(timeout: 15))
+        // The chat bar sits above the bottom edge of the key-lines scroller. Reveal the path
+        // before clicking so the bar cannot intercept the click on a short display.
+        let panel = app.scrollViews.containing(.button, identifier: line.identifier).firstMatch
+        if panel.exists, line.frame.maxY > panel.frame.maxY {
+            panel.scroll(byDeltaX: 0, deltaY: -panel.frame.height * 0.5)
+        }
+        XCTAssertTrue(line.wait(for: \.isHittable, toEqual: true, timeout: 5))
         line.click()
         XCTAssertTrue(app.buttons["key-line-note-add"].waitForExistence(timeout: 10))
     }
