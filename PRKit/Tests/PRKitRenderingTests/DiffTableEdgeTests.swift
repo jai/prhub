@@ -125,6 +125,25 @@ struct DiffTableEdgeTests {
             #expect(table.selectedCode(DiffSelection(anchor: end, head: start)) == expected)
         }
 
+        @Test func issue193SelectionKeepsIndentationAcrossPiecesOfOneLine() throws {
+            let code = "    " + String(repeating: "value ", count: 240)
+            let document = DiffDocument(data: Data("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(code)\n".utf8))
+            let line = try #require(document.lines.last)
+            var longLines = DiffRows.LongLines()
+            longLines.whole.insert(DiffRows.LineID(line, in: document))
+            let rows = DiffRows(document: document, threads: [], longLines: longLines)
+            let table = DiffTableContainer(
+                document: document, rows: rows, viewed: [], font: .standard, onContent: {}, actions: actions
+            )
+            let first = try #require(table.items.indices.first { table.code(at: $0)?.codeLine == 4 })
+            let last = try #require(table.items.indices.last { table.code(at: $0)?.codeLine == 4 })
+            #expect(first < last)
+            let selection = DiffSelection(
+                anchor: DiffPosition(row: first, offset: 0), head: DiffPosition(row: last, offset: Int.max)
+            )
+            #expect(table.selectedCode(selection) == code)
+        }
+
         @Test func issue193SelectionDoesNotSurviveAChangedDiff() {
             let table = container(showing: diff(lines: 3))
             table.table.selectAll(nil)

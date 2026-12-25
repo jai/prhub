@@ -470,10 +470,12 @@
         }
 
         private var pendingClick: DispatchWorkItem?
+        private var initialWord: ClosedRange<DiffPosition>?
 
         func resetSelection() {
             pendingClick?.cancel()
             selection = nil
+            initialWord = nil
         }
 
         private func cell(at row: Int) -> DiffLineView? {
@@ -490,7 +492,7 @@
             guard let window, let cell = cell(at: clicked),
                   cell.label.bounds.contains(cell.label.convert(point, from: self))
             else {
-                selection = nil
+                resetSelection()
                 super.mouseDown(with: event)
                 onClick(clicked)
                 return
@@ -501,9 +503,13 @@
             let start = DiffPosition(row: clicked, offset: offsets.lowerBound)
             let end = DiffPosition(row: clicked, offset: offsets.upperBound)
             let extend = event.modifierFlags.contains(.shift)
-            let anchor = extend ? (selection?.anchor ?? start) : start
+            if !extend {
+                initialWord = start ... end
+            }
+            let initial = initialWord ?? (start ... end)
+            let anchor = start < initial.lowerBound ? initial.upperBound : initial.lowerBound
             selection = DiffSelection(anchor: anchor, head: end)
-            let dragged = trackDrag(from: anchor, start: point, in: window)
+            let dragged = trackDrag(from: initial, start: point, in: window)
             guard !dragged, !extend, event.clickCount == 1 else {
                 return
             }
@@ -519,33 +525,48 @@
             DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
         }
 
-        private func trackDrag(from anchor: DiffPosition, start: NSPoint, in window: NSWindow) -> Bool {
+        private func trackDrag(from initial: ClosedRange<DiffPosition>, start: NSPoint, in window: NSWindow) -> Bool {
             var dragged = false
-            while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]), event.type == .leftMouseDragged {
-                guard selection != nil else {
-                    return true
+            var outside: NSEvent?
+            while selection != nil {
+                let next = window.nextEvent(
+                    matching: [.leftMouseDragged, .leftMouseUp],
+                    until: outside == nil ? .distantFuture : Date(timeIntervalSinceNow: 0.05),
+                    inMode: .eventTracking, dequeue: true
+                )
+                guard let event = next ?? outside, event.type == .leftMouseDragged else {
+                    break
                 }
                 let point = convert(event.locationInWindow, from: nil)
                 guard dragged || hypot(point.x - start.x, point.y - start.y) >= 3 else {
                     continue
                 }
                 dragged = true
+                outside = visibleRect.contains(point) ? nil : event
                 autoscroll(with: event)
-                let index = row(at: point)
-                guard let cell = cell(at: index) else {
-                    continue
-                }
-                let offset = cell.offsets(at: cell.label.convert(point, from: self), clicks: 1).lowerBound
-                selection = DiffSelection(anchor: anchor, head: DiffPosition(row: index, offset: offset))
+                extendSelection(from: initial, at: convert(event.locationInWindow, from: nil))
             }
             return dragged || selection == nil
         }
 
-        // NSTableView reserves Select All for selectable rows. Route the shortcut to the code range while the
-        // table owns focus, leaving fields and other hosted views to their own responders.
+        private func extendSelection(from initial: ClosedRange<DiffPosition>, at point: NSPoint) {
+            let visible = visibleRect
+            let y = min(max(point.y, visible.minY), visible.maxY - 1)
+            let index = row(at: NSPoint(x: visible.midX, y: y))
+            guard let cell = cell(at: index) else {
+                return
+            }
+            let offset = cell.offsets(at: cell.label.convert(point, from: self), clicks: 1).lowerBound
+            let head = DiffPosition(row: index, offset: offset)
+            let anchor = head < initial.lowerBound ? initial.upperBound : initial.lowerBound
+            selection = DiffSelection(anchor: anchor, head: head)
+        }
+
+        /// NSTableView reserves Select All for selectable rows. Route the shortcut to the code range while the
+        /// table owns focus, leaving fields and other hosted views to their own responders.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
             guard window?.firstResponder === self,
-                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                  event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
                   event.charactersIgnoringModifiers == "a"
             else {
                 return super.performKeyEquivalent(with: event)
@@ -559,6 +580,7 @@
             guard let diff, let first = diff.items.indices.first(where: { diff.code(at: $0) != nil }),
                   let last = diff.items.indices.last(where: { diff.code(at: $0) != nil })
             else { return }
+            initialWord = nil
             selection = DiffSelection(
                 anchor: DiffPosition(row: first, offset: 0),
                 head: DiffPosition(row: last, offset: Int.max)

@@ -81,13 +81,21 @@
 
         func offsets(at point: NSPoint, clicks: Int) -> Range<Int> {
             let view = textView
-            let index = view.characterIndexForInsertion(at: point)
-            let proposed = NSRange(location: min(index, code.length), length: 0)
-            let selected = switch clicks {
-            case 1: proposed
-            case 2: view.selectionRange(forProposedRange: proposed, granularity: .selectByWord)
-            default: NSRange(location: 0, length: code.length)
+            if clicks >= 3 {
+                return 0 ..< (code.length + indent)
             }
+            let index = view.characterIndexForInsertion(at: point)
+            if clicks == 1 {
+                let offset = point.x <= 2 ? 0 : min(index, code.length) + indent
+                return offset ..< offset
+            }
+            // A word is under the pointer, even on the right half of its last glyph. A caret rounds to the next gap.
+            guard let layout = view.layoutManager, let container = view.textContainer else {
+                return indent ..< indent
+            }
+            let character = layout.characterIndex(for: point, in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+            let proposed = NSRange(location: min(character, code.length), length: 0)
+            let selected = view.selectionRange(forProposedRange: proposed, granularity: .selectByWord)
             guard selected.location != NSNotFound else {
                 return indent ..< indent
             }
