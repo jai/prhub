@@ -49,6 +49,11 @@ struct PRHubApp: App {
             MacTextSizeCommands(store: Self.macTextSizeStore)
             MacHandednessCommands(store: Self.macTextSizeStore)
             MacPullRequestCommands()
+            #if DEBUG
+                if Self.screenshotEnvironment != nil {
+                    FixtureAppearanceCommands()
+                }
+            #endif
         }
         #endif
         #if os(macOS)

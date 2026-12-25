@@ -3,19 +3,17 @@ import XCTest
 @MainActor
 final class Issue194FileHeaderUITests: PRHubMacUITestCase {
     func testIssue194LightHeader() throws {
-        try checkHeader("light", interfaceStyle: "Dark")
+        try checkHeader("light", initial: "dark")
     }
 
     func testIssue194DarkHeader() throws {
-        try checkHeader("dark", interfaceStyle: "Light")
+        try checkHeader("dark", initial: "light")
     }
 
-    private func checkHeader(_ appearance: String, interfaceStyle: String) throws {
-        // The window can override the app's appearance. The header must follow the window.
+    private func checkHeader(_ appearance: String, initial: String) throws {
         app.launchArguments = [
             "-ApplePersistenceIgnoreState", "YES",
-            "-AppleInterfaceStyle", interfaceStyle,
-            "-PRHubAppearance", appearance,
+            "-PRHubAppearance", initial,
             "-PRHubPaired",
         ]
         app.launch()
@@ -30,6 +28,9 @@ final class Issue194FileHeaderUITests: PRHubMacUITestCase {
         review.click()
         let path = app.descendants(matching: .any)["file-header-0"].firstMatch
         XCTAssertTrue(path.waitForExistence(timeout: 15))
+        app.typeKey("a", modifierFlags: [.command, .shift, .option])
+        // AppKit animates the change. Sample the settled window, including the original header.
+        RunLoop.current.run(until: Date.now.addingTimeInterval(1))
         let window = XCTAttachment(screenshot: app.windows.firstMatch.screenshot())
         window.name = "Issue194-\(appearance)"
         window.lifetime = .keepAlways
