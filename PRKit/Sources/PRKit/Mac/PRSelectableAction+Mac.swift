@@ -5,10 +5,11 @@
     /// Observe the row's clicks without taking the mouse away from SwiftUI's text selection. A single
     /// click is only unambiguous once AppKit's double-click interval has elapsed.
     struct PRRowClickObserver: NSViewRepresentable {
+        let view: RowView
         let action: () -> Void
 
         func makeNSView(context _: Context) -> RowView {
-            RowView()
+            view
         }
 
         func updateNSView(_ view: RowView, context _: Context) {
@@ -34,8 +35,7 @@
                 return bounds.intersects(convert(editor.bounds, from: editor))
             }
 
-            // Let AppKit put the row in the key view loop. A SwiftUI focusable label can
-            // steal focus from the diff or scroll the page when a fold changes its contents.
+            /// Use AppKit's key view loop so focusing a row does not scroll the SwiftUI page.
             override var acceptsFirstResponder: Bool {
                 !isHiddenOrHasHiddenAncestor
             }
@@ -98,6 +98,24 @@
                 handle(event, inside: inside)
             }
 
+            /// Only a tap delivered to this SwiftUI label may activate it. AppKit's view
+            /// bounds alone can overlap another control, such as the chat bar over a scroller.
+            func tap() {
+                guard pressed, canActivate else {
+                    return
+                }
+                pressed = false
+                let work = DispatchWorkItem { [weak self] in
+                    guard let self, self.window?.isKeyWindow == true, !self.isHiddenOrHasHiddenAncestor else {
+                        return
+                    }
+                    self.window?.makeFirstResponder(self)
+                    self.action?()
+                }
+                pending = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
+            }
+
             func handle(_ event: NSEvent, inside: Bool) {
                 if event.type == .keyDown {
                     pending?.cancel()
@@ -124,22 +142,9 @@
                         pressed = false
                     }
                 case .leftMouseUp:
-                    guard pressed else {
-                        return
+                    if !inside {
+                        pressed = false
                     }
-                    pressed = false
-                    guard inside, canActivate else {
-                        return
-                    }
-                    let work = DispatchWorkItem { [weak self] in
-                        guard let self, self.window?.isKeyWindow == true, !self.isHiddenOrHasHiddenAncestor else {
-                            return
-                        }
-                        self.window?.makeFirstResponder(self)
-                        self.action?()
-                    }
-                    pending = work
-                    DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: work)
                 default:
                     break
                 }

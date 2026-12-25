@@ -50,13 +50,17 @@ extension View {
 struct PRSelectableAction<Label: View>: View {
     let action: () -> Void
     @ViewBuilder let label: () -> Label
+    #if os(macOS)
+        @State private var clicks = PRRowClickObserver.RowView()
+    #endif
 
     var body: some View {
         #if os(macOS)
             label()
                 .textSelection(.enabled)
+                .simultaneousGesture(TapGesture().onEnded { clicks.tap() })
                 .background {
-                    PRRowClickObserver(action: action)
+                    PRRowClickObserver(view: clicks, action: action)
                         .accessibilityHidden(true)
                 }
                 // Use a real button for the accessibility tree. Adding the button trait alone

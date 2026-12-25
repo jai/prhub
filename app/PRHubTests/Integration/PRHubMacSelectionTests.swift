@@ -35,17 +35,41 @@
             ))
         }
 
+        @Test func issue193AHitInTheBoundsAloneCannotActivateTheRow() throws {
+            let row = PRRowClickObserver.RowView()
+            try row.handle(mouse(.leftMouseDown), inside: true)
+            try row.handle(mouse(.leftMouseUp), inside: true)
+            #expect(row.pending == nil)
+        }
+
+        @Test func issue193KeyboardActivatesTheRowOnlyForUnmodifiedSpaceAndReturn() throws {
+            let row = PRRowClickObserver.RowView()
+            var actions = 0
+            row.action = { actions += 1 }
+            for key in [" ", "\r"] {
+                let event = try #require(NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                    context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0
+                ))
+                row.keyDown(with: event)
+            }
+            #expect(actions == 2)
+        }
+
         @Test func issue193SecondClickCancelsThePendingRowAction() throws {
             let row = PRRowClickObserver.RowView()
             try row.handle(mouse(.leftMouseDown), inside: true)
             try row.handle(mouse(.leftMouseUp), inside: true)
+            row.tap()
             let action = try #require(row.pending)
             #expect(!action.isCancelled)
             try row.handle(mouse(.leftMouseDown, clicks: 2), inside: true)
             #expect(action.isCancelled)
             try row.handle(mouse(.leftMouseUp, clicks: 2), inside: true)
+            row.tap()
             try row.handle(mouse(.leftMouseDown, clicks: 3), inside: true)
             try row.handle(mouse(.leftMouseUp, clicks: 3), inside: true)
+            row.tap()
             #expect(row.pending == nil)
         }
 
@@ -56,16 +80,20 @@
             row.handle(down, inside: true)
             try row.handle(mouse(.leftMouseDragged), inside: true)
             row.handle(up, inside: true)
+            row.tap()
             #expect(row.pending == nil)
             row.handle(down, inside: true)
             row.handle(up, inside: true)
+            row.tap()
             #expect(row.pending == nil)
             try row.handle(mouse(.leftMouseDown, modifiers: .shift), inside: true)
             row.handle(up, inside: true)
+            row.tap()
             #expect(row.pending == nil)
             row.handle(down, inside: false)
             row.handle(down, inside: true)
             row.handle(up, inside: true)
+            row.tap()
             #expect(row.pending != nil)
             row.stopMonitoring()
         }
