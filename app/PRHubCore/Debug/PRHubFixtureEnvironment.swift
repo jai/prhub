@@ -444,7 +444,6 @@
         }
     }
 
-    @MainActor
     extension PRHubFixtureEnvironment {
         /// The checkout PR with distinct Markdown blocks on the page and inside the diff.
         private static func selectionSamples(from base: PRSampleSet, withComment: Bool) -> PRSampleSet {
