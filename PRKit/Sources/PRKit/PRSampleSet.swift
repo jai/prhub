@@ -52,6 +52,8 @@ public struct PRSampleSet: Sendable {
     public var reviewGeneration: [PullRequestRef: ReviewGeneration] = [:]
     /// How long a review sent from its box takes to answer, as a Worker's would: long enough to see it go.
     public var reviewDelay = Duration.milliseconds(900)
+    /// A fixture can control when the review answers instead of using a clock.
+    public var waitForReviewResponse: (@Sendable () async -> Void)?
     /// How long a landed review's toast stays before it goes; nil is the app's own time (`ToastStyle.dwell`). A UI test
     /// sets it long: it reads the toast's words by polling, and one poll can take longer than the toast's 2 seconds.
     public var reviewDwell: Duration?
