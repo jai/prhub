@@ -155,10 +155,12 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         let answer = text("reuses the original cart")
         XCTAssertTrue(answer.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let stop = app.menuItems["Stop Selecting"].firstMatch
-        let copy = app.menuItems["Copy"].firstMatch
+        // Edit also has a Copy item. Only the answer's popup contains Stop Selecting.
+        let menu = app.menus.containing(.menuItem, identifier: "Stop Selecting").firstMatch
+        let copy = menu.menuItems["Copy"].firstMatch
         point(answer, 0.2, 0.45).rightClick()
         XCTAssertTrue(stop.waitForExistence(timeout: 5))
-        XCTAssertTrue(copy.exists)
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
         app.typeKey(.escape, modifierFlags: [])
         point(answer, 0.2, 0.45).doubleClick()
         point(answer, 0.2, 0.45).rightClick()
