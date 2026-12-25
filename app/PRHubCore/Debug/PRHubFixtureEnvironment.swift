@@ -3,6 +3,7 @@
     import PRKit
     import Synchronization
     #if os(iOS)
+        import notify
         import UIKit
     #endif
 
@@ -22,7 +23,8 @@
     ///   it opens on Settings; with `-PRHubLongDiff` For review starts with a PR whose one file is longer than the screen,
     ///   for the diff's bars; with `-PRHubLongLines` it starts with a PR of lines too long for any screen
     ///   (`PRHubLongLineSamples`); with `-PRHubCompactWidth` the PRs tab lays out as in a narrow Split View; with
-    ///   `-PRHubSlowReview` a review takes 10 seconds to land, so a UI test still finds its toast after a navigation,
+    ///   `PRHubReviewResponse` in the launch environment holds the review until the test posts that Darwin notification.
+    ///   With `-PRHubSlowReview` a review takes 10 seconds to land, so a UI test still finds its toast after a navigation,
     ///   and its toast then stays, so the test reads what it says however slowly it looks;
     ///   with `-PRHubPendingAddRefused` a pending comment added on a line is refused, as GitHub refuses one on a line
     ///   outside the diff, so a UI test can show a failed one;
@@ -159,6 +161,12 @@
             if arguments.contains("-PRHubBlockedStatus") {
                 samples = Self.blockedStatusSamples(from: samples)
             }
+            #if os(iOS)
+                if let response = ProcessInfo.processInfo.environment["PRHubReviewResponse"] {
+                    samples.waitForReviewResponse = { await waitForReviewResponse(named: response) }
+                    samples.reviewDwell = .seconds(3600)
+                }
+            #endif
             if arguments.contains("-PRHubSlowReview") {
                 samples.reviewDelay = .seconds(10)
                 samples.reviewDwell = .seconds(3600)
@@ -175,6 +183,22 @@
             configureAskSamples(&samples, for: askRef, arguments: arguments)
             return samples
         }
+
+        #if os(iOS)
+            private static func waitForReviewResponse(named name: String) async {
+                let response = AsyncStream<Void>.makeStream()
+                var token: Int32 = 0
+                let status = notify_register_dispatch(name, &token, .main) { _ in
+                    response.continuation.finish()
+                }
+                guard status == NOTIFY_STATUS_OK else {
+                    return
+                }
+                defer { notify_cancel(token) }
+                var iterator = response.stream.makeAsyncIterator()
+                _ = await iterator.next()
+            }
+        #endif
 
         private static func configureAskSamples(
             _ samples: inout PRSampleSet, for askRef: PullRequestRef, arguments: [String]
