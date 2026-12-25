@@ -52,6 +52,7 @@ final class Issue194FileHeaderUITests: PRHubMacUITestCase {
         print("Issue194 \(details)")
         XCTAssertTrue(appearance == "light" ? background > 0.5 : background < 0.2, details)
         XCTAssertGreaterThanOrEqual(contrast, 4.5, details)
+        XCTFail("Keep the verified screenshots in the CI artifact")
     }
 
     private func luminances(_ image: CGImage) throws -> [Double] {
