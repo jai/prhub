@@ -9,6 +9,65 @@ import Testing
 struct PRHubStorageTests {
     private let resources = IntegrationResources()
 
+    private func checkout() throws -> PRSession {
+        let defaults = resources.defaults()
+        let storage = PRHubStorage.onDisk(
+            directory: resources.directory(), defaults: defaults, sampleConfiguration: resources.defaults()
+        )
+        let environment = PRHubEnvironment.sample(
+            usage: resources.usage(), storage: storage,
+            build: PRHubBuild(hostedURL: nil, signInWithGitHub: false, selfHosted: true, samples: true),
+            alertPermission: resources.alertPermission(defaults: defaults), network: PRNetwork(isOnline: true)
+        )
+        let model = environment.prs.model
+        let row = try #require(model.rows.first { $0.number == 412 })
+        return model.session(for: row)
+    }
+
+    @Test func issue193DescriptionEditorStartsWithTheEntireMarkdown() throws {
+        let session = try checkout()
+        let content = try #require(session.content)
+        session.editDescription()
+        #expect(session.openText(for: .description).wrappedValue == content.detail.body)
+        #expect(content.detail.body.contains("\n\n"))
+    }
+
+    @Test func issue193LineDraftKeepsPastedIndentationAndBlankLines() throws {
+        let session = try checkout()
+        let target = PRComposerTarget.line(path: "src/checkout/CheckoutError.tsx", line: 9, side: .right)
+        let text = "    await retryPayment(order.id);\n\n    setRetrying(false);"
+        session.text(for: target).wrappedValue = text
+        #expect(session.openText(for: target).wrappedValue == text)
+    }
+
+    @Test func issue193MultilineDraftSurvivesSwitchingReviewActions() throws {
+        let session = try checkout()
+        let review = session.text(for: .review(.comment))
+        let comment = session.text(for: .comment)
+        review.wrappedValue = "First line\nSecond line"
+        #expect(comment.wrappedValue == "First line\nSecond line")
+        comment.wrappedValue = "New first line\nNew second line"
+        #expect(review.wrappedValue == "New first line\nNew second line")
+    }
+
+    @Test func issue193TwoLineDraftsStayIndependent() throws {
+        let session = try checkout()
+        let first = PRComposerTarget.line(path: "src/checkout/CheckoutError.tsx", line: 7, side: .right)
+        let second = PRComposerTarget.line(path: "src/checkout/CheckoutError.tsx", line: 9, side: .right)
+        session.text(for: first).wrappedValue = "First\nSecond"
+        session.text(for: second).wrappedValue = "Third\nFourth"
+        session.discardText(for: second)
+        #expect(session.text(for: first).wrappedValue == "First\nSecond")
+        #expect(session.openText(for: second).wrappedValue == nil)
+    }
+
+    @Test func issue193MultilineDraftSurvivesReopeningItsBinding() throws {
+        let session = try checkout()
+        let text = "Retry 🛒\nTry again"
+        session.openText(for: .comment).wrappedValue = text
+        #expect(session.text(for: .comment).wrappedValue == text)
+    }
+
     /// "Try with sample PRs" from a paired environment: the samples' files go in their own folder, never the Worker's
     /// mirror, and leaving them clears their list settings from the preferences the list shares.
     @Test func theSamplesKeepTheirFilesApartAndLeaveNoListSettingBehind() throws {
