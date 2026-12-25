@@ -71,10 +71,10 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         let end = text(last)
         XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(end.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        let sameView = start.frame == end.frame
+        let sameView = start.label.contains(last) || (start.value as? String)?.contains(last) == true
         return dragAndCopy(
             point(start, 0.02, sameView ? 0.08 : 0.5),
-            point(end, 0.94, sameView ? 0.92 : 0.5),
+            point(sameView ? start : end, 0.94, sameView ? 0.92 : 0.5),
             name: name
         )
     }
@@ -156,7 +156,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         let answer = text("reuses the original cart")
         let copied = dragAndCopy(
             answer.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)),
-            answer.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.8)),
+            answer.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.95)),
             name: "Issue193-answer"
         )
         XCTAssertTrue(copied.contains("original cart"), copied)
@@ -210,8 +210,16 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         continueAfterFailure = true
         XCTAssertTrue(selectedTitle.contains("retry button"), selectedTitle)
         revealDescription()
-        let heading = text("Checkout recovery")
-        let selectedHeading = dragAndCopy(point(heading, 0.01), point(heading, 0.95), name: "Issue193-heading")
+        // The heading is exposed as a header on Mac. It starts over the body, beside the edit button.
+        let body = text("When a payment fails")
+        let edit = app.buttons["pr-edit-description"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: 5))
+        let headingOffset = CGVector(dx: 0, dy: edit.frame.midY - body.frame.midY)
+        let selectedHeading = dragAndCopy(
+            point(body, 0.005).withOffset(headingOffset),
+            point(body, 0.35).withOffset(headingOffset),
+            name: "Issue193-heading"
+        )
         XCTAssertTrue(selectedHeading.contains("Checkout"), selectedHeading)
         let blocks = acrossBlocks("When a payment fails", "The retry calls", name: "Issue193-description")
         XCTAssertTrue(blocks.contains("checkout now"), blocks)
