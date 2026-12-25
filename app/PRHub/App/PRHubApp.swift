@@ -29,12 +29,14 @@ struct PRHubApp: App {
         #endif
     }()
 
+    @State private var windowScheme = Self.fixtureColorScheme
+
     var body: some Scene {
         WindowGroup {
             Self.windowContent { PRHubRootView(environment: $0) }
                 // DESIGN.md's icon style, for every symbol in the app.
                 .symbolVariant(DesignTokens.iconVariant)
-                .preferredColorScheme(Self.fixtureColorScheme)
+                .preferredColorScheme(windowScheme)
             #if os(macOS)
                 // A link from outside (a PR handoff, a setup link, `prhub://settings`) goes to the PRs window that is
                 // open. Without this the Mac opened one more PRs window for every link.
@@ -49,6 +51,11 @@ struct PRHubApp: App {
             MacTextSizeCommands(store: Self.macTextSizeStore)
             MacHandednessCommands(store: Self.macTextSizeStore)
             MacPullRequestCommands()
+            #if DEBUG
+                if Self.screenshotEnvironment != nil {
+                    FixtureAppearanceCommands(scheme: $windowScheme)
+                }
+            #endif
         }
         #endif
         #if os(macOS)
