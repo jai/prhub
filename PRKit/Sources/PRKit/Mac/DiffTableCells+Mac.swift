@@ -247,8 +247,18 @@
 
     /// A file's header: it sticks to the top while its file scrolls, a click folds it, and the circle marks it viewed.
     final class DiffFileHeaderView: NSView, PinnedToWindow {
-        private let bar = NSView()
-        private let separator = NSView()
+        /// Resolve the colors while drawing in the window's appearance. A CGColor captured at
+        /// initialization keeps the old appearance when the path's label colors change.
+        private final class HeaderBar: NSView {
+            override func draw(_ dirtyRect: NSRect) {
+                NSColor.windowBackgroundColor.setFill()
+                dirtyRect.fill(using: .sourceOver)
+                NSColor.separatorColor.setFill()
+                NSRect(x: 0, y: 0, width: bounds.width, height: PRStyle.hairline).fill(using: .sourceOver)
+            }
+        }
+
+        private let bar = HeaderBar()
         private let chevron = NSImageView()
         private let path = NSTextField(labelWithString: "")
         private let rawPath: String
@@ -270,10 +280,6 @@
             showsWhole = file.showsWhole
             super.init(frame: .zero)
             menu = Self.menu(for: file, target: self)
-            bar.wantsLayer = true
-            bar.layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            separator.wantsLayer = true
-            separator.layer?.backgroundColor = NSColor.separatorColor.cgColor
             chevron.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
                 .withSymbolConfiguration(.init(pointSize: metrics.chevronSymbolSize, weight: .semibold))
             chevron.contentTintColor = .secondaryLabelColor
@@ -300,7 +306,7 @@
             viewed.target = self
             viewed.action = #selector(viewedClicked)
             viewed.setAccessibilityIdentifier("file-viewed-\(section)")
-            for view in [chevron, path, change, viewed, separator] {
+            for view in [chevron, path, change, viewed] {
                 bar.addSubview(view)
             }
             addSubview(bar)
@@ -338,7 +344,6 @@
         func pin(offsetX: CGFloat, width: CGFloat) {
             let height = metrics.fileHeaderHeight
             bar.frame = NSRect(x: offsetX, y: 0, width: width, height: height)
-            separator.frame = NSRect(x: 0, y: 0, width: width, height: PRStyle.hairline)
             let inset = Space.sm
             let chevronWidth = metrics.chevronSymbolSize + Space.xs
             let changeWidth = change.fittingSize.width
