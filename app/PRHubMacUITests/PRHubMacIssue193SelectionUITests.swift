@@ -148,7 +148,7 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertEqual(copySelection(), "Checkout")
         let dragged = dragAndCopy(
             point(check, 0).withOffset(CGVector(dx: 34, dy: 0)),
-            point(check, 0).withOffset(CGVector(dx: 135, dy: 0)),
+            point(check, 0).withOffset(CGVector(dx: 145, dy: 0)),
             name: "Issue193-check"
         )
         XCTAssertTrue(dragged.contains("regression"), dragged)
@@ -305,8 +305,11 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
     }
 
     func testIssue193RiskAcrossWrappedLines() {
-        openDiff()
+        // Opening a specific key line scrolls the navigator past the risk summary.
+        openPR()
+        app.buttons["pr-review-changes"].click()
         let risk = text("A retry can pay twice")
+        XCTAssertTrue(risk.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let copied = dragAndCopy(
             risk.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)),
             risk.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.75)),
