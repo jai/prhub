@@ -69,7 +69,16 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.click()
         app.typeKey("a", modifierFlags: .command)
-        app.typeText("first line\nsecond line\nthird line")
+        let fixture = "first line\nsecond line\nthird line"
+        let board = NSPasteboard.general
+        board.clearContents()
+        XCTAssertTrue(board.setString(fixture, forType: .string))
+        app.typeKey("v", modifierFlags: .command)
+        for _ in 0 ..< 30 {
+            if field.value as? String == fixture { break }
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
+        }
+        XCTAssertEqual(field.value as? String, fixture)
         let origin = field.coordinate(withNormalizedOffset: .zero)
         let copied = dragAndCopy(
             origin.withOffset(CGVector(dx: 3, dy: 9)),
@@ -93,9 +102,25 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertTrue(copied.contains("cached outcome"), copied)
     }
 
+    func testIssue193RiskAcrossWrappedLines() {
+        openDiff()
+        let risk = text("A retry can pay twice")
+        let copied = dragAndCopy(
+            risk.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.25)),
+            risk.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.75)),
+            name: "Issue193-risk"
+        )
+        XCTAssertTrue(copied.contains("pay twice"), copied)
+        XCTAssertTrue(copied.contains("ignore repeats"), copied)
+    }
+
     func testIssue193DescriptionAcrossWrappedLines() {
         openPR()
         let description = text("When a payment fails")
+        let page = app.scrollViews.containing(.staticText, identifier: "pr-description-heading").firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: 5))
+        page.scroll(byDeltaX: 0, deltaY: -650)
+        XCTAssertTrue(description.wait(for: \.isHittable, toEqual: true, timeout: 5))
         let copied = dragAndCopy(
             description.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.2)),
             description.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.8)),
