@@ -26,6 +26,50 @@
             )
         }
 
+        private func mouse(
+            _ type: NSEvent.EventType, clicks: Int = 1, modifiers: NSEvent.ModifierFlags = []
+        ) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                context: nil, eventNumber: 0, clickCount: clicks, pressure: 0
+            ))
+        }
+
+        @Test func issue193SecondClickCancelsThePendingRowAction() throws {
+            let row = PRRowClickObserver.RowView()
+            row.handle(try mouse(.leftMouseDown), inside: true)
+            row.handle(try mouse(.leftMouseUp), inside: true)
+            let action = try #require(row.pending)
+            #expect(!action.isCancelled)
+            row.handle(try mouse(.leftMouseDown, clicks: 2), inside: true)
+            #expect(action.isCancelled)
+            row.handle(try mouse(.leftMouseUp, clicks: 2), inside: true)
+            row.handle(try mouse(.leftMouseDown, clicks: 3), inside: true)
+            row.handle(try mouse(.leftMouseUp, clicks: 3), inside: true)
+            #expect(row.pending == nil)
+        }
+
+        @Test func issue193DragAndClearingClickLeaveTheRowIdle() throws {
+            let row = PRRowClickObserver.RowView()
+            let down = try mouse(.leftMouseDown)
+            let up = try mouse(.leftMouseUp)
+            row.handle(down, inside: true)
+            row.handle(try mouse(.leftMouseDragged), inside: true)
+            row.handle(up, inside: true)
+            #expect(row.pending == nil)
+            row.handle(down, inside: true)
+            row.handle(up, inside: true)
+            #expect(row.pending == nil)
+            row.handle(try mouse(.leftMouseDown, modifiers: .shift), inside: true)
+            row.handle(up, inside: true)
+            #expect(row.pending == nil)
+            row.handle(down, inside: false)
+            row.handle(down, inside: true)
+            row.handle(up, inside: true)
+            #expect(row.pending != nil)
+            row.stopMonitoring()
+        }
+
         @Test func issue193SelectAllIncludesBothFilesWithoutGitMetadata() throws {
             let diff = try checkout()
             diff.table.selectAll(nil)

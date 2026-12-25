@@ -22,7 +22,7 @@
         final class RowView: NSView {
             var action: (() -> Void)?
             private var monitor: Any?
-            private var pending: DispatchWorkItem?
+            private(set) var pending: DispatchWorkItem?
             private var pressed = false
             private var canActivate = false
             private var selecting = false
@@ -66,6 +66,12 @@
                 guard let window, event.window === window else {
                     return
                 }
+                let point = convert(event.locationInWindow, from: nil)
+                let inside = !isHiddenOrHasHiddenAncestor && visibleRect.contains(point)
+                handle(event, inside: inside)
+            }
+
+            func handle(_ event: NSEvent, inside: Bool) {
                 if event.type == .keyDown {
                     pending?.cancel()
                     if event.charactersIgnoringModifiers == "\u{1b}" {
@@ -73,16 +79,15 @@
                     }
                     return
                 }
-                let point = convert(event.locationInWindow, from: nil)
-                let inside = !isHiddenOrHasHiddenAncestor && visibleRect.contains(point)
                 switch event.type {
                 case .leftMouseDown:
                     pending?.cancel()
+                    pending = nil
                     let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
                     let extendsSelection = event.clickCount > 1 || modifiers.contains(.shift)
                     // SwiftUI can keep the selection inside its hosting view, without a field editor.
                     // Remember selection gestures until a click clears them, even in that case.
-                    let clearing = selecting || hasTextSelection
+                    let clearing = selecting || (inside && hasTextSelection)
                     pressed = inside
                     canActivate = !clearing && !extendsSelection && modifiers.isEmpty
                     selecting = inside && extendsSelection
