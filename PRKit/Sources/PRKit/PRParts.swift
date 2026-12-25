@@ -3,6 +3,15 @@ import PRKitDesign
 import SwiftUI
 
 extension View {
+    /// Keep the phone's tap and long-press actions on the same surfaces as before.
+    @ViewBuilder func macTextSelection() -> some View {
+        #if os(macOS)
+            textSelection(.enabled)
+        #else
+            self
+        #endif
+    }
+
     package func sidebarSurface(dividerEdge: Alignment = .trailing) -> some View {
         background {
             Color.groundPage
@@ -342,7 +351,7 @@ public struct InlineComposer: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             if let context {
                 Text(verbatim: context)
-                    .textSelection(.enabled)
+                    .macTextSelection()
                     .diffCodeFont()
                     .foregroundStyle(.secondary)
             }

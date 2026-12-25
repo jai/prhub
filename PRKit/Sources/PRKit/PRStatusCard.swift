@@ -156,7 +156,7 @@ struct PRStatusCard: View {
                     }
                     if !session.reviewerEditing.isShowing, let problem = session.reviewerEditing.problem {
                         Text(problem)
-                            .textSelection(.enabled)
+                            .macTextSelection()
                             .font(.appCaption)
                             .foregroundStyle(Color.toneBad)
                             .padding(.horizontal, PRStyle.inset)
@@ -194,12 +194,12 @@ struct PRStatusCard: View {
                 PRAvatar(author: .init(login: person.login, avatarUrl: person.avatarUrl))
             }
             Text(person.login)
-                .textSelection(.enabled)
+                .macTextSelection()
                 .font(.appCaption)
                 .lineLimit(1)
             Spacer(minLength: Space.xs)
             Text(state.text)
-                .textSelection(.enabled)
+                .macTextSelection()
                 .font(.appCaption)
                 .foregroundStyle(.secondary)
             Image(systemName: state.symbol)
@@ -376,7 +376,7 @@ struct PRStatusCard: View {
                 .foregroundStyle(color)
                 .frame(width: statusIconWidth)
             Text(text)
-                .textSelection(.enabled)
+                .macTextSelection()
                 .font(.appFootnote)
                 .fixedSize(horizontal: false, vertical: true)
         }

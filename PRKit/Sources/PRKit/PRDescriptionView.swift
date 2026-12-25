@@ -233,7 +233,7 @@ struct PRDescriptionView: View {
         VStack(alignment: .leading, spacing: compactViewport.isShortVertical ? Space.xs : Space.sm) {
             HStack(alignment: .top, spacing: Space.sm) {
                 Text(detail.title(session.title))
-                    .textSelection(.enabled)
+                    .macTextSelection()
                     .font(compactViewport.usesTightHorizontalChrome ? .appSubheadline.weight(.semibold) : .appTitle3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -331,7 +331,7 @@ struct PRDescriptionView: View {
         HStack(spacing: compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg) {
             if let heading {
                 Text((try? AttributedString(markdown: heading)) ?? AttributedString(heading))
-                    .textSelection(.enabled)
+                    .macTextSelection()
                     .font(.appFootnote.weight(.semibold))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityAddTraits(.isHeader)
