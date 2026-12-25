@@ -144,6 +144,19 @@ struct DiffTableEdgeTests {
             #expect(table.selectedCode(selection) == code)
         }
 
+        @Test func issue193GutterDragOnWrappedCodeKeepsTheEarlierVisualLines() throws {
+            let code = "    " + String(repeating: "value ", count: 20)
+            let document = DiffDocument(data: Data("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(code)\n".utf8))
+            let table = container(showing: document)
+            let cell = try #require(table.lineView(4) as? DiffLineView)
+            cell.frame.size = CGSize(width: 220, height: 160)
+            cell.layout()
+            let first = cell.offsets(at: CGPoint(x: 0, y: 5), clicks: 1)
+            let later = cell.offsets(at: CGPoint(x: 0, y: 55), clicks: 1)
+            #expect(first.lowerBound == 0)
+            #expect(later.lowerBound > 4)
+        }
+
         @Test func issue193SelectionDoesNotSurviveAChangedDiff() {
             let table = container(showing: diff(lines: 3))
             table.table.selectAll(nil)

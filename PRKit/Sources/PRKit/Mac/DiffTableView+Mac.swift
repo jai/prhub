@@ -507,8 +507,9 @@
                 initialWord = start ... end
             }
             let initial = initialWord ?? (start ... end)
-            let anchor = start < initial.lowerBound ? initial.upperBound : initial.lowerBound
-            selection = DiffSelection(anchor: anchor, head: end)
+            let backwards = start < initial.lowerBound
+            let anchor = backwards ? initial.upperBound : initial.lowerBound
+            selection = DiffSelection(anchor: anchor, head: backwards ? start : max(initial.upperBound, end))
             let dragged = trackDrag(from: initial, start: point, in: window)
             guard !dragged, !extend, event.clickCount == 1 else {
                 return
@@ -558,14 +559,15 @@
             }
             let offset = cell.offsets(at: cell.label.convert(point, from: self), clicks: 1).lowerBound
             let head = DiffPosition(row: index, offset: offset)
-            let anchor = head < initial.lowerBound ? initial.upperBound : initial.lowerBound
-            selection = DiffSelection(anchor: anchor, head: head)
+            let backwards = head < initial.lowerBound
+            let anchor = backwards ? initial.upperBound : initial.lowerBound
+            selection = DiffSelection(anchor: anchor, head: backwards ? head : max(head, initial.upperBound))
         }
 
         /// NSTableView reserves Select All for selectable rows. Route the shortcut to the code range while the
         /// table owns focus, leaving fields and other hosted views to their own responders.
         override func performKeyEquivalent(with event: NSEvent) -> Bool {
-            guard window?.firstResponder === self,
+            guard diff != nil, window?.firstResponder === self,
                   event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command,
                   event.charactersIgnoringModifiers == "a"
             else {

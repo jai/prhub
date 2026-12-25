@@ -86,7 +86,7 @@
             }
             let index = view.characterIndexForInsertion(at: point)
             if clicks == 1 {
-                let offset = point.x <= 2 ? 0 : min(index, code.length) + indent
+                let offset = index == 0 && point.x <= 2 ? 0 : min(index, code.length) + indent
                 return offset ..< offset
             }
             // A word is under the pointer, even on the right half of its last glyph. A caret rounds to the next gap.
