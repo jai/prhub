@@ -4,12 +4,7 @@
     "build": "366"
   },
   "public": {
-    "version": "0.61.1",
-    "build": "364"
-  },
-  "publicPending": {
     "version": "0.61.3",
-    "build": "366",
-    "state": "WAITING_FOR_BETA_REVIEW"
+    "build": "366"
   }
 }
