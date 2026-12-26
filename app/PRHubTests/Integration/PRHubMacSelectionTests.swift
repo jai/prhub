@@ -37,7 +37,9 @@
 
         /// Keep the activation check realistic without putting a test window on screen.
         private final class KeyWindow: NSWindow {
-            override var isKeyWindow: Bool { true }
+            override var isKeyWindow: Bool {
+                true
+            }
         }
 
         @Test func issue193AHitInTheBoundsAloneCannotActivateTheRow() throws {
