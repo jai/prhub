@@ -233,7 +233,7 @@ public struct PRAskStatusBar: View {
 
     public var body: some View {
         if let activity = kit.askActivityOnScreen {
-            PRSelectableAction { kit.openAskOnScreen() } label: {
+            Button { kit.openAskOnScreen() } label: {
                 HStack(spacing: Space.sm) {
                     PRAskStatusMark(phase: activity.phase, font: .appFootnote.weight(.semibold))
                     Text(activity.words)
@@ -306,7 +306,7 @@ struct PRAskLine: View {
 
     var body: some View {
         let words = activity.words(now: now)
-        PRSelectableAction(action: open) {
+        Button(action: open) {
             HStack(spacing: Space.sm) {
                 PRAskStatusMark(phase: activity.phase, font: .appCaption.weight(.semibold))
                     .frame(width: PrListGrid.state)

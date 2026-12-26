@@ -103,11 +103,7 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
     let macTextScale: Double
     @ViewBuilder let extras: () -> Extras
     @Environment(\.chatTheme) private var theme
-    #if os(macOS)
-        @State private var isSelectingWords = true
-    #else
-        private let isSelectingWords = false
-    #endif
+    @State private var isSelectingWords = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         !lhs.message.hasExtras && !rhs.message.hasExtras
@@ -165,14 +161,6 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
             .contextMenu { messageMenu }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("pr-ask-assistant-bubble")
-            #if os(macOS)
-                .overlay {
-                    if isSelectingWords {
-                        PRAskMessageMenu(copy: copyMessage, stop: toggleSelection)
-                            .accessibilityHidden(true)
-                    }
-                }
-            #endif
             captionLine
             if message.hasExtras {
                 extras()
@@ -219,25 +207,15 @@ private struct PRAskMessageRow<Extras: View>: View, Equatable {
     }
 
     @ViewBuilder private var messageMenu: some View {
-        Button("Copy", systemImage: AppIcon.copy.symbol, action: copyMessage)
+        Button("Copy", systemImage: AppIcon.copy.symbol) { Pasteboard.copy(message.text) }
             .accessibilityIdentifier("bubble-copy")
         #if os(macOS)
-            Button(
-                isSelectingWords ? "Stop Selecting" : "Select Text", systemImage: AppIcon.selectText.symbol, action: toggleSelection
-            )
+            Button(isSelectingWords ? "Stop Selecting" : "Select Text", systemImage: AppIcon.selectText.symbol) {
+                isSelectingWords.toggle()
+            }
             .accessibilityIdentifier("bubble-select")
         #endif
     }
-
-    private func copyMessage() {
-        Pasteboard.copy(message.text)
-    }
-
-    #if os(macOS)
-        private func toggleSelection() {
-            isSelectingWords.toggle()
-        }
-    #endif
 }
 
 /// Right-aligned layout for user questions: leaves a clean leading inset so user prompts read at a glance while

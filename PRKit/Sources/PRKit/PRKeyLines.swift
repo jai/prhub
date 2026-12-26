@@ -280,7 +280,7 @@ struct PRKeyLineRow: View {
                     controls
                 }
             }
-            PRSelectableAction(action: show) {
+            Button(action: show) {
                 VStack(alignment: .leading, spacing: Space.xs) {
                     Text(verbatim: "\(item.path):\(item.line)")
                         .font(.appCaption.monospaced())
