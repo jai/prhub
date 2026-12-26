@@ -94,6 +94,7 @@
       "include": [
         "app/Tools/**/*.test.mjs",
         "release/*.test.mjs",
+        "scripts/swiftlint.test.mjs",
         "scripts/test_*.py"
       ]
     }
