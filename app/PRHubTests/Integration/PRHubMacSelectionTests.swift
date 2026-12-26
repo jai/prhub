@@ -27,31 +27,119 @@
         }
 
         private func mouse(
-            _ type: NSEvent.EventType, clicks: Int = 1, modifiers: NSEvent.ModifierFlags = []
+            _ type: NSEvent.EventType, clicks: Int = 1, modifiers: NSEvent.ModifierFlags = [], location: NSPoint = .zero
         ) throws -> NSEvent {
             try #require(NSEvent.mouseEvent(
-                with: type, location: .zero, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
+                with: type, location: location, modifierFlags: modifiers, timestamp: 0, windowNumber: 0,
                 context: nil, eventNumber: 0, clickCount: clicks, pressure: 0
             ))
         }
 
-        @Test func issue193AHitInTheBoundsAloneCannotActivateTheRow() throws {
-            let row = PRRowClickObserver.RowView()
-            try row.handle(mouse(.leftMouseDown), inside: true)
-            try row.handle(mouse(.leftMouseUp), inside: true)
-            #expect(row.pending == nil)
+        /// Keep the activation check realistic without putting a test window on screen.
+        private final class KeyWindow: NSWindow {
+            override var isKeyWindow: Bool { true }
         }
 
-        @Test func issue193KeyboardActivatesTheRowOnlyForUnmodifiedSpaceAndReturn() throws {
+        @Test func issue193AHitInTheBoundsAloneCannotActivateTheRow() throws {
             let row = PRRowClickObserver.RowView()
+            let down = try mouse(.leftMouseDown)
+            let up = try mouse(.leftMouseUp)
+            row.handle(down, inside: true)
+            row.handle(up, inside: true)
+            #expect(row.pending == nil)
+            // Even a tap reported by SwiftUI cannot activate a row whose press ended outside it.
+            row.handle(down, inside: true)
+            row.handle(up, inside: false)
+            row.tap()
+            #expect(row.pending == nil)
+            // The same press with an actual tap on the row must schedule the action.
+            row.handle(down, inside: true)
+            row.handle(up, inside: true)
+            row.tap()
+            #expect(row.pending != nil)
+            row.stopMonitoring()
+        }
+
+        @Test func issue193MouseWobbleKeepsTheClickAndComposerFocus() throws {
+            _ = NSApplication.shared
+            let window = KeyWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 100),
+                styleMask: [.titled], backing: .buffered, defer: false
+            )
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let field = NSTextField(frame: NSRect(x: 0, y: 50, width: 300, height: 30))
+            let row = PRRowClickObserver.RowView(frame: NSRect(x: 0, y: 0, width: 300, height: 30))
+            window.contentView?.addSubview(field)
+            window.contentView?.addSubview(row)
+            #expect(window.makeFirstResponder(field))
+            let editor = try #require(window.firstResponder)
             var actions = 0
             row.action = { actions += 1 }
+            let origin = NSPoint(x: 40, y: 10)
+            let down = try mouse(.leftMouseDown, location: origin)
+            let up = try mouse(.leftMouseUp, location: origin)
+            row.handle(down, inside: true)
+            try row.handle(mouse(.leftMouseDragged, location: NSPoint(x: 41, y: 10)), inside: true)
+            row.handle(up, inside: true)
+            row.tap()
+            let first = try #require(row.pending)
+            first.perform()
+            first.cancel()
+            #expect(actions == 1)
+            #expect(window.firstResponder === editor)
+            row.handle(down, inside: true)
+            row.handle(up, inside: true)
+            row.tap()
+            let second = try #require(row.pending)
+            second.perform()
+            second.cancel()
+            #expect(actions == 2)
+            #expect(window.firstResponder === editor)
+            row.handle(down, inside: true)
+            try row.handle(mouse(.leftMouseDragged, location: NSPoint(x: 46, y: 18)), inside: true)
+            row.handle(up, inside: true)
+            row.tap()
+            #expect(row.pending == nil)
+            #expect(actions == 2)
+            row.stopMonitoring()
+        }
+
+        @Test func issue193TabReachesTheRowOnlyWithFullKeyboardAccess() throws {
+            _ = NSApplication.shared
+            let window = KeyWindow(
+                contentRect: NSRect(x: 0, y: 0, width: 300, height: 100),
+                styleMask: [.titled], backing: .buffered, defer: false
+            )
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let field = NSTextField(frame: NSRect(x: 0, y: 50, width: 300, height: 30))
+            let row = PRRowClickObserver.RowView(frame: NSRect(x: 0, y: 0, width: 300, height: 30))
+            window.contentView?.addSubview(field)
+            window.contentView?.addSubview(row)
+            window.autorecalculatesKeyViewLoop = false
+            field.nextKeyView = row
+            row.nextKeyView = field
+            #expect(row.canBecomeKeyView == NSApp.isFullKeyboardAccessEnabled)
+            row.fullKeyboardAccess = { false }
+            #expect(!row.canBecomeKeyView)
+            row.fullKeyboardAccess = { true }
+            #expect(row.canBecomeKeyView)
+            var actions = 0
+            row.action = { actions += 1 }
+            #expect(window.makeFirstResponder(field))
+            let tab = try #require(NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                context: nil, characters: "\t", charactersIgnoringModifiers: "\t", isARepeat: false, keyCode: 48
+            ))
+            window.sendEvent(tab)
+            try #require(window.firstResponder === row)
             for key in [" ", "\r"] {
                 let event = try #require(NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0,
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
                     context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 0
                 ))
-                row.keyDown(with: event)
+                window.sendEvent(event)
             }
             #expect(actions == 2)
         }
@@ -78,7 +166,7 @@
             let down = try mouse(.leftMouseDown)
             let up = try mouse(.leftMouseUp)
             row.handle(down, inside: true)
-            try row.handle(mouse(.leftMouseDragged), inside: true)
+            try row.handle(mouse(.leftMouseDragged, location: NSPoint(x: 3, y: 0)), inside: true)
             row.handle(up, inside: true)
             row.tap()
             #expect(row.pending == nil)

@@ -24,7 +24,7 @@
             var action: (() -> Void)?
             private var monitor: Any?
             private(set) var pending: DispatchWorkItem?
-            private var pressed = false
+            private var pressOrigin: NSPoint?
             private var canActivate = false
             private var selecting = false
 
@@ -38,6 +38,12 @@
             /// Use AppKit's key view loop so focusing a row does not scroll the SwiftUI page.
             override var acceptsFirstResponder: Bool {
                 !isHiddenOrHasHiddenAncestor
+            }
+
+            var fullKeyboardAccess: () -> Bool = { NSApp?.isFullKeyboardAccessEnabled == true }
+
+            override var canBecomeKeyView: Bool {
+                fullKeyboardAccess() && super.canBecomeKeyView
             }
 
             override var focusRingMaskBounds: NSRect {
@@ -88,7 +94,7 @@
                     self.monitor = nil
                 }
                 pending?.cancel()
-                pressed = false
+                pressOrigin = nil
                 selecting = false
             }
 
@@ -101,15 +107,14 @@
             /// Only a tap delivered to this SwiftUI label may activate it. AppKit's view
             /// bounds alone can overlap another control, such as the chat bar over a scroller.
             func tap() {
-                guard pressed, canActivate else {
+                guard pressOrigin != nil, canActivate else {
                     return
                 }
-                pressed = false
+                pressOrigin = nil
                 let work = DispatchWorkItem { [weak self] in
                     guard let self, self.window?.isKeyWindow == true, !self.isHiddenOrHasHiddenAncestor else {
                         return
                     }
-                    self.window?.makeFirstResponder(self)
                     self.action?()
                 }
                 pending = work
@@ -133,17 +138,22 @@
                     // SwiftUI can keep the selection inside its hosting view, without a field editor.
                     // Remember selection gestures until a click clears them, even in that case.
                     let clearing = selecting || (inside && hasTextSelection)
-                    pressed = inside
+                    pressOrigin = inside ? event.locationInWindow : nil
                     canActivate = !clearing && !extendsSelection && modifiers.isEmpty
                     selecting = inside && extendsSelection
                 case .leftMouseDragged:
-                    if pressed {
+                    // Match the diff's drag threshold, measured from the original press.
+                    if let origin = pressOrigin {
+                        let point = event.locationInWindow
+                        guard hypot(point.x - origin.x, point.y - origin.y) >= 3 else {
+                            return
+                        }
                         selecting = true
-                        pressed = false
+                        pressOrigin = nil
                     }
                 case .leftMouseUp:
                     if !inside {
-                        pressed = false
+                        pressOrigin = nil
                     }
                 default:
                     break

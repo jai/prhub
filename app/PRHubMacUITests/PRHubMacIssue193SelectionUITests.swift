@@ -126,10 +126,24 @@ final class PRHubMacIssue193SelectionUITests: PRHubMacUITestCase {
         XCTAssertEqual(header.value as? String, "collapsed", "Clearing the selection must not open the fold")
         word.click()
         expectValue("open", of: header)
-        app.typeKey(.space, modifierFlags: [])
-        expectValue("collapsed", of: header)
-        app.typeKey(.return, modifierFlags: [])
+    }
+
+    func testIssue193ClickingAFoldKeepsTheReviewComposerFocused() {
+        openPR()
+        app.buttons["pr-review-comment"].click()
+        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.click()
+        app.typeKey("a", modifierFlags: [])
+        expectValue("a", of: field)
+        let page = app.scrollViews.containing(.button, identifier: "pr-review-changes").firstMatch
+        page.scroll(byDeltaX: 0, deltaY: -page.frame.height * 1.3)
+        let header = app.buttons["checks-header"]
+        XCTAssertTrue(header.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        point(header, 0.8).click()
         expectValue("open", of: header)
+        app.typeKey("b", modifierFlags: [])
+        expectValue("ab", of: field)
     }
 
     func testIssue193SelectingCheckNameDoesNotOpenItsURL() {
