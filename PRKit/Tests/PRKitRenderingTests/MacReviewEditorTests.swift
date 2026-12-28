@@ -24,6 +24,12 @@
             }
         }
 
+        private final class Control: NSView {
+            override var acceptsFirstResponder: Bool {
+                true
+            }
+        }
+
         private struct Editor: View {
             @Bindable var draft: Draft
 
@@ -34,8 +40,8 @@
 
         private func withEditor(
             focus: Bool = true,
-            _ body: (NSTextView, Draft, DrawnWindow) throws -> Void
-        ) throws {
+            _ body: @MainActor (NSTextView, Draft, DrawnWindow) async throws -> Void
+        ) async throws {
             let draft = Draft()
             let suite = "MacReviewEditorTests.\(UUID().uuidString)"
             let defaults = try #require(UserDefaults(suiteName: suite))
@@ -49,20 +55,45 @@
             if focus {
                 #expect(window.window.makeFirstResponder(editor))
             }
-            try body(editor, draft, window)
+            try await body(editor, draft, window)
         }
 
-        @Test func openingAnEmptyReviewPlacesTheCaretWithoutAClick() throws {
-            try withEditor(focus: false) { editor, draft, window in
+        @Test func openingAnEmptyReviewPlacesTheCaretWithoutAClick() async throws {
+            try await withEditor(focus: false) { editor, draft, window in
                 #expect(window.window.firstResponder === editor)
+                #expect(!draft.focused)
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
                 #expect(draft.focused)
                 #expect(window.window.makeFirstResponder(nil))
                 #expect(!draft.focused)
             }
         }
 
-        @Test func aWheelNotchScrollsOneLineOrReachesThePage() throws {
-            try withEditor { editor, _, window in
+        @Test func tabAndBacktabMoveBetweenControlsWithoutEditingTheDraft() async throws {
+            try await withEditor { editor, draft, window in
+                let previous = Control(frame: CGRect(x: 0, y: 0, width: 10, height: 10))
+                let next = Control(frame: CGRect(x: 20, y: 0, width: 10, height: 10))
+                let content = try #require(window.window.contentView)
+                content.addSubview(previous)
+                content.addSubview(next)
+                window.window.autorecalculatesKeyViewLoop = false
+                previous.nextKeyView = editor
+                editor.nextKeyView = next
+                next.nextKeyView = previous
+                editor.insertTab(nil)
+                #expect(window.window.firstResponder === next)
+                #expect(draft.words.isEmpty)
+                #expect(window.window.makeFirstResponder(editor))
+                editor.insertBacktab(nil)
+                #expect(window.window.firstResponder === previous)
+                #expect(draft.words.isEmpty)
+            }
+        }
+
+        @Test func aWheelNotchScrollsOneLineOrReachesThePage() async throws {
+            try await withEditor { editor, _, window in
                 let scroll = try #require(editor.enclosingScrollView as? ReviewScrollView)
                 let page = Page()
                 scroll.nextResponder = page
@@ -84,8 +115,8 @@
             }
         }
 
-        @Test func updatesKeepTheCaretAndRoundTripEdits() throws {
-            try withEditor { editor, draft, window in
+        @Test func updatesKeepTheCaretAndRoundTripEdits() async throws {
+            try await withEditor { editor, draft, window in
                 let selection = NSRange(location: NSNotFound, length: 0)
                 editor.insertText("Before after", replacementRange: selection)
                 editor.setSelectedRange(NSRange(location: 7, length: 0))
@@ -103,8 +134,8 @@
             }
         }
 
-        @Test func emptyReviewHidesThePlaceholderDuringComposition() throws {
-            try withEditor { editor, draft, _ in
+        @Test func emptyReviewHidesThePlaceholderDuringComposition() async throws {
+            try await withEditor { editor, draft, _ in
                 let selection = NSRange(location: NSNotFound, length: 0)
                 editor.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
                 #expect(draft.composing)
@@ -115,8 +146,8 @@
             }
         }
 
-        @Test func markedTextStaysLocalUntilCommitted() throws {
-            try withEditor { editor, draft, window in
+        @Test func markedTextStaysLocalUntilCommitted() async throws {
+            try await withEditor { editor, draft, window in
                 let selection = NSRange(location: NSNotFound, length: 0)
                 editor.insertText("Before ", replacementRange: selection)
                 #expect(draft.words == "Before ")
@@ -133,8 +164,8 @@
             }
         }
 
-        @Test func pasteUsesPlainTextAndUndoRestoresTheDraft() throws {
-            try withEditor { editor, draft, _ in
+        @Test func pasteUsesPlainTextAndUndoRestoresTheDraft() async throws {
+            try await withEditor { editor, draft, _ in
                 let board = NSPasteboard.withUniqueName()
                 defer { board.releaseGlobally() }
                 let text = "Plain review\nSecond line"
@@ -154,8 +185,8 @@
             }
         }
 
-        @Test func nativeEditorUsesScaledTypeAndAccessibility() throws {
-            try withEditor { editor, _, window in
+        @Test func nativeEditorUsesScaledTypeAndAccessibility() async throws {
+            try await withEditor { editor, _, window in
                 #expect(editor.accessibilityIdentifier() == "inline-composer-field")
                 #expect(editor.accessibilityLabel() == "Say something")
                 #expect(editor.font?.pointSize == MacTextSize.points(.footnote, scale: 1.35))

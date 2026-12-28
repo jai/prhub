@@ -85,7 +85,11 @@
 
         override func becomeFirstResponder() -> Bool {
             guard super.becomeFirstResponder() else { return false }
-            (delegate as? ReviewScrollView)?.focused?.wrappedValue = true
+            // The first focus arrives while SwiftUI is attaching the view. Publish it after layout.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, window?.firstResponder === self else { return }
+                (delegate as? ReviewScrollView)?.focused?.wrappedValue = true
+            }
             return true
         }
 
@@ -95,6 +99,14 @@
             guard super.resignFirstResponder() else { return false }
             (delegate as? ReviewScrollView)?.focused?.wrappedValue = false
             return true
+        }
+
+        override func insertTab(_ sender: Any?) {
+            window?.selectNextKeyView(sender)
+        }
+
+        override func insertBacktab(_ sender: Any?) {
+            window?.selectPreviousKeyView(sender)
         }
 
         override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
