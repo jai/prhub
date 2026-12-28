@@ -65,12 +65,16 @@ struct PRDescriptionView: View {
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                     reveal(in: proxy)
                 }
+                // The next opening must be measured even when it has the same height and no keyboard.
                 .onChange(of: action) {
-                    Task { @MainActor in reveal(in: proxy) }
+                    if action == nil {
+                        boxHeight = 0
+                    }
                 }
                 // A box grows downwards with each line typed, under the keyboard, Post and all (the bug bash's
                 // keyboard bug, 2026-11-10; 13 pt under on an iPhone in the test's picture). It is brought back whole.
                 .onChange(of: boxHeight) {
+                    guard boxHeight > 0 else { return }
                     Task { @MainActor in reveal(in: proxy) }
                 }
             #endif
@@ -104,7 +108,9 @@ struct PRDescriptionView: View {
     private func reveal(in proxy: ScrollViewProxy) {
         withAnimation(AppMotion.fold) {
             if action != nil {
-                proxy.scrollTo(Self.reviewBox, anchor: .bottom)
+                // Aligning to the bottom before the keyboard arrives can scroll away from the
+                // review, then back again. Only move far enough to expose the whole box.
+                proxy.scrollTo(Self.reviewBox)
             } else if session.openText(for: .description).wrappedValue != nil {
                 proxy.scrollTo(Self.descriptionEditor, anchor: .bottom)
             }
