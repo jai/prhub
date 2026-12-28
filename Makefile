@@ -32,8 +32,8 @@ ACTIONLINT  := $(X) actionlint@1.7.12 -- actionlint
 SHELLCHECK  := $(X) shellcheck@0.11.0 -- shellcheck
 GITLEAKS    := $(X) gitleaks@8.30.1 -- gitleaks dir --config .gitleaks.toml --no-banner --redact
 SWIFTFORMAT := $(X) swiftformat@0.64.7 -- swiftformat
-SWIFTLINT   := $(X) swiftlint@0.65.1 -- swiftlint
 APPLE_LINT  := $(X) node@24 -- node scripts/apple-lint.mjs
+SWIFTLINT   := $(APPLE_LINT) --check-swiftlint && $(X) swiftlint@0.65.1 -- swiftlint
 XCODEGEN    := $(X) xcodegen@2.46.0 -- xcodegen
 OXFMT       := npx --yes oxfmt@0.78.0
 # worker/ has oxlint and its type-aware plugin as dev dependencies; agent/ has no dev dependencies, so it gets the same
@@ -77,6 +77,7 @@ lint-ios:
 lint-prkit:
 	$(SWIFTFORMAT) PRKit Package.swift --lint
 	$(SWIFTLINT) lint --strict --quiet PRKit
+	$(X) node@24 -- node --test scripts/swiftlint.test.mjs
 	node app/Tools/design/type-check.mjs --scope prkit
 	node --test app/Tools/design/type-check.test.mjs
 	$(APPLE_LINT)
