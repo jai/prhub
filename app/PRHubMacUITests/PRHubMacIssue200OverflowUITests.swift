@@ -105,7 +105,7 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
         XCTAssertTrue(field.waitForNonExistence(timeout: 5))
         let count = app.staticTexts["pr-fixture-review-submissions"].firstMatch
         XCTAssertTrue(count.waitForExistence(timeout: 5))
-        XCTAssertEqual(count.label, "1", "Exactly one review reached the fixture")
+        XCTAssertEqual(count.value as? String, "1", "Exactly one review reached the fixture")
     }
 
     private func picture(_ name: String) {
