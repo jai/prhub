@@ -172,6 +172,11 @@ struct PRReviewActions: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             PRPendingComments(session: session)
             PRReviewBar(isAuthor: isAuthor, yourReview: session.yourReview) { next in
+                #if DEBUG && os(iOS)
+                    if action == nil {
+                        ReviewMotionProbe.shared.begin(next.title)
+                    }
+                #endif
                 withAnimation(AppMotion.fold) { action = action == next ? nil : next }
             }
             if showsNotice, let notice = session.notice {

@@ -1,0 +1,12 @@
+{
+  "maxVisibleRowMovementPt": 2,
+  "maxButtonOverlapPt": 0,
+  "reviewSequence": [
+    "request-changes",
+    "request-changes",
+    "approve",
+    "comment"
+  ],
+  "minimumPairedIterations": 5,
+  "consecutiveDays": 2
+}
