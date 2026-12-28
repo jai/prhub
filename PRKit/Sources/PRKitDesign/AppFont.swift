@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(iOS)
     import UIKit
+#elseif os(macOS)
+    import AppKit
 #endif
 
 /// The app's text styles, from DESIGN.md's `typography` (DesignTokens): one family, and a size and weight per style.
@@ -161,6 +163,15 @@ public extension Font {
         /// `style`'s Mac size at `scale`.
         public static func points(_ style: Font.TextStyle, scale: Double) -> CGFloat {
             (DesignTokens.macStyles[style]?.size ?? 14) * scale
+        }
+
+        /// Native AppKit controls use the same type scale as their SwiftUI labels.
+        public static func nativeFont(_ style: Font.TextStyle, scale: Double) -> NSFont {
+            let size = points(style, scale: scale)
+            if let family = DesignTokens.fontFamily, let font = NSFont(name: family, size: size) {
+                return font
+            }
+            return NSFont.systemFont(ofSize: size)
         }
 
         /// For what is sized beside the text in iPhone points (an avatar, a mark): the Mac's body over the iPhone's, times

@@ -50,6 +50,8 @@ public struct PRSampleSet: Sendable {
     }
 
     public var reviewGeneration: [PullRequestRef: ReviewGeneration] = [:]
+    /// A UI fixture can expose the number of review submissions, including ones superseded before they land.
+    public var countReviewSubmissions = false
     /// How long a review sent from its box takes to answer, as a Worker's would: long enough to see it go.
     public var reviewDelay = Duration.milliseconds(900)
     /// A fixture can control when the review answers instead of using a clock.

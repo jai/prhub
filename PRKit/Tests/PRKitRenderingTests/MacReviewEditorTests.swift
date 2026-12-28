@@ -1,0 +1,171 @@
+#if os(macOS)
+    import AppKit
+    @testable import PRKit
+    import PRKitDesign
+    import SwiftUI
+    import Testing
+
+    /// Exercise AppKit's input client in a private, offscreen hosting window.
+    @MainActor
+    @Suite(.serialized)
+    struct MacReviewEditorTests {
+        @Observable final class Draft {
+            var words = ""
+            var label = "Say something"
+            var focused = false
+            var composing = false
+        }
+
+        private final class Page: NSResponder {
+            var wheelEvents = 0
+
+            override func scrollWheel(with _: NSEvent) {
+                wheelEvents += 1
+            }
+        }
+
+        private struct Editor: View {
+            @Bindable var draft: Draft
+
+            var body: some View {
+                MacReviewEditor(text: $draft.words, focused: $draft.focused, composing: $draft.composing, placeholder: draft.label)
+            }
+        }
+
+        private func withEditor(
+            focus: Bool = true,
+            _ body: (NSTextView, Draft, DrawnWindow) throws -> Void
+        ) throws {
+            let draft = Draft()
+            let suite = "MacReviewEditorTests.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            defaults.set(1.35, forKey: MacTextSize.key)
+            let view = Editor(draft: draft).defaultAppStorage(defaults)
+            let window = try DrawnWindow(view, size: CGSize(width: 320, height: 150), in: .dark)
+            defer { window.close() }
+            let scroll = try #require(window.scrollViews().compactMap { $0 as? ReviewScrollView }.first)
+            let editor = try #require(scroll.documentView as? NSTextView)
+            if focus {
+                #expect(window.window.makeFirstResponder(editor))
+            }
+            try body(editor, draft, window)
+        }
+
+        @Test func openingAnEmptyReviewPlacesTheCaretWithoutAClick() throws {
+            try withEditor(focus: false) { editor, draft, window in
+                #expect(window.window.firstResponder === editor)
+                #expect(draft.focused)
+                #expect(window.window.makeFirstResponder(nil))
+                #expect(!draft.focused)
+            }
+        }
+
+        @Test func aWheelNotchScrollsOneLineOrReachesThePage() throws {
+            try withEditor { editor, _, window in
+                let scroll = try #require(editor.enclosingScrollView as? ReviewScrollView)
+                let page = Page()
+                scroll.nextResponder = page
+                let event = try #require(CGEvent(
+                    scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: -1, wheel2: 0, wheel3: 0
+                ))
+                let wheel = try #require(NSEvent(cgEvent: event))
+                #expect(!wheel.hasPreciseScrollingDeltas)
+                scroll.scrollWheel(with: wheel)
+                #expect(page.wheelEvents == 1)
+                let text = String(repeating: "Review\n", count: 30)
+                editor.insertText(text, replacementRange: NSRange(location: NSNotFound, length: 0))
+                window.window.contentView?.layoutSubtreeIfNeeded()
+                scroll.contentView.scroll(to: .zero)
+                scroll.scrollWheel(with: wheel)
+                let font = try #require(editor.font)
+                #expect(scroll.contentView.bounds.minY == NSLayoutManager().defaultLineHeight(for: font))
+                #expect(page.wheelEvents == 1)
+            }
+        }
+
+        @Test func updatesKeepTheCaretAndRoundTripEdits() throws {
+            try withEditor { editor, draft, window in
+                let selection = NSRange(location: NSNotFound, length: 0)
+                editor.insertText("Before after", replacementRange: selection)
+                editor.setSelectedRange(NSRange(location: 7, length: 0))
+                draft.label = "Add a note"
+                window.window.contentView?.layoutSubtreeIfNeeded()
+                #expect(editor.accessibilityLabel() == "Add a note")
+                #expect(editor.selectedRange().location == 7)
+                editor.insertText("and ", replacementRange: selection)
+                #expect(draft.words == "Before and after")
+                window.window.contentView?.layoutSubtreeIfNeeded()
+                #expect(editor.selectedRange().location == 11)
+                draft.words = "Restored review"
+                window.window.contentView?.layoutSubtreeIfNeeded()
+                #expect(editor.string == draft.words)
+            }
+        }
+
+        @Test func emptyReviewHidesThePlaceholderDuringComposition() throws {
+            try withEditor { editor, draft, _ in
+                let selection = NSRange(location: NSNotFound, length: 0)
+                editor.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
+                #expect(draft.composing)
+                #expect(draft.words.isEmpty)
+                editor.insertText("仮名", replacementRange: selection)
+                #expect(!draft.composing)
+                #expect(draft.words == "仮名")
+            }
+        }
+
+        @Test func markedTextStaysLocalUntilCommitted() throws {
+            try withEditor { editor, draft, window in
+                let selection = NSRange(location: NSNotFound, length: 0)
+                editor.insertText("Before ", replacementRange: selection)
+                #expect(draft.words == "Before ")
+                editor.setMarkedText("かな", selectedRange: NSRange(location: 2, length: 0), replacementRange: selection)
+                draft.label = "Add a note"
+                window.window.contentView?.layoutSubtreeIfNeeded()
+                #expect(editor.accessibilityLabel() == "Add a note")
+                #expect(editor.hasMarkedText())
+                #expect(draft.words == "Before ")
+                editor.insertText("仮名", replacementRange: selection)
+                #expect(!editor.hasMarkedText())
+                #expect(draft.words == "Before 仮名")
+                #expect(editor.selectedRange().location == draft.words.utf16.count)
+            }
+        }
+
+        @Test func pasteUsesPlainTextAndUndoRestoresTheDraft() throws {
+            try withEditor { editor, draft, _ in
+                let board = NSPasteboard.withUniqueName()
+                defer { board.releaseGlobally() }
+                let text = "Plain review\nSecond line"
+                let styled = NSAttributedString(string: text, attributes: [.foregroundColor: NSColor.red])
+                let range = NSRange(location: 0, length: styled.length)
+                let rich = try #require(styled.rtf(from: range, documentAttributes: [:]))
+                #expect(board.setData(rich, forType: .rtf))
+                #expect(board.setString(text, forType: .string))
+                #expect(editor.readSelection(from: board))
+                #expect(draft.words == text)
+                #expect(editor.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor != .red)
+                let undo = try #require(editor.undoManager)
+                undo.undo()
+                #expect(draft.words.isEmpty)
+                undo.redo()
+                #expect(draft.words == text)
+            }
+        }
+
+        @Test func nativeEditorUsesScaledTypeAndAccessibility() throws {
+            try withEditor { editor, _, window in
+                #expect(editor.accessibilityIdentifier() == "inline-composer-field")
+                #expect(editor.accessibilityLabel() == "Say something")
+                #expect(editor.font?.pointSize == MacTextSize.points(.footnote, scale: 1.35))
+                #expect(editor.isContinuousSpellCheckingEnabled)
+                #expect(editor.allowsUndo)
+                #expect(!editor.isRichText)
+                #expect(!editor.drawsBackground)
+                #expect(window.window.appearance?.name == .darkAqua)
+                #expect(editor.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+            }
+        }
+    }
+#endif

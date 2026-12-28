@@ -67,6 +67,10 @@ private struct PRReviewToastBox: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentTransition(.opacity)
                 .accessibilityIdentifier("pr-review-toast-words")
+            if model.samples?.countReviewSubmissions == true {
+                Text(verbatim: "\(model.reviewControl.fixtureSubmissions)")
+                    .accessibilityIdentifier("pr-fixture-review-submissions")
+            }
             if case .failed = toast.phase {
                 Button("Retry") { model.retryReview() }
                     .buttonStyle(PRButtonStyle(.secondary))

@@ -13,6 +13,7 @@ struct PRDiffPage: View {
     /// What the review bar opened, while its box is open.
     @State private var reviewAction: PRReviewAction?
     @State private var containerWidth: CGFloat = 0
+    @State private var reviewViewport: CGFloat = .greatestFiniteMagnitude
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
@@ -40,6 +41,17 @@ struct PRDiffPage: View {
                 Divider()
                     .ignoresSafeArea()
                 navigatorColumn(edge: .trailing)
+            }
+        }
+        .background {
+            // The diff uses a native table. Measure the same scroll viewport as the description
+            // behind the table, without changing its scrolling or the bottom bar's safe area.
+            if reviewAction != nil {
+                ScrollView { Color.clear }
+                    .onReviewViewportChange { reviewViewport = $0 }
+                    .scrollDisabled(true)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
         .onGeometryChange(for: PanelGeometry.self) { [isRegularWidth, prefersColumn] proxy in
@@ -175,7 +187,9 @@ struct PRDiffPage: View {
                 // A review sent from the diff is the end of the PR: back to the list, where the toast follows
                 // it (Jai's feedback, build 305).
                 PRReviewComposer(
-                    session: session, action: reviewAction, sent: { opener?.stack.leaveDiff() },
+                    session: session, action: reviewAction,
+                    heightLimit: reviewViewport - Space.sm - Space.md,
+                    sent: { opener?.stack.leaveDiff() },
                     close: { closeReview() }
                 )
                 .bottomStrip()

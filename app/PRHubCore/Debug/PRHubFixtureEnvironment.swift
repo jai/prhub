@@ -26,6 +26,7 @@
     ///   `PRHubReviewResponse` in the launch environment holds the review until the test posts that Darwin notification.
     ///   With `-PRHubSlowReview` a review takes 10 seconds to land, so a UI test still finds its toast after a navigation,
     ///   and its toast then stays, so the test reads what it says however slowly it looks;
+    ///   with `-PRHubCountReviewSubmissions` the toast includes the fixture’s total number of submit calls;
     ///   with `-PRHubPendingAddRefused` a pending comment added on a line is refused, as GitHub refuses one on a line
     ///   outside the diff, so a UI test can show a failed one;
     ///   with `-PRHubReviewGeneration pending|failed`, the checkout PR has a pending or failed background AI review;
@@ -167,6 +168,7 @@
                     samples.reviewDwell = .seconds(3600)
                 }
             #endif
+            samples.countReviewSubmissions = arguments.contains("-PRHubCountReviewSubmissions")
             if arguments.contains("-PRHubSlowReview") {
                 samples.reviewDelay = .seconds(10)
                 samples.reviewDwell = .seconds(3600)

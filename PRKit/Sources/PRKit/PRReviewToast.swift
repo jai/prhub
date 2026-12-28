@@ -218,6 +218,7 @@ struct PRReviewContext {
 /// Runtime task handles, timeouts, and scene-phase state for `PRReviewToast` submissions.
 @MainActor
 final class PRReviewControl {
+    var fixtureSubmissions = 0
     var scenePhase = ScenePhase.active
     var didEnterBackground = false
     var sendTask: Task<Void, Never>?
@@ -284,6 +285,9 @@ extension PRsModel {
         _ write: PRWrite, context: PRReviewContext,
         settle: @escaping @MainActor (PRReviewToast.Phase, PullRequestDetail?) -> Void
     ) -> Task<Void, Never> {
+        if samples?.countReviewSubmissions == true {
+            reviewControl.fixtureSubmissions += 1
+        }
         reviewControl.cancelAll()
         let toast = PRReviewToast(
             ref: context.ref, write: write, drafts: context.drafts, head: context.head, answer: context.answer,

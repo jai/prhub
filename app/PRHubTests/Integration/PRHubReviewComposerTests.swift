@@ -1,0 +1,87 @@
+import AppKit
+import Foundation
+@testable import PRHubCore
+@testable import PRKit
+import PRKitCore
+import SwiftUI
+import Testing
+
+/// Measure the actual review composer in a host at two window heights, using the same session for all three actions.
+@MainActor
+struct PRHubReviewComposerTests {
+    private let resources = IntegrationResources()
+
+    private func session() -> PRSession {
+        let worker = StandInWorker(samples: .prHub, staging: resources.directory(), isOffline: true)
+        let client = PRViewerClient(access: .offline, transport: worker)
+        let storage = PRKitStorage.onDisk(
+            directory: resources.directory(), draftDirectory: resources.directory(), defaults: resources.defaults()
+        )
+        let model = PRsModel(client: client, storage: storage, network: PRNetwork(isOnline: false))
+        return PRSession(
+            ref: PullRequestRef(repo: "acme/web", number: 412), title: nil, content: nil, tappedAt: 0, model: model
+        )
+    }
+
+    @Test func issue200OnlyAnEmptyReviewTakesFocusOnOpen() throws {
+        let session = session()
+        for words in ["", "Retained draft"] {
+            let binding = session.text(for: .review(.requestChanges))
+            binding.wrappedValue = words
+            let view = PRReviewComposer(
+                session: session, action: .requestChanges, showsPending: false, heightLimit: 300
+            ) {}
+            let window = host(NSHostingController(rootView: view))
+            defer { close(window) }
+            window.contentView?.layoutSubtreeIfNeeded()
+            if words.isEmpty {
+                let editor = try #require(window.firstResponder as? NSTextView)
+                editor.insertText("First keystroke", replacementRange: NSRange(location: NSNotFound, length: 0))
+                #expect(binding.wrappedValue == "First keystroke")
+            } else {
+                #expect(!(window.firstResponder is NSTextView))
+                #expect(binding.wrappedValue == words)
+            }
+        }
+    }
+
+    @Test func longReviewFitsTheWindowAndSurvivesSwitchingActions() {
+        let session = session()
+        let words = (1 ... 40).map { "Review line \($0)" }.joined(separator: "\n")
+        session.text(for: .review(.approve)).wrappedValue = words
+        for action in [PRReviewAction.approve, .requestChanges, .comment] {
+            #expect(session.text(for: action.target(hasDrafts: false)).wrappedValue == words)
+            let short = height(session, action: action, limit: 150)
+            let tall = height(session, action: action, limit: 600)
+            #expect(short > 0 && short <= 150)
+            #expect(tall > short && tall < 600)
+        }
+    }
+
+    private func height(_ session: PRSession, action: PRReviewAction, limit: CGFloat) -> CGFloat {
+        let view = PRReviewComposer(session: session, action: action, showsPending: false, heightLimit: limit) {}
+        let controller = NSHostingController(rootView: view)
+        #expect(controller.sizeThatFits(in: size).height <= limit)
+        let window = host(controller)
+        defer { close(window) }
+        controller.view.layoutSubtreeIfNeeded()
+        return controller.view.fittingSize.height
+    }
+
+    private let size = CGSize(width: 390, height: 800)
+
+    private func host(_ controller: NSHostingController<PRReviewComposer>) -> NSWindow {
+        _ = NSApplication.shared
+        let window = NSWindow(
+            contentRect: CGRect(origin: .zero, size: size), styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = controller.view
+        return window
+    }
+
+    private func close(_ window: NSWindow) {
+        window.contentView = nil
+        window.close()
+    }
+}

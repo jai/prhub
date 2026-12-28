@@ -189,28 +189,41 @@ struct PRReviewComposer: View {
     /// Under the diff the box takes the bar's place, so it says what goes with the review; on the page the bar above
     /// it already does.
     var showsPending = true
+    var heightLimit: CGFloat
     /// After the review has gone to the toast, once the box has closed.
     var sent: () -> Void = {}
     let close: () -> Void
     /// Sent: the box is read-only while it closes.
     @State private var isSent = false
+    @State private var headingHeight: CGFloat = 0
     @Environment(\.handedness) private var handedness
 
     var body: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
-            if action == .requestChanges {
-                Text(action.title)
-                    .font(.appFootnote.weight(.semibold))
-                    .foregroundStyle(Color.toneBad)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("pr-request-changes-heading")
-            }
-            if showsPending {
-                PRPendingComments(session: session)
+            if showsPending || action == .requestChanges {
+                VStack(alignment: .leading, spacing: Space.sm) {
+                    if action == .requestChanges {
+                        Text(action.title)
+                            .font(.appFootnote.weight(.semibold))
+                            .foregroundStyle(Color.toneBad)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("pr-request-changes-heading")
+                    }
+                    if showsPending {
+                        PRPendingComments(session: session)
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { headingHeight = $0 }
             }
             composer
         }
+        .frame(maxHeight: max(0, heightLimit))
         .tint(action == .requestChanges ? action.tone : nil)
+    }
+
+    private var editorAndControlsHeight: CGFloat {
+        let heading = showsPending || action == .requestChanges ? headingHeight + Space.sm : 0
+        return max(0, heightLimit - heading)
     }
 
     private var composer: some View {
@@ -224,8 +237,10 @@ struct PRReviewComposer: View {
             sendAtLeading: HandednessPolicy.sendButtonAtLeading(
                 for: handedness,
                 isApproveAction: action == .approve
-            )
+            ),
+            reviewHeight: editorAndControlsHeight
         ) { text in
+            guard !isSent else { return }
             try session.submitReview(text, to: target)
             isSent = true
             session.discardText(for: target)
@@ -335,5 +350,17 @@ private struct PRPendingBannerBody: View {
         #else
             styled
         #endif
+    }
+}
+
+extension View {
+    /// A scroll container reports its usable height after the system accounts for the bars and keyboard.
+    /// Its visible rectangle also includes the content insets, which may exceed the container itself.
+    func onReviewViewportChange(_ update: @escaping (CGFloat) -> Void) -> some View {
+        onScrollGeometryChange(for: CGFloat.self) { @Sendable geometry in
+            geometry.containerSize.height
+        } action: { _, height in
+            update(height)
+        }
     }
 }

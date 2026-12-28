@@ -47,6 +47,18 @@ struct PRScreenModelTests {
         PREmptyHint(title: "Enable AI", message: "Add a key", linkTitle: "Settings", link: URL(string: "https://example.com/settings")!)
     }
 
+    @Test func issue200FixtureCountsSubmissionsEvenWhenTheSecondReplacesTheFirst() throws {
+        var fixture = samples()
+        fixture.countReviewSubmissions = true
+        let model = model(samples: fixture)
+        let page = try session(model)
+        defer { model.reviewControl.cancelAll() }
+        try page.submitReview("First", to: .review(.requestChanges))
+        #expect(model.reviewControl.fixtureSubmissions == 1)
+        try page.submitReview("Second", to: .review(.requestChanges))
+        #expect(model.reviewControl.fixtureSubmissions == 2)
+    }
+
     @Test func thePanelUsesKeyLinesWhenEnabledOrExplainedAndFilesOtherwise() throws {
         let enabled = try session(model())
         #expect(enabled.showsKeyLinesPage && enabled.shownNavigatorPage == .keyLines)

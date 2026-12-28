@@ -309,15 +309,24 @@ public struct InlineComposer: View {
     public var needsText = true
     var sendAtLeading = false
     public var lines = 3 ... 10
+    /// Reviews reserve space for the buttons below their scrolling editor.
+    var reviewHeight: CGFloat?
     public var alternate: Alternate?
     /// Takes the words to the PR's AI agent instead.
     public var ask: ((String) -> Void)?
     public let send: (String) async throws -> Void
     public let cancel: () -> Void
     @FocusState private var isFocused: Bool
+    #if os(macOS)
+        @State private var reviewFocused = false
+        @State private var reviewComposing = false
+    #else
+        @State private var reviewLineHeight: CGFloat = 0
+    #endif
     @State private var isSending = false
     @State private var failure: String?
     @State private var posted = 0
+    @State private var controlsHeight: CGFloat = 0
 
     public var body: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
@@ -326,30 +335,86 @@ public struct InlineComposer: View {
                     .diffCodeFont()
                     .foregroundStyle(.secondary)
             }
-            TextField(placeholder, text: $text, axis: .vertical)
-                .font(.appFootnote)
-                .lineSpacing(PRStyle.bodyLineSpacing)
-                .lineLimit(lines)
-                .focused($isFocused)
-                .prField(isFocused: isFocused)
-                .accessibilityIdentifier("inline-composer-field")
-            if let failure {
-                Text(failure)
-                    .font(.appFootnote)
-                    .foregroundStyle(Color.toneBad)
-                    .transition(.fold)
+            if let reviewHeight {
+                reviewEditor(height: max(0, reviewHeight - controlsHeight - Space.sm))
+            } else {
+                field(lines: lines)
             }
-            HStack(spacing: Space.sm) {
-                if sendAtLeading || ask != nil {
-                    leadingButtons
+            VStack(alignment: .leading, spacing: Space.sm) {
+                if let failure {
+                    Text(failure)
+                        .font(.appFootnote)
+                        .foregroundStyle(Color.toneBad)
+                        .transition(.fold)
                 }
-                Spacer()
-                trailingButtons
+                HStack(spacing: Space.sm) {
+                    if sendAtLeading || ask != nil {
+                        leadingButtons
+                    }
+                    Spacer()
+                    trailingButtons
+                }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
         }
         .sensoryFeedback(.success, trigger: posted)
         .onAppear { isFocused = text.isEmpty }
     }
+
+    private func field(lines: ClosedRange<Int>) -> some View {
+        TextField(placeholder, text: $text, axis: .vertical)
+            .font(.appFootnote)
+            .lineSpacing(PRStyle.bodyLineSpacing)
+            .lineLimit(lines)
+            .focused($isFocused)
+            .prField(isFocused: isFocused)
+            .accessibilityIdentifier("inline-composer-field")
+    }
+
+    private func reviewEditor(height: CGFloat) -> some View {
+        let limit = max(0, height - 2 * Space.sm)
+        #if os(macOS)
+            return MacReviewEditor(
+                text: $text, focused: $reviewFocused, composing: $reviewComposing,
+                placeholder: placeholder, heightLimit: limit
+            )
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .topLeading) {
+                if text.isEmpty && !reviewComposing {
+                    Text(placeholder)
+                        .font(.appFootnote)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, PRStyle.reviewLinePadding)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+            }
+            .prField(isFocused: reviewFocused)
+        #else
+            return field(lines: reviewLines(fitting: limit))
+                .fixedSize(horizontal: false, vertical: true)
+                .background {
+                    Text("M")
+                        .font(.appFootnote)
+                        .fixedSize()
+                        .hidden()
+                        .accessibilityHidden(true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { reviewLineHeight = $0 }
+                }
+        #endif
+    }
+
+    #if os(iOS)
+        /// Only the line limit depends on the available space. The vertical field handles wrapping,
+        /// scroll position and insertion point visibility together.
+        private func reviewLines(fitting height: CGFloat) -> ClosedRange<Int> {
+            let maximum = UIDevice.current.userInterfaceIdiom == .phone ? 8 : lines.upperBound
+            guard reviewLineHeight > 0 else { return 1 ... maximum }
+            let step = reviewLineHeight + PRStyle.bodyLineSpacing
+            let count = Int(min(CGFloat(maximum), (height + PRStyle.bodyLineSpacing) / step))
+            return 1 ... max(1, count)
+        }
+    #endif
 
     private var leadingButtons: some View {
         HStack(spacing: 0) {
@@ -390,7 +455,21 @@ public struct InlineComposer: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var sendButton: some View {
+    @ViewBuilder private var sendButton: some View {
+        #if os(macOS)
+            if reviewHeight != nil {
+                submitButton
+                    .help("\(buttonTitle) (⌘↩)")
+                    .keyboardShortcut(.return, modifiers: .command)
+            } else {
+                submitButton
+            }
+        #else
+            submitButton
+        #endif
+    }
+
+    private var submitButton: some View {
         Button {
             Task { await submit(through: send) }
         } label: {
@@ -412,6 +491,7 @@ public struct InlineComposer: View {
     }
 
     private func submit(through send: (String) async throws -> Void) async {
+        guard !isSending else { return }
         isSending = true
         defer { isSending = false }
         do {

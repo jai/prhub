@@ -13,6 +13,7 @@ struct PRDescriptionView: View {
     let reviewChanges: () -> Void
     /// The open box's height, as last laid out: a change of it is the box growing or shrinking as its words do.
     @State private var boxHeight: CGFloat = 0
+    @State private var reviewViewport: CGFloat = .greatestFiniteMagnitude
     /// Edit and Rewrite each ask first: a stray tap on either replaced the page with a box (Jai's feedback, build 300).
     @State private var isConfirmingEdit = false
     @State private var isConfirmingRewrite = false
@@ -65,6 +66,7 @@ struct PRDescriptionView: View {
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                     reveal(in: proxy)
                 }
+            #endif
                 // The next opening must be measured even when it has the same height and no keyboard.
                 .onChange(of: action) {
                     if action == nil {
@@ -78,7 +80,6 @@ struct PRDescriptionView: View {
                     let grew = previous > 0 && height > previous
                     Task { @MainActor in reveal(in: proxy, grew: grew) }
                 }
-            #endif
         }
         .toolbar {
             if showsNextPRToolbarButton, let nextAction = nextPullRequestAction {
@@ -112,7 +113,11 @@ struct PRDescriptionView: View {
                 // Aligning to the bottom before the keyboard arrives can scroll away from the
                 // review, then back again. Only move far enough to expose the whole box.
                 // When typing makes the box taller than the available space, keep Send visible.
-                proxy.scrollTo(Self.reviewBox, anchor: grew ? .bottom : nil)
+                #if os(iOS)
+                    proxy.scrollTo(Self.reviewBox, anchor: grew ? .bottom : nil)
+                #else
+                    proxy.scrollTo(Self.reviewBox)
+                #endif
             } else if session.openText(for: .description).wrappedValue != nil {
                 proxy.scrollTo(Self.descriptionEditor, anchor: .bottom)
             }
@@ -172,36 +177,37 @@ struct PRDescriptionView: View {
             .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg)
             .padding(.vertical, compactViewport.isShortVertical ? Space.sm : Space.lg)
         }
+        .onReviewViewportChange { reviewViewport = $0 }
         #if os(iOS)
-        .scrollPosition($scrollPosition)
-        .onScrollGeometryChange(for: CGFloat.self) { geometry in
-            max(0, geometry.contentOffset.y + geometry.contentInsets.top)
-        } action: { _, offsetY in
-            if hasRestoredScroll {
-                session.descriptionScrollOffsetY = offsetY
+            .scrollPosition($scrollPosition)
+            .onScrollGeometryChange(for: CGFloat.self) { @Sendable geometry in
+                max(0, geometry.contentOffset.y + geometry.contentInsets.top)
+            } action: { _, offsetY in
+                if hasRestoredScroll {
+                    session.descriptionScrollOffsetY = offsetY
+                }
             }
-        }
-        .onAppear {
-            guard !hasRestoredScroll else {
-                return
+            .onAppear {
+                guard !hasRestoredScroll else {
+                    return
+                }
+                let saved = session.descriptionScrollOffsetY
+                if saved > 1 {
+                    scrollPosition.scrollTo(y: saved)
+                }
+                hasRestoredScroll = true
             }
-            let saved = session.descriptionScrollOffsetY
-            if saved > 1 {
-                scrollPosition.scrollTo(y: saved)
-            }
-            hasRestoredScroll = true
-        }
         #endif
-        .background(Color.groundPage)
-        .titleClearOfThePage()
-        .task(id: session.changeRequestTaskKey) {
-            await session.loadChangeRequestCheckIfNeeded()
-        }
-        .task(id: scenePhase == .active ? session.reviewWatch : nil) {
-            if scenePhase == .active, let watch = session.reviewWatch {
-                await session.watchReviewDetails(watch)
+            .background(Color.groundPage)
+            .titleClearOfThePage()
+            .task(id: session.changeRequestTaskKey) {
+                await session.loadChangeRequestCheckIfNeeded()
             }
-        }
+            .task(id: scenePhase == .active ? session.reviewWatch : nil) {
+                if scenePhase == .active, let watch = session.reviewWatch {
+                    await session.watchReviewDetails(watch)
+                }
+            }
     }
 
     /// "Conversation" and its count, with the order it is in: a tap flips it, and the phone keeps the choice.
@@ -285,7 +291,10 @@ struct PRDescriptionView: View {
 
     @ViewBuilder private var composer: some View {
         if let action {
-            PRReviewComposer(session: session, action: action, showsPending: false) {
+            PRReviewComposer(
+                session: session, action: action, showsPending: false,
+                heightLimit: reviewViewport - 2 * PRStyle.inset
+            ) {
                 withAnimation(AppMotion.fold) { self.action = nil }
             }
             .padding(PRStyle.inset)
@@ -307,7 +316,9 @@ struct PRDescriptionView: View {
                 ) { try await session.send($0, to: .description) } cancel: {
                     session.discardText(for: .description)
                 }
+                #if os(iOS)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
+                #endif
                 .id(Self.descriptionEditor)
                 .transition(.cardFold)
             } else {
