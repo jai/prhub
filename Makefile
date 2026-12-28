@@ -206,7 +206,7 @@ test-smoothness:
 	$(call XCODEBUILD_TEST,PRHubPerformanceTests) -only-testing:PRHubPerformanceTests/PRHubIssue200MotionTests \
 		$(if $(filter 1,$(MOTION_ITERATIONS)),,-test-iterations "$(MOTION_ITERATIONS)") \
 		> build/results/motion.log 2>&1 || (tail -50 build/results/motion.log; exit 1)
-	xcrun simctl spawn "$(SIMULATOR)" log show --style compact --start "$(cat app/build/results/motion-start)" \
+	xcrun simctl spawn "$(SIMULATOR)" log show --style compact --start "$$(cat app/build/results/motion-start)" \
 		--predicate 'subsystem == "PRHub.Motion" AND category == "Frames"' > app/build/results/frames.txt
 	python3 -I scripts/compare-motion.py app/build/results/motion.log app/build/results/frames.txt app/build/results/motion.json \
 		--device "$(MOTION_DEVICE)" $(MOTION_ARGS)
