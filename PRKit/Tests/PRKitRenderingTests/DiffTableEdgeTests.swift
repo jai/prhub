@@ -104,6 +104,97 @@ struct DiffTableEdgeTests {
         }
     #endif
 
+    #if os(macOS)
+        @Test func issue193SelectionCopiesOnlyCodeBetweenEndpointsInEitherDirection() throws {
+            let document = DiffDocument(data: Data("""
+            diff --git a/a b/a
+            --- a/a
+            +++ b/a
+            @@ -0,0 +1,3 @@
+            +  first line
+            +    middle
+            +  last line
+            """.utf8))
+            let table = container(showing: document)
+            let first = try #require(table.items.indices.first { table.code(at: $0)?.codeLine == 4 })
+            let last = try #require(table.items.indices.first { table.code(at: $0)?.codeLine == 6 })
+            let start = DiffPosition(row: first, offset: 2)
+            let end = DiffPosition(row: last, offset: 6)
+            let expected = "first line\n    middle\n  last"
+            #expect(table.selectedCode(DiffSelection(anchor: start, head: end)) == expected)
+            #expect(table.selectedCode(DiffSelection(anchor: end, head: start)) == expected)
+        }
+
+        @Test func issue193SelectionKeepsIndentationAcrossPiecesOfOneLine() throws {
+            let code = "    " + String(repeating: "value ", count: DiffDocument.wholeBytes / 6 + 1)
+            let document = DiffDocument(data: Data("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(code)\n".utf8))
+            let line = try #require(document.lines.last)
+            var longLines = DiffRows.LongLines()
+            longLines.whole.insert(DiffRows.LineID(line, in: document))
+            let rows = DiffRows(document: document, threads: [], longLines: longLines)
+            let table = DiffTableContainer(
+                document: document, rows: rows, viewed: [], font: .standard, onContent: {}, actions: actions
+            )
+            let first = try #require(table.items.indices.first { table.code(at: $0)?.codeLine == 4 })
+            let last = try #require(table.items.indices.last { table.code(at: $0)?.codeLine == 4 })
+            #expect(first < last)
+            let range = try #require(table.lineRange(at: last))
+            #expect(range.lowerBound == DiffPosition(row: first, offset: 0))
+            let selection = DiffSelection(anchor: range.lowerBound, head: range.upperBound)
+            #expect(table.selectedCode(selection) == code)
+        }
+
+        @Test func issue193NoWrapCopiesTheWholeLineAndSkipsGitMetadata() throws {
+            let source = "\t" + String(repeating: "😀", count: DiffDocument.columns) + " end"
+            let patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(source)\n\\ No newline at end of file\n"
+            let document = DiffDocument(data: Data(patch.utf8))
+            let rows = DiffRows(document: document, threads: [], longLines: .init(wraps: false))
+            let table = DiffTableContainer(
+                document: document, rows: rows, viewed: [], font: .standard, onContent: {}, actions: actions
+            )
+            table.table.selectAll(nil)
+            let selection = try #require(table.table.selection)
+            #expect(table.selectedCode(selection) == source)
+            let line = try #require(table.lineRange(at: selection.anchor.row))
+            #expect(table.selectedCode(DiffSelection(anchor: line.lowerBound, head: line.upperBound)) == source)
+        }
+
+        @Test func issue193RebuildingTheSameRowsKeepsTheClickAnchor() {
+            let document = diff(lines: 3)
+            let table = container(showing: document)
+            let caret = DiffPosition(row: 2, offset: 3)
+            table.table.selection = DiffSelection(anchor: caret, head: caret)
+            table.update(document: document, rows: DiffRows(document: document, threads: []))
+            #expect(table.table.selection?.anchor == caret)
+        }
+
+        @Test func issue193GutterDragOnWrappedCodeKeepsTheEarlierVisualLines() throws {
+            let code = "    " + String(repeating: "value ", count: 20)
+            let document = DiffDocument(data: Data("diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(code)\n".utf8))
+            let table = container(showing: document)
+            table.frame = CGRect(x: 0, y: 0, width: 220, height: 800)
+            table.tile()
+            table.layoutSubtreeIfNeeded()
+            let cell = try #require(table.lineView(4) as? DiffLineView)
+            cell.frame.size = CGSize(width: 220, height: 160)
+            cell.layoutSubtreeIfNeeded()
+            #expect(cell.label.bounds.width > 0)
+            let first = cell.offsets(at: CGPoint(x: 0, y: 5), clicks: 1)
+            let later = cell.offsets(at: CGPoint(x: 0, y: 55), clicks: 1)
+            #expect(first.lowerBound == 0)
+            #expect(later.lowerBound > 4)
+        }
+
+        @Test func issue193SelectionDoesNotSurviveAChangedDiff() {
+            let table = container(showing: diff(lines: 3))
+            table.table.selectAll(nil)
+            #expect(table.table.selection != nil)
+            let replacement = diff(lines: 1)
+            table.update(document: replacement, rows: DiffRows(document: replacement, threads: []))
+            #expect(table.table.selection == nil)
+        }
+    #endif
+
     private func container(showing document: DiffDocument) -> DiffTableContainer {
         DiffTableContainer(
             document: document, rows: DiffRows(document: document, threads: []), viewed: [], font: .standard,

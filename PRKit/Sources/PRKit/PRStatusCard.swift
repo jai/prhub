@@ -19,7 +19,7 @@ struct PRStatusCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if !liveDetail.listedChecks.isEmpty {
-                Button { folds.toggle("checks") } label: {
+                PRSelectableAction { folds.toggle("checks") } label: {
                     row(symbol: symbol, color: color, text: liveDetail.checksSummary, isCollapsed: !isOpen)
                 }
                 .buttonStyle(.plain)
@@ -59,7 +59,7 @@ struct PRStatusCard: View {
         let status = merge
         if liveDetail.mergeState == "BLOCKED", liveDetail.state != "merged", liveDetail.state != "closed", !session.isMerged {
             let isOpen = folds.isFlipped("merge-block")
-            Button { folds.toggle("merge-block") } label: {
+            PRSelectableAction { folds.toggle("merge-block") } label: {
                 row(symbol: status.symbol, color: status.color, text: status.text, isCollapsed: !isOpen)
             }
             .buttonStyle(.plain)
@@ -93,6 +93,7 @@ struct PRStatusCard: View {
     private func mergeDetailLines(_ lines: [String]) -> some View {
         ForEach(lines.indices, id: \.self) { index in
             Text(verbatim: lines[index])
+                .macTextSelection()
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -131,7 +132,7 @@ struct PRStatusCard: View {
                 }
             }
         } else {
-            Button { folds.toggle("reviewers") } label: {
+            PRSelectableAction { folds.toggle("reviewers") } label: {
                 row(symbol: review.symbol, color: review.color, text: review.text, isCollapsed: !isOpen)
             }
             .buttonStyle(.plain)
@@ -150,6 +151,7 @@ struct PRStatusCard: View {
                     }
                     if !session.reviewerEditing.isShowing, let problem = session.reviewerEditing.problem {
                         Text(problem)
+                            .macTextSelection()
                             .font(.appCaption)
                             .foregroundStyle(Color.toneBad)
                             .padding(.horizontal, PRStyle.inset)
@@ -187,10 +189,12 @@ struct PRStatusCard: View {
                 PRAvatar(author: .init(login: person.login, avatarUrl: person.avatarUrl))
             }
             Text(person.login)
+                .macTextSelection()
                 .font(.appCaption)
                 .lineLimit(1)
             Spacer(minLength: Space.xs)
             Text(state.text)
+                .macTextSelection()
                 .font(.appCaption)
                 .foregroundStyle(.secondary)
             Image(systemName: state.symbol)
@@ -367,6 +371,7 @@ struct PRStatusCard: View {
                 .foregroundStyle(color)
                 .frame(width: statusIconWidth)
             Text(text)
+                .macTextSelection()
                 .font(.appFootnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -396,6 +401,12 @@ struct PRStatusCard: View {
 struct PRCheckLines: View {
     let group: PullRequestDetail.CheckGroup
     let folds: FoldSet
+    #if DEBUG && os(macOS)
+        @State private var fixtureOpens = 0
+        private var isSelectionFixture: Bool {
+            ProcessInfo.processInfo.arguments.contains("-PRHubIssue193")
+        }
+    #endif
 
     var isOpen: Bool {
         folds.isFlipped("check-group:\(group.id)") != (group.state == "failure")
@@ -422,7 +433,7 @@ struct PRCheckLines: View {
 
     var body: some View {
         if group.isGroup {
-            Button { folds.toggle("check-group:\(group.id)") } label: {
+            PRSelectableAction { folds.toggle("check-group:\(group.id)") } label: {
                 checkLine(name: group.name, detail: group.detail, state: group.state, required: group.required) {
                     PRChevron(isCollapsed: !isOpen)
                 }
@@ -445,8 +456,15 @@ struct PRCheckLines: View {
     }
 
     private func check(_ check: PullRequestDetail.Check, name: String, detail: String? = nil) -> some View {
-        Button {
+        PRSelectableAction {
             if let url = check.url.flatMap(URL.init(string:)) {
+                #if DEBUG && os(macOS)
+                    // Count each attempted launch for the UI test, including a double launch.
+                    if isSelectionFixture {
+                        fixtureOpens += 1
+                        return
+                    }
+                #endif
                 PRPlatform.openExternally(url)
             }
         } label: {
@@ -461,6 +479,15 @@ struct PRCheckLines: View {
         .buttonStyle(.plain)
     }
 
+    private func checkValue(_ state: String) -> String {
+        #if DEBUG && os(macOS)
+            if isSelectionFixture {
+                return String(fixtureOpens)
+            }
+        #endif
+        return state
+    }
+
     /// A check's line: its state, its name, what tells it apart (quieter), whether it is required, and what a tap does.
     private func checkLine(
         name: String, detail: String?, state: String, required: Bool?, @ViewBuilder trailing: () -> some View
@@ -471,10 +498,12 @@ struct PRCheckLines: View {
                 .foregroundStyle(Self.color(state))
             HStack(spacing: Space.xs) {
                 Text(name)
+                    .macTextSelection()
                     .lineLimit(1)
                     .layoutPriority(1)
                 if let detail {
                     Text(verbatim: "· \(detail)")
+                        .macTextSelection()
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -493,7 +522,7 @@ struct PRCheckLines: View {
         .accessibilityLabel(
             [name, detail, required == false ? nil : "required"].compactMap(\.self).joined(separator: ", ")
         )
-        .accessibilityValue(state)
+        .accessibilityValue(checkValue(state))
         .padding(.horizontal, PRStyle.inset)
         .padding(.vertical, PRStyle.listRowPadding)
         .contentShape(.rect)

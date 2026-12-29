@@ -491,6 +491,7 @@ struct PRAskReviewCard: View {
                                 .lineLimit(1)
                                 .truncationMode(.head)
                             Text(comment.body)
+                                .macTextSelection()
                                 .font(.appFootnote)
                                 .lineLimit(3)
                         }
