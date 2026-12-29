@@ -1,6 +1,9 @@
 import PRKitCore
 import PRKitDesign
 import SwiftUI
+#if os(iOS)
+    import UIKit
+#endif
 
 extension View {
     package func sidebarSurface(dividerEdge: Alignment = .trailing) -> some View {
@@ -392,6 +395,9 @@ public struct InlineComposer: View {
             .prField(isFocused: reviewFocused)
         #else
             return field(lines: reviewLines(fitting: limit))
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+                .background(ReviewInputTraits())
                 .fixedSize(horizontal: false, vertical: true)
                 .background {
                     Text("M")
@@ -405,6 +411,61 @@ public struct InlineComposer: View {
     }
 
     #if os(iOS)
+        /// SwiftUI sets correction and capitalization, but only UIKit exposes smart punctuation.
+        /// Find the text view inside this field's bounds, even when another composer is on screen.
+        private struct ReviewInputTraits: UIViewRepresentable {
+            func makeUIView(context _: Context) -> Anchor {
+                let anchor = Anchor()
+                anchor.isUserInteractionEnabled = false
+                return anchor
+            }
+
+            func updateUIView(_ anchor: Anchor, context _: Context) {
+                anchor.configure()
+            }
+
+            final class Anchor: UIView {
+                override func layoutSubviews() {
+                    super.layoutSubviews()
+                    configure()
+                }
+
+                private weak var editor: UITextView?
+
+                func configure() {
+                    guard let window, !bounds.isEmpty else { return }
+                    let area = convert(bounds, to: window)
+                    if editor?.window !== window {
+                        editor = textView(in: window, inside: area)
+                    }
+                    guard let editor else { return }
+                    if editor.smartQuotesType != .no {
+                        editor.smartQuotesType = .no
+                    }
+                    if editor.smartDashesType != .no {
+                        editor.smartDashesType = .no
+                    }
+                    if editor.spellCheckingType != .yes {
+                        editor.spellCheckingType = .yes
+                    }
+                }
+
+                private func textView(in view: UIView, inside area: CGRect) -> UITextView? {
+                    for child in view.subviews where !child.isHidden {
+                        let frame = child.convert(child.bounds, to: window)
+                        guard frame.intersects(area) else { continue }
+                        if let editor = child as? UITextView, area.contains(frame) {
+                            return editor
+                        }
+                        if let editor = textView(in: child, inside: area) {
+                            return editor
+                        }
+                    }
+                    return nil
+                }
+            }
+        }
+
         /// Only the line limit depends on the available space. The vertical field handles wrapping,
         /// scroll position and insertion point visibility together.
         private func reviewLines(fitting height: CGFloat) -> ClosedRange<Int> {

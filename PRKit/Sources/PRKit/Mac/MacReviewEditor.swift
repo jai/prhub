@@ -23,6 +23,10 @@
             editor.isRichText = false
             editor.allowsUndo = true
             editor.isContinuousSpellCheckingEnabled = true
+            editor.isAutomaticQuoteSubstitutionEnabled = false
+            editor.isAutomaticDashSubstitutionEnabled = false
+            editor.isAutomaticTextReplacementEnabled = false
+            editor.isAutomaticSpellingCorrectionEnabled = false
             editor.drawsBackground = false
             editor.isHorizontallyResizable = false
             editor.isVerticallyResizable = true
@@ -128,6 +132,16 @@
         var text: Binding<String>?
         var focused: Binding<Bool>?
         var composing: Binding<Bool>?
+
+        /// AppKit controls capitalization through the spell checker, separately from spelling correction.
+        func textView(
+            _: NSTextView, willCheckTextIn _: NSRange, options: [NSSpellChecker.OptionKey: Any],
+            types _: UnsafeMutablePointer<NSTextCheckingTypes>
+        ) -> [NSSpellChecker.OptionKey: Any] {
+            var options = options
+            options[.automaticCapitalizationEnabledKey] = false
+            return options
+        }
 
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView else { return }

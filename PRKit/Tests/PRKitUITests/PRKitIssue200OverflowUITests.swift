@@ -4,8 +4,14 @@ import XCTest
 final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     func testIssue200KeepsTypedReviewText() {
         let field = openReview(largeText: false, inDiff: false)
-        type("ab", into: field)
-        field.typeText(" \"x\"")
+        let keyboard = app.keyboards.firstMatch
+        for letter in ["a", "b"] {
+            let key = keyboard.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch
+            XCTAssertTrue(key.waitForExistence(timeout: 3))
+            key.tap()
+        }
+        keyboard.keys["space"].tap()
+        field.typeText("\"x\"")
         field.typeText(" -- ")
         let draft = field.value as? String
         print("Issue 200 \(UIDevice.current.model) review: \(draft ?? "<missing>")")
