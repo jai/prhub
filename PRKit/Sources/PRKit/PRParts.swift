@@ -434,24 +434,30 @@ public struct InlineComposer: View {
 
                 func configure() {
                     guard let window, !bounds.isEmpty else { return }
-                    let area = convert(bounds, to: window)
-                    if editor?.window !== window {
-                        editor = textView(in: window, inside: area)
+                    let area = convert(bounds, to: window).insetBy(dx: -1, dy: -1)
+                    if let editor, editor.window !== window || !area.contains(editor.convert(editor.bounds, to: window)) {
+                        self.editor = nil
                     }
-                    guard let editor else { return }
-                    if editor.smartQuotesType != .no {
-                        editor.smartQuotesType = .no
+                    if editor == nil {
+                        var parent = superview
+                        while let view = parent, editor == nil {
+                            editor = textView(in: view, inside: area)
+                            parent = view.superview
+                        }
                     }
-                    if editor.smartDashesType != .no {
-                        editor.smartDashesType = .no
+                    guard let editor, editor.smartQuotesType != .no || editor.smartDashesType != .no || editor.spellCheckingType != .yes else {
+                        return
                     }
-                    if editor.spellCheckingType != .yes {
-                        editor.spellCheckingType = .yes
+                    editor.smartQuotesType = .no
+                    editor.smartDashesType = .no
+                    editor.spellCheckingType = .yes
+                    if editor.isFirstResponder {
+                        editor.reloadInputViews()
                     }
                 }
 
                 private func textView(in view: UIView, inside area: CGRect) -> UITextView? {
-                    for child in view.subviews where !child.isHidden {
+                    for child in view.subviews.reversed() where !child.isHidden {
                         let frame = child.convert(child.bounds, to: window)
                         guard frame.intersects(area) else { continue }
                         if let editor = child as? UITextView, area.contains(frame) {
