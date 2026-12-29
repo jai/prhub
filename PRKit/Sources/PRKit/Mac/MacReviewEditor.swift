@@ -23,6 +23,7 @@
             editor.isRichText = false
             editor.allowsUndo = true
             editor.isContinuousSpellCheckingEnabled = true
+            editor.smartInsertDeleteEnabled = false
             editor.isAutomaticQuoteSubstitutionEnabled = false
             editor.isAutomaticDashSubstitutionEnabled = false
             editor.isAutomaticTextReplacementEnabled = false
