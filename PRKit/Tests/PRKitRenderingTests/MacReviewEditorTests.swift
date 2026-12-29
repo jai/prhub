@@ -201,6 +201,16 @@
             }
         }
 
+        @Test func issue200ReplyUsesTheStandardComposer() throws {
+            let reply = InlineComposer(
+                text: .constant("Reply"), placeholder: "Reply", buttonTitle: "Send",
+                send: { _ in }, cancel: {}
+            )
+            let window = try DrawnWindow(reply, size: CGSize(width: 320, height: 150), in: .dark)
+            defer { window.close() }
+            #expect(!window.scrollViews().contains { $0 is ReviewScrollView })
+        }
+
         @Test func nativeEditorUsesScaledTypeAndAccessibility() async throws {
             try await withEditor { editor, _, window in
                 #expect(editor.accessibilityIdentifier() == "inline-composer-field")
