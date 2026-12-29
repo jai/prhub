@@ -2,6 +2,16 @@ import XCTest
 
 @MainActor
 final class PRKitIssue200OverflowUITests: PRHubUITestCase {
+    func testIssue200KeepsTypedReviewText() {
+        let field = openReview(largeText: false, inDiff: false)
+        type("ab", into: field)
+        field.typeText(" \"x\"")
+        field.typeText(" -- ")
+        let draft = field.value as? String
+        print("Issue 200 \(UIDevice.current.model) review: \(draft ?? "<missing>")")
+        XCTAssertEqual(draft, "ab \"x\" -- ")
+    }
+
     func testIssue200PasteAndScroll() throws {
         try checkOverflow(largeText: false)
     }

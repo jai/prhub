@@ -3,8 +3,15 @@ import XCTest
 
 @MainActor
 final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
-    private func openReview() -> XCUIElement {
-        app.launchArguments = [
+    private func openReview(substitutions: Bool = false) -> XCUIElement {
+        let defaults = substitutions ? [
+            "-NSAutomaticQuoteSubstitutionEnabled", "YES",
+            "-NSAutomaticDashSubstitutionEnabled", "YES",
+            "-NSAutomaticCapitalizationEnabled", "YES",
+            "-NSAutomaticTextReplacementEnabled", "YES",
+            "-NSAutomaticSpellingCorrectionEnabled", "YES",
+        ] : []
+        app.launchArguments = defaults + [
             "-ApplePersistenceIgnoreState", "YES", "-PRHubAppearance", "light",
             "-PRHubPaired", "-PRHubSlowReview", "-PRHubCountReviewSubmissions",
         ]
@@ -21,6 +28,16 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         return field
+    }
+
+    func testIssue200TypingStartsWithoutAClick() {
+        let field = openReview(substitutions: true)
+        app.typeText("ab")
+        app.typeText(" \"x\"")
+        app.typeText(" -- ")
+        let draft = field.value as? String
+        print("Issue 200 Mac review: \(draft ?? "<missing>")")
+        XCTAssertEqual(draft, "ab \"x\" -- ")
     }
 
     func testIssue200PasteAndScroll() throws {
@@ -80,12 +97,6 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
         let pageY = page.frame.minY
         page.scroll(byDeltaX: 0, deltaY: -120)
         XCTAssertLessThan(page.frame.minY, pageY, "Scrolling outside the editor still moves the page")
-    }
-
-    func testIssue200TypingStartsWithoutAClick() {
-        let field = openReview()
-        app.typeText("Ready to review")
-        XCTAssertEqual(field.value as? String, "Ready to review", "Opening the review puts the caret in the editor")
     }
 
     func testIssue200ReturnAndSubmit() {

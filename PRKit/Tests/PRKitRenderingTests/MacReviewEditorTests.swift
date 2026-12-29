@@ -185,6 +185,21 @@
             }
         }
 
+        @Test func issue200ReviewKeepsSpellingMarksWithoutChangingText() async throws {
+            try await withEditor { editor, _, _ in
+                #expect(editor.isContinuousSpellCheckingEnabled)
+                #expect(!editor.isAutomaticQuoteSubstitutionEnabled)
+                #expect(!editor.isAutomaticDashSubstitutionEnabled)
+                #expect(!editor.isAutomaticTextReplacementEnabled)
+                #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+                var types = editor.enabledTextCheckingTypes
+                let options = editor.delegate?.textView?(
+                    editor, willCheckTextIn: NSRange(location: 0, length: 0), options: [:], types: &types
+                )
+                #expect(options?[.automaticCapitalizationEnabledKey] as? Bool == false)
+            }
+        }
+
         @Test func nativeEditorUsesScaledTypeAndAccessibility() async throws {
             try await withEditor { editor, _, window in
                 #expect(editor.accessibilityIdentifier() == "inline-composer-field")
