@@ -52,6 +52,7 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
 
     func testIssue200PasteAfterWord() {
         let field = openReview(substitutions: true)
+        defer { NSPasteboard.general.clearContents() }
         app.typeText("a")
         paste("x", into: field)
         XCTAssertEqual(field.value as? String, "ax")
@@ -59,6 +60,7 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
 
     func testIssue200PasteInsideWord() {
         let field = openReview(substitutions: true)
+        defer { NSPasteboard.general.clearContents() }
         app.typeText("ab")
         field.typeKey(.leftArrow, modifierFlags: [])
         paste("foo(bar)", into: field)
@@ -66,12 +68,12 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
     }
 
     private func paste(_ text: String, into field: XCUIElement) {
-        defer { NSPasteboard.general.clearContents() }
-        // Copy from AppKit so the clipboard carries its smart paste metadata.
+        // AppKit adds smart paste metadata only for a word selection.
         let source = NSTextView(frame: .zero)
         source.smartInsertDeleteEnabled = true
         source.string = text
         source.selectAll(nil)
+        source.selectionGranularity = .selectByWord
         source.copy(nil)
         field.typeKey("v", modifierFlags: [.command])
     }

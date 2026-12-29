@@ -20,6 +20,8 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
 
     func testIssue200PasteAfterWord() {
         let field = openReview(largeText: false, inDiff: false)
+        defer { UIPasteboard.general.string = nil }
+        field.typeKey(.shift, modifierFlags: [])
         field.typeText("a")
         paste("x", into: field)
         XCTAssertEqual(field.value as? String, "ax")
@@ -27,6 +29,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
 
     func testIssue200PasteInsideWord() {
         let field = openReview(largeText: false, inDiff: false)
+        defer { UIPasteboard.general.string = nil }
         // The simulator can drop the first hardware key after launch.
         field.typeKey(.shift, modifierFlags: [])
         field.typeText("ab")
@@ -36,7 +39,6 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     }
 
     private func paste(_ text: String, into field: XCUIElement) {
-        defer { UIPasteboard.general.string = nil }
         UIPasteboard.general.string = text
         field.typeKey("v", modifierFlags: [.command])
     }
