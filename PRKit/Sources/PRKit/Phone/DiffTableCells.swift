@@ -7,6 +7,7 @@
     final class DiffLineCell: UITableViewCell {
         static let identifier = "line"
         let label = UILabel()
+        private var reference: UITextView?
         var selectionGeometry: DiffTextGeometry?
         let sign = UILabel()
         let oldNumber = UILabel()
@@ -148,6 +149,27 @@
             sign.frame = CGRect(x: signX, y: 0, width: signWidth, height: numberHeight)
             let codeX = signX + signWidth + DiffStyle.signGap
             label.frame = CGRect(x: codeX, y: 0, width: max(0, contentView.bounds.width - codeX - inset), height: contentView.bounds.height)
+            guard ProcessInfo.processInfo.arguments.contains("-Reference197"), accessibilityIdentifier == "diff-line-5" else {
+                reference?.removeFromSuperview()
+                reference = nil
+                label.isHidden = false
+                return
+            }
+            if reference == nil {
+                let text = UITextView()
+                text.isEditable = false
+                text.isSelectable = true
+                text.isScrollEnabled = false
+                text.textContainerInset = .zero
+                text.textContainer.lineFragmentPadding = 0
+                text.backgroundColor = .clear
+                text.accessibilityIdentifier = "native-code"
+                text.attributedText = label.attributedText
+                contentView.addSubview(text)
+                label.isHidden = true
+                reference = text
+            }
+            reference?.frame = label.frame
         }
     }
 

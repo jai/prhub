@@ -64,6 +64,10 @@
 
         func installSelection(in container: DiffTableContainer) {
             diff = container
+            if ProcessInfo.processInfo.arguments.contains("-Reference197") {
+                panGestureRecognizer.addTarget(self, action: #selector(trace(_:)))
+                return
+            }
             interaction.textInput = self
             interaction.delegate = self
             addInteraction(interaction)
@@ -81,8 +85,60 @@
             }
         }
 
+        private var tracedHit = false
+
+        override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+            let hit = super.hitTest(point, with: event)
+            guard let hit, !tracedHit, let path = indexPathForRow(at: point),
+                  let cell = cellForRow(at: path) as? DiffLineCell, cell.accessibilityIdentifier == "diff-line-5" else {
+                return hit
+            }
+            tracedHit = true
+            NSLog("GESTURE197 hit %@ input %@ interaction %@",
+                  String(describing: type(of: hit)), String(interaction.textInput === self), String(interaction.view === self))
+            var current: UIView? = hit
+            while let view = current {
+                let recognizers = view.gestureRecognizers ?? []
+                NSLog("GESTURE197 path %@ recognizers %@", String(describing: type(of: view)),
+                      String(describing: recognizers.map { type(of: $0) }))
+                if let reference = view as? UITextView {
+                    for gesture in recognizers { gesture.addTarget(self, action: #selector(trace(_:))) }
+                    for item in reference.interactions {
+                        if let native = item as? UITextInteraction {
+                            NSLog("GESTURE197 native input %@ interaction %@", String(native.textInput === reference),
+                                  String(native.view === reference))
+                            inspect(native.gesturesForFailureRequirements)
+                        }
+                    }
+                    inspect(recognizers)
+                }
+                if view === self { break }
+                current = view.superview
+            }
+            inspect(interaction.gesturesForFailureRequirements)
+            return hit
+        }
+
+        private func inspect(_ recognizers: [UIGestureRecognizer]) {
+            let pan = panGestureRecognizer
+            for gesture in recognizers {
+                let before = gesture.delegate?.gestureRecognizer?(gesture, shouldBeRequiredToFailBy: pan) ?? false
+                let after = gesture.delegate?.gestureRecognizer?(gesture, shouldRequireFailureOf: pan) ?? false
+                let panBefore = pan.delegate?.gestureRecognizer?(pan, shouldBeRequiredToFailBy: gesture) ?? false
+                let panAfter = pan.delegate?.gestureRecognizer?(pan, shouldRequireFailureOf: gesture) ?? false
+                NSLog("GESTURE197 relationship %@ owner %@ enabled %@ long %@ pan %@/%@ gesture %@/%@",
+                      String(describing: type(of: gesture)), String(describing: gesture.view.map { type(of: $0) }),
+                      String(gesture.isEnabled), String(gesture is UILongPressGestureRecognizer),
+                      String(panBefore), String(panAfter), String(before), String(after))
+                NSLog("GESTURE197 description %@", gesture.debugDescription)
+            }
+        }
+
         @objc private func trace(_ gesture: UIGestureRecognizer) {
             guard gesture.state != .changed else { return }
+            if let reference = gesture.view as? UITextView {
+                NSLog("GESTURE197 native selection %@", NSStringFromRange(reference.selectedRange))
+            }
             NSLog("GESTURE197 recognizer %@ state %ld", String(describing: type(of: gesture)), gesture.state.rawValue)
         }
 

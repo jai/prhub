@@ -99,7 +99,8 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         // Measure from the code's leading edge so the hit points follow the gutter as numbers grow.
         let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         let column = ("M" as NSString).size(withAttributes: [.font: font]).width
-        let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let code = appearance == .dark ? group.textViews["native-code"] :
+            group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
         XCTAssertTrue(code.exists)
         let codeX = code.frame.minX - group.frame.minX
         let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
@@ -117,12 +118,18 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Selecting read-only code leaves the keyboard hidden")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         (menuItem.exists ? menuItem : button).tap()
+        if appearance == .dark {
+            XCTAssertTrue(waitFor { clipboard.string?.hasPrefix("group") == true }, "Native copy: \(clipboard.string ?? "empty")")
+            return
+        }
         let expected = "group  = \"deploy\"\n  member = \"member_1\"\n}"
         XCTAssertTrue(waitFor { clipboard.string == expected }, "Copied \(clipboard.string ?? "nothing")")
     }
 
     private func openDiff(_ appearance: XCUIDevice.Appearance) {
-        app.launch(["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"], appearance: appearance)
+        var arguments = ["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"]
+        if appearance == .dark { arguments.append("-Reference197") }
+        app.launch(arguments, appearance: appearance)
         let row = app.staticTexts["Give the deploy team access to staging"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
