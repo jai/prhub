@@ -133,6 +133,13 @@ struct PRHubApp: App {
             #if DEBUG
                 if let environment = screenshotEnvironment {
                     content(environment)
+                        #if os(iOS)
+                        .overlay(alignment: .topLeading) {
+                            if ProcessInfo.processInfo.arguments.contains("-PRHubTraceAnimations") {
+                                Issue208AnimationProbe().frame(width: 1, height: 1)
+                            }
+                        }
+                        #endif
                         .defaultAppStorage(PRHubUITestResources.current?.defaults ?? .standard)
                         .environment(\.openURL, OpenURLAction { url in
                             url.scheme == PRHubBuild.settingsURL.scheme ? .systemAction : .handled

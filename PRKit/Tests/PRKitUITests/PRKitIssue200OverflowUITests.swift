@@ -44,6 +44,9 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         if largeText {
             arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }
+        if inDiff {
+            arguments.append("-PRHubTraceAnimations")
+        }
         app.launch(arguments, appearance: .light)
         app.openPR("Show a retry button when checkout fails")
         if inDiff {
@@ -83,11 +86,18 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         let draft = lines.joined(separator: "\n")
         UIPasteboard.general.string = draft
         defer { UIPasteboard.general.string = nil }
-        field.press(forDuration: 0.8)
         let paste = app.menuItems["Paste"].firstMatch
         let pasteButton = app.buttons["Paste"].firstMatch
-        XCTAssertTrue(waitFor { paste.exists || pasteButton.exists }, "The edit menu offers Paste")
-        (paste.exists ? paste : pasteButton).tap()
+        let pasteDraft = {
+            field.press(forDuration: 0.8)
+            XCTAssertTrue(self.waitFor { paste.exists || pasteButton.exists }, "The edit menu offers Paste")
+            (paste.exists ? paste : pasteButton).tap()
+        }
+        if inDiff {
+            traceIssue208("landscape paste", pasteDraft)
+        } else {
+            pasteDraft()
+        }
         XCTAssertTrue(waitFor { field.value as? String == draft })
         _ = waitFor { send.frame.maxY <= keyboard.frame.minY && send.isHittable }
         app.waitForStill(send)
