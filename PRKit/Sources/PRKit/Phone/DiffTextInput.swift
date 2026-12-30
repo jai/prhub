@@ -294,6 +294,7 @@
         }
 
         func resetSelection(rowsChanged: Bool = true) {
+            NSLog("KEY197 %@ previous=%@ pending=%d", "reset", String(describing: selection?.bounds), selectAllWhenReady ? 1 : 0)
             stopEdgeScroll()
             indexing?.cancel()
             indexing = nil
@@ -379,6 +380,7 @@
         }
 
         override func copy(_: Any?) {
+            NSLog("KEY197 %@ previous=%@ pending=%d", "copy", String(describing: selection?.bounds), selectAllWhenReady ? 1 : 0)
             if selectAllWhenReady {
                 copyWhenReady = true
                 return
@@ -388,6 +390,7 @@
         }
 
         override func selectAll(_: Any?) {
+            NSLog("KEY197 %@ previous=%@ pending=%d", "all", String(describing: selection?.bounds), selectAllWhenReady ? 1 : 0)
             guard code?.isComplete == false else {
                 selectIndexedText()
                 return
@@ -428,6 +431,7 @@
         }
 
         private func setSelection(_ bounds: Range<Int>) {
+            NSLog("KEY197 %@ previous=%@ pending=%d", "set " + String(describing: bounds), String(describing: selection?.bounds), selectAllWhenReady ? 1 : 0)
             selectAllWhenReady = false
             copyWhenReady = false
             guard selection?.bounds != bounds else { return }
