@@ -93,13 +93,8 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         app.waitForStill(send)
         XCTAssertGreaterThan(field.frame.height, initialHeight)
         if inDiff {
-            let cancel = app.buttons["Cancel"]
-            recordScreenshot("overflow-diff-large-pasted")
-            print("Overflow diff 16 lines", field.frame, send.frame, cancel.frame, keyboard.frame)
             XCTAssertGreaterThanOrEqual(field.frame.minY, heading.frame.maxY)
-            XCTAssertTrue(app.windows.firstMatch.frame.contains(field.frame))
-            XCTAssertTrue(send.isHittable && cancel.isHittable)
-            XCTAssertLessThanOrEqual(max(send.frame.maxY, cancel.frame.maxY), keyboard.frame.minY)
+            try checkScrolling(field: field, draft: draft, label: "diff-large")
             return
         }
         if pasteForty {
@@ -128,7 +123,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         let top = app.navigationBars.firstMatch.frame.maxY
         let bottom = keyboard.frame.minY
         let controlsVisible = send.isHittable && cancel.isHittable && button.maxY <= bottom && cancel.frame.maxY <= bottom
-        print("Overflow 15 lines, controls visible \(controlsVisible), Cancel \(cancel.frame)")
+        print("Overflow \(label), controls visible \(controlsVisible), Cancel \(cancel.frame)")
         print("Overflow \(label) editor \(before), Send \(button), visible band \(top)...\(bottom), text \(pasted)")
         let first = try scrollToEnd(field, send: send, label: label, first: true)
         let last = try scrollToEnd(field, send: send, label: label, first: false)
