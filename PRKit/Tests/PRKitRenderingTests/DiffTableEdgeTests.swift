@@ -230,6 +230,81 @@ struct DiffTableEdgeTests {
         }
     #endif
 
+
+    #if os(iOS)
+        @Test func issue197ScrollMeasurement() async throws {
+            let members = (1 ... 2000).map { name in
+                "+resource \"access_membership\" \"member_\(name)\" {\n+  group  = \"deploy\"\n+  member = \"member_\(name)\"\n+}\n+\n"
+            }.joined()
+            let patch = """
+            diff --git a/zero-trust/cloudflare/access/deploy_memberships.tf b/zero-trust/cloudflare/access/deploy_memberships.tf
+            --- /dev/null
+            +++ b/zero-trust/cloudflare/access/deploy_memberships.tf
+            @@ -0,0 +1,10000 @@
+
+            """ + members
+            let document = DiffDocument(data: Data(patch.utf8))
+            let view = container(showing: document)
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let controller = UIViewController()
+            controller.view = view
+            window.rootViewController = controller
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            window.layoutIfNeeded()
+            view.layoutIfNeeded()
+            let table = view.table
+            #expect(table.numberOfRows(inSection: 0) == 10001)
+            let probe = ScrollProbe(table: table)
+            let display = CADisplayLink(target: probe, selector: #selector(ScrollProbe.frame(_:)))
+            display.add(to: .main, forMode: .common)
+            defer { display.invalidate() }
+            try await Task.sleep(for: .seconds(1))
+            for step in 1 ... 7 {
+                table.setContentOffset(CGPoint(x: 0, y: CGFloat(step) * 900), animated: true)
+                try await Task.sleep(for: .seconds(1))
+            }
+            #expect(table.contentOffset.y > 6000)
+            #expect(probe.intervals.count > 30)
+            let sorted = probe.intervals.sorted()
+            guard !sorted.isEmpty else { return }
+            let slow = sorted.filter { $0 > 33.3 }.count
+            let result = "SCROLL197 \(sorted.count) intervals, median \(sorted[sorted.count / 2]) ms, p95 \(sorted[sorted.count * 95 / 100]) ms, max \(sorted.last ?? 0) ms, over 33.3 ms \(slow)"
+            print(result)
+            NSLog("%@", result)
+
+        }
+
+        @MainActor
+        private final class ScrollProbe: NSObject {
+            let table: UITableView
+            var last: CFTimeInterval?
+            var previousOffset: CGFloat = 0
+            var intervals: [Double] = []
+
+            init(table: UITableView) {
+                self.table = table
+            }
+
+            @objc func frame(_ display: CADisplayLink) {
+                let current = table.contentOffset.y
+                guard current != previousOffset else {
+                    last = nil
+                    return
+                }
+                if let last, current > 900 {
+                    intervals.append((display.timestamp - last) * 1000)
+                }
+                previousOffset = current
+                last = display.timestamp
+            }
+        }
+    #endif
+
     private var actions: DiffActions {
         DiffActions(
             folds: FoldSet(), setViewed: { _, _ in }, openURL: OpenURLAction { _ in .handled },
