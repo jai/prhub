@@ -73,6 +73,51 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
     summary: "Added retry cap and test.",
     checkedAt: "2026-11-06T08:02:00Z",
   });
+
+  // A pre-upgrade ready row must be corrected by the list read alone.
+  const cachedKey = aiKey({
+    kind: "change_request_check",
+    repo,
+    number: 7,
+    head: HEAD,
+    checkKey: CHECK_KEY,
+    requestedChangesAt: status.changeRequest.requestedAt,
+    reRequestedAt: status.changeRequest.reRequestedAt,
+  });
+  const oldSummary = {
+    status: "ready",
+    verdict: "addressed",
+    summary: "All requested changes were addressed.",
+    checkedAt: "2026-11-06T08:02:00Z",
+  };
+  await env.DIFFS.put(
+    cachedKey,
+    JSON.stringify({
+      ...oldSummary,
+      head: HEAD,
+      checkKey: CHECK_KEY,
+      items: [
+        { point: "Cap retries", status: "fixed", note: "Added cap." },
+        { point: "Test retries", status: "open", note: "No test." },
+      ],
+    }),
+  );
+  await runInDurableObject(index, (_instance, state) => {
+    state.storage.sql.exec(
+      "UPDATE pull_requests SET change_request_state = ? WHERE id = ?",
+      JSON.stringify(oldSummary),
+      id,
+    );
+  });
+  const corrected = (await index.rows()).prs[0]?.status?.changeRequest?.check;
+  expect(corrected).toMatchObject({
+    status: "ready",
+    verdict: "partly_fixed",
+    summary: "Some requested changes were addressed.",
+    checkedAt: oldSummary.checkedAt,
+  });
+  await env.DIFFS.delete(cachedKey);
+  expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toEqual(corrected);
 });
 
 test("GET /prs/.../change-request-check validates inputs, enqueues once on miss, returns cached 200, and supports retry=1", async () => {

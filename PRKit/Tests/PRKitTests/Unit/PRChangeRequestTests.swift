@@ -21,7 +21,7 @@ struct PRChangeRequestTests {
          "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)"}
         """
         let check = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(json.utf8))
-        #expect(check.verdict == .notAddressed)
+        #expect(check.verdict == .unclear)
         #expect(check.items.first?.status == .unclear)
 
         let summaryJson = #"{"status":"queued"}"#
@@ -31,13 +31,14 @@ struct PRChangeRequestTests {
 
     @Test func cachedVerdictFollowsThePointsOnTheCardAndInTheRow() throws {
         let json = """
-        {"verdict":"addressed","summary":"Added a cap. The test is missing.",
+        {"verdict":"addressed","summary":"All requested changes were addressed.",
          "items":[{"point":"Cap retries","status":"fixed","note":"Added a cap."},
                   {"point":"Test exhaustion","status":"open","note":"No test."}],
          "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)"}
         """
         let check = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(json.utf8))
         #expect(check.verdict.label == "Partly fixed")
+        #expect(check.summary == "Some requested changes were addressed.")
         #expect(check.summaryRow.verdict == check.verdict)
     }
 
@@ -66,6 +67,9 @@ struct PRChangeRequestTests {
             ([.fixed, .fixed], "Changes addressed", "2 of 2 fixed"),
             ([.fixed, .replied], "Partly fixed", "1 of 2 fixed"),
             ([.open, .replied], "Not addressed", "0 of 2 fixed"),
+            ([.unclear, .unclear], "Could not determine", "0 of 2 fixed"),
+            ([.unclear, .open], "Not addressed", "0 of 2 fixed"),
+            ([.unclear, .replied], "Not addressed", "0 of 2 fixed"),
         ]
         for (statuses, title, count) in cases {
             let check = PRChangeRequestCheck(

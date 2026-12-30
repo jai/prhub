@@ -219,7 +219,10 @@ test("the retained points override contradictory model verdicts", () => {
     [[...Array.from({ length: 8 }, () => fixed), open], "addressed", "partly_fixed"],
     [[...Array.from({ length: 8 }, () => open), fixed], "not_addressed", "partly_fixed"],
     [[open, replied], "addressed", "not_addressed"],
-    [[unclear], "addressed", "not_addressed"],
+    [[unclear], "addressed", "unclear"],
+    [[unclear, unclear], "not_addressed", "unclear"],
+    [[unclear, open], "unclear", "not_addressed"],
+    [[unclear, replied], "unclear", "not_addressed"],
     [[], "addressed", "unclear"],
   ] as const) {
     const answer = ChangeRequestCheckAnswerSchema.parse({ items, verdict, summary: "" });
