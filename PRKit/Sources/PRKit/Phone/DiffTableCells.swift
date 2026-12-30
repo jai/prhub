@@ -7,6 +7,7 @@
     final class DiffLineCell: UITableViewCell {
         static let identifier = "line"
         let label = UILabel()
+        var selectionGeometry: DiffTextGeometry?
         let sign = UILabel()
         let oldNumber = UILabel()
         let newNumber = UILabel()
@@ -44,6 +45,7 @@
         }
 
         func configure(line: DiffDocument.Line, text: String, metrics: DiffMetrics, digits: Int) {
+            selectionGeometry = nil
             label.attributedText = nil
             label.numberOfLines = 1
             label.lineBreakMode = .byClipping
@@ -61,6 +63,7 @@
             line: DiffDocument.Line, wrapped text: NSAttributedString, isFirstPiece: Bool, rows: Int = 0,
             metrics: DiffMetrics, digits: Int
         ) {
+            selectionGeometry = nil
             label.numberOfLines = rows
             label.font = metrics.code
             label.attributedText = text
@@ -440,28 +443,6 @@
             contentView.transform = .identity
             super.layoutSubviews()
             contentView.transform = CGAffineTransform(translationX: offsetX, y: 0)
-        }
-    }
-
-    final class ReportingTableView: UITableView {
-        var onContent: (() -> Void)?
-        /// A fold or a reload changed how tall the diff is.
-        var onContentSize: (() -> Void)?
-
-        override var contentSize: CGSize {
-            didSet {
-                if contentSize.height != oldValue.height {
-                    onContentSize?()
-                }
-            }
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            if !visibleCells.isEmpty {
-                onContent?()
-                onContent = nil
-            }
         }
     }
 

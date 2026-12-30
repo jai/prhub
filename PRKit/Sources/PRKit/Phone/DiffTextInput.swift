@@ -1,0 +1,245 @@
+#if os(iOS)
+    import UIKit
+
+    final class DiffTextPosition: UITextPosition {
+        let offset: Int
+
+        init(_ offset: Int) {
+            self.offset = offset
+        }
+    }
+
+    final class DiffTextRange: UITextRange {
+        let bounds: Range<Int>
+
+        init(_ bounds: Range<Int>) {
+            self.bounds = bounds
+        }
+
+        override var start: UITextPosition { DiffTextPosition(bounds.lowerBound) }
+        override var end: UITextPosition { DiffTextPosition(bounds.upperBound) }
+        override var isEmpty: Bool { bounds.isEmpty }
+    }
+
+    /// One read-only input for the whole diff. UIKit owns selection gestures, handles and the edit menu.
+    /// Its positions survive reuse because they refer to the source, never to a cell.
+    final class DiffTextTable: UITableView, UITextInput, UITextInteractionDelegate {
+        weak var diff: DiffTableContainer?
+        var onContent: (() -> Void)?
+        var onContentSize: (() -> Void)?
+        private var cachedText: DiffSelectableText?
+        private let interaction = UITextInteraction(for: .nonEditable)
+        private var selection: DiffTextRange?
+        private var keyboardAnchor: Int?
+
+        override var contentSize: CGSize {
+            didSet {
+                if contentSize.height != oldValue.height {
+                    onContentSize?()
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if !visibleCells.isEmpty {
+                onContent?()
+                onContent = nil
+            }
+        }
+
+        func installSelection(in container: DiffTableContainer) {
+            diff = container
+            interaction.textInput = self
+            interaction.delegate = self
+            addInteraction(interaction)
+        }
+
+        var code: DiffSelectableText? {
+            if cachedText == nil, let diff {
+                let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
+                cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible)
+            }
+            return cachedText
+        }
+
+        func resetSelection() {
+            if isFirstResponder {
+                resignFirstResponder()
+            }
+            selection = nil
+            keyboardAnchor = nil
+            cachedText = nil
+        }
+
+        func interactionShouldBegin(_: UITextInteraction, at point: CGPoint) -> Bool {
+            guard let path = indexPathForRow(at: point), let cell = cellForRow(at: path) as? DiffLineCell,
+                  cell.label.convert(cell.label.bounds, to: self).contains(point),
+                  let line = diff?.row(at: path).codeLine, let kind = diff?.document.lines[line].kind
+            else {
+                return false
+            }
+            return kind == .added || kind == .removed || kind == .context
+        }
+
+        func interactionWillBegin(_: UITextInteraction) {
+            becomeFirstResponder()
+        }
+
+        override var canBecomeFirstResponder: Bool { true }
+        override var keyCommands: [UIKeyCommand]? {
+            guard selection != nil else { return nil }
+            return [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
+                    UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map {
+                let command = UIKeyCommand(input: $0, modifierFlags: .shift, action: #selector(extend(_:)))
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            }
+        }
+
+        @objc private func extend(_ command: UIKeyCommand) {
+            guard let selection, let key = command.input else { return }
+            let direction: UITextLayoutDirection
+            switch key {
+            case UIKeyCommand.inputLeftArrow: direction = .left
+            case UIKeyCommand.inputRightArrow: direction = .right
+            case UIKeyCommand.inputUpArrow: direction = .up
+            case UIKeyCommand.inputDownArrow: direction = .down
+            default: return
+            }
+            let backward = direction == .left || direction == .up
+            let bounds = selection.bounds
+            let anchor = keyboardAnchor ?? (backward ? bounds.upperBound : bounds.lowerBound)
+            let head = anchor == bounds.lowerBound ? bounds.upperBound : bounds.lowerBound
+            guard let next = position(from: DiffTextPosition(head), in: direction, offset: 1) as? DiffTextPosition
+            else { return }
+            setSelection(min(anchor, next.offset) ..< max(anchor, next.offset))
+            keyboardAnchor = anchor
+        }
+
+        override func resignFirstResponder() -> Bool {
+            guard super.resignFirstResponder() else { return false }
+            selection = nil
+            keyboardAnchor = nil
+            return true
+        }
+
+        override func canPerformAction(_ action: Selector, withSender _: Any?) -> Bool {
+            if action == #selector(copy(_:)) {
+                return selection?.isEmpty == false
+            }
+            return action == #selector(selectAll(_:)) && isFirstResponder
+        }
+
+        override func copy(_: Any?) {
+            guard let selection, !selection.isEmpty, let text = text(in: selection) else { return }
+            UIPasteboard.general.string = text
+        }
+
+        override func selectAll(_: Any?) {
+            setSelection(0 ..< length)
+        }
+
+        private func setSelection(_ bounds: Range<Int>) {
+            inputDelegate?.selectionWillChange(self)
+            selectedTextRange = DiffTextRange(bounds)
+            inputDelegate?.selectionDidChange(self)
+        }
+
+        var selectedTextRange: UITextRange? {
+            get { selection }
+            set {
+                selection = newValue as? DiffTextRange
+                keyboardAnchor = nil
+            }
+        }
+
+        weak var inputDelegate: (any UITextInputDelegate)?
+        lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+        var textInputView: UIView { self }
+        var selectionAffinity: UITextStorageDirection = .forward
+        var hasText: Bool { length > 0 }
+        var markedTextRange: UITextRange? { nil }
+        var markedTextStyle: [NSAttributedString.Key: Any]?
+        private var length: Int { code?.string.length ?? 0 }
+        var beginningOfDocument: UITextPosition { DiffTextPosition(0) }
+        var endOfDocument: UITextPosition { DiffTextPosition(length) }
+
+        // UITextInput also requires the editing operations for noneditable interactions.
+        func insertText(_: String) {}
+        func deleteBackward() {}
+        func replace(_: UITextRange, withText _: String) {}
+        func setMarkedText(_: String?, selectedRange _: NSRange) {}
+        func unmarkText() {}
+        func setBaseWritingDirection(_: NSWritingDirection, for _: UITextRange) {}
+        func baseWritingDirection(for _: UITextPosition, in _: UITextStorageDirection) -> NSWritingDirection {
+            .leftToRight
+        }
+
+        func text(in range: UITextRange) -> String? {
+            guard let bounds = (range as? DiffTextRange)?.bounds, bounds.upperBound <= length else { return nil }
+            return code?.string.substring(with: NSRange(bounds))
+        }
+
+        func textRange(from: UITextPosition, to: UITextPosition) -> UITextRange? {
+            guard let start = from as? DiffTextPosition, let end = to as? DiffTextPosition else { return nil }
+            return DiffTextRange(min(start.offset, end.offset) ..< max(start.offset, end.offset))
+        }
+
+        func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
+            guard let start = position as? DiffTextPosition else { return nil }
+            let next = start.offset + offset
+            return (0 ... length).contains(next) ? DiffTextPosition(next) : nil
+        }
+
+        func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
+            guard let start = position as? DiffTextPosition else { return nil }
+            switch direction {
+            case .left, .right:
+                return self.position(from: start, offset: direction == .left ? -offset : offset)
+            case .up, .down:
+                let rect = caretRect(for: start)
+                guard !rect.isNull else { return nil }
+                let step = direction == .up ? -rect.height : rect.height
+                return closestPosition(to: CGPoint(x: rect.minX, y: rect.midY + CGFloat(offset) * step))
+            @unknown default:
+                return nil
+            }
+        }
+
+        func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
+            let distance = offset(from: position, to: other)
+            if distance == 0 { return .orderedSame }
+            return distance > 0 ? .orderedAscending : .orderedDescending
+        }
+
+        func offset(from: UITextPosition, to: UITextPosition) -> Int {
+            guard let first = from as? DiffTextPosition, let last = to as? DiffTextPosition else { return 0 }
+            return last.offset - first.offset
+        }
+
+        func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
+            direction == .left || direction == .up ? range.start : range.end
+        }
+
+        func characterRange(byExtending position: UITextPosition, in direction: UITextLayoutDirection) -> UITextRange? {
+            guard let other = self.position(from: position, in: direction, offset: 1) else { return nil }
+            return textRange(from: position, to: other)
+        }
+
+        func characterRange(at point: CGPoint) -> UITextRange? {
+            guard let position = closestPosition(to: point) as? DiffTextPosition, position.offset < length,
+                  let characters = code?.string.rangeOfComposedCharacterSequence(at: position.offset),
+                  let bounds = Range(characters)
+            else { return nil }
+            return DiffTextRange(bounds)
+        }
+
+        func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
+            guard let target = closestPosition(to: point) as? DiffTextPosition,
+                  let bounds = (range as? DiffTextRange)?.bounds
+            else { return nil }
+            return DiffTextPosition(min(bounds.upperBound, max(bounds.lowerBound, target.offset)))
+        }
+    }
+#endif
