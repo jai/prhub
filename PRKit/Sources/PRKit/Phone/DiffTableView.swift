@@ -139,7 +139,7 @@
             guard next != composing else {
                 return
             }
-            table.resetSelection()
+            table.resetSelection(rowsChanged: false)
             let wasComposing = composing != nil
             composing = next
             highlightLines()
@@ -508,7 +508,7 @@
         func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
             tableView.deselectRow(at: indexPath, animated: false)
             if table.selectedTextRange?.isEmpty == false {
-                table.resetSelection()
+                table.resetSelection(rowsChanged: false)
                 return
             }
             switch row(at: indexPath) {

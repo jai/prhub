@@ -90,9 +90,27 @@ struct DiffTableEdgeTests {
             #expect(table.cellForRow(at: first) == nil)
             let restored = try #require(table.selectedTextRange)
             #expect(table.text(in: restored) == "line 1\nline 2\nline 3")
+            table.selectAll(nil)
+            let all = try #require(table.selectedTextRange)
+            #expect(!table.selectionRects(for: all).isEmpty)
             let replacement = diff(lines: 1)
             view.update(document: replacement, rows: DiffRows(document: replacement, threads: []))
             #expect(table.selectedTextRange == nil)
+        }
+
+        @Test func issue197HitNearTheTopOfAWrappedLineUsesThatLine() throws {
+            let long = String(repeating: "word ", count: 100)
+            let source = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,2 @@\n+short\n+\(long)\n"
+            let view = container(showing: DiffDocument(data: Data(source.utf8)))
+            view.frame = CGRect(x: 0, y: 0, width: 320, height: 450)
+            view.layoutIfNeeded()
+            let table = view.table
+            let path = IndexPath(row: 2, section: 0)
+            let cell = try #require(table.cellForRow(at: path) as? DiffLineCell)
+            let rect = cell.label.convert(cell.label.bounds, to: table)
+            #expect(rect.height > 3 * view.metrics.rowHeight)
+            let position = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.minY + 5)))
+            #expect(table.offset(from: table.beginningOfDocument, to: position) == "short\n".utf16.count)
         }
 
         /// The box opens on a line of a file that is then folded (viewed): the keyboard's arrival, and a move of the box

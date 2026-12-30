@@ -6,10 +6,12 @@ import Foundation
 struct DiffSelectableText {
     let string: NSString
     let ranges: [IndexPath: NSRange]
+    let paths: [IndexPath]
 
     init(document: DiffDocument, rows: DiffRows, visibleSections: [Int]) {
         var text = ""
         var ranges: [IndexPath: NSRange] = [:]
+        var paths: [IndexPath] = []
         var offset = 0
         var previous: Int?
         for section in visibleSections {
@@ -33,7 +35,9 @@ struct DiffSelectableText {
                     code = document.codeText(of: source)
                 }
                 let length = code.utf16.count
-                ranges[IndexPath(item: index, section: section)] = NSRange(location: offset, length: length)
+                let path = IndexPath(item: index, section: section)
+                paths.append(path)
+                ranges[path] = NSRange(location: offset, length: length)
                 text.append(code)
                 offset += length
                 previous = line
@@ -41,5 +45,24 @@ struct DiffSelectableText {
         }
         string = text as NSString
         self.ranges = ranges
+        self.paths = paths
+    }
+
+    /// Row starts are monotonic. Keyboard movement must not walk the entire file for each key repeat.
+    func rowIndex(at offset: Int) -> Int? {
+        var lower = 0
+        var upper = paths.count
+        while lower < upper {
+            let middle = (lower + upper) / 2
+            guard let range = ranges[paths[middle]] else { return nil }
+            if offset < range.location {
+                upper = middle
+            } else if offset > NSMaxRange(range) {
+                lower = middle + 1
+            } else {
+                return middle
+            }
+        }
+        return nil
     }
 }

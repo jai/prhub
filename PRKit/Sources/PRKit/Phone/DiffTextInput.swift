@@ -39,6 +39,7 @@
         private let interaction = UITextInteraction(for: .nonEditable)
         private var selection: DiffTextRange?
         private var keyboardAnchor: Int?
+        private var selectionViewport = CGRect.null
 
         override var contentSize: CGSize {
             didSet {
@@ -50,6 +51,11 @@
 
         override func layoutSubviews() {
             super.layoutSubviews()
+            if selection?.isEmpty == false, bounds != selectionViewport {
+                selectionViewport = bounds
+                inputDelegate?.selectionWillChange(self)
+                inputDelegate?.selectionDidChange(self)
+            }
             if !visibleCells.isEmpty {
                 onContent?()
                 onContent = nil
@@ -71,23 +77,30 @@
             return cachedText
         }
 
-        func resetSelection() {
+        func resetSelection(rowsChanged: Bool = true) {
             if isFirstResponder {
                 // apple-lint: allow raw-keyboard-dismissal: The read-only selection must relinquish focus before its rows change.
                 _ = resignFirstResponder()
             }
             selection = nil
             keyboardAnchor = nil
-            cachedText = nil
+            if rowsChanged {
+                cachedText = nil
+            }
+            for case let cell as DiffLineCell in visibleCells {
+                cell.selectionGeometry = nil
+            }
         }
 
         func interactionShouldBegin(_: UITextInteraction, at point: CGPoint) -> Bool {
-            guard let path = indexPathForRow(at: point), let cell = cellForRow(at: path) as? DiffLineCell,
+            guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
+                  let cell = cellForRow(at: path) as? DiffLineCell,
                   cell.label.convert(cell.label.bounds, to: self).contains(point),
-                  let line = diff?.row(at: path).codeLine, let kind = diff?.document.lines[line].kind
+                  let line = diff.row(at: path).codeLine
             else {
                 return false
             }
+            let kind = diff.document.lines[line].kind
             return kind == .added || kind == .removed || kind == .context
         }
 
@@ -127,6 +140,9 @@
             else { return }
             setSelection(min(anchor, next.offset) ..< max(anchor, next.offset))
             keyboardAnchor = anchor
+            if let code, let index = code.rowIndex(at: next.offset), cellForRow(at: code.paths[index]) == nil {
+                safeScroll(to: code.paths[index], at: .none, animated: false)
+            }
         }
 
         // apple-lint: allow raw-keyboard-dismissal: UIKit calls this when focus leaves the noneditable diff.
@@ -139,6 +155,9 @@
         }
 
         override func canPerformAction(_ action: Selector, withSender _: Any?) -> Bool {
+            if action == #selector(extend(_:)) {
+                return selection != nil
+            }
             if action == #selector(copy(_:)) {
                 return selection?.isEmpty == false
             }
@@ -229,8 +248,9 @@
             case .left, .right:
                 guard let text = code?.string else { return nil }
                 var index = start.offset
-                for _ in 0 ..< offset {
-                    if direction == .left {
+                let backwards = (direction == .left) != (offset < 0)
+                for _ in 0 ..< abs(offset) {
+                    if backwards {
                         guard index > 0 else { return nil }
                         index = text.rangeOfComposedCharacterSequence(at: index - 1).location
                     } else {
@@ -240,10 +260,7 @@
                 }
                 return DiffTextPosition(index)
             case .up, .down:
-                let rect = caretRect(for: start)
-                guard !rect.isNull else { return nil }
-                let step = direction == .up ? -rect.height : rect.height
-                return closestPosition(to: CGPoint(x: rect.minX, y: rect.midY + CGFloat(offset) * step))
+                return verticalPosition(from: start.offset, rows: direction == .up ? -offset : offset)
             @unknown default:
                 return nil
             }

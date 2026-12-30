@@ -18,6 +18,9 @@ struct DiffSelectionTests {
         let old = try #require(code.ranges[IndexPath(item: 1, section: 0)])
         let tail = try #require(code.ranges[IndexPath(item: 3, section: 0)])
         #expect(code.string as String == "  old 🐈\n  new 🐈\n tail")
+        #expect(code.rowIndex(at: old.location) == 0)
+        #expect(code.rowIndex(at: tail.location) == 2)
+        #expect(code.rowIndex(at: code.string.length + 1) == nil)
         let start = old.location + 2
         #expect(code.string.substring(with: NSRange(location: start, length: tail.location + 3 - start))
             == "old 🐈\n  new 🐈\n ta")

@@ -15,6 +15,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad hardware keyboard")
         openDiff(.light)
         let window = app.windows.firstMatch
+        // The simulator sometimes drops the first hardware key after launching.
         window.typeKey(.shift, modifierFlags: [])
         let first = app.cells["diff-line-4"]
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.8)
@@ -41,6 +42,24 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { clipboard.string == expected }, "Copy includes the entire file after scrolling")
     }
 
+    func testIssue197KeyboardExtendsTheSelectedWord() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad hardware keyboard")
+        openDiff(.light)
+        let window = app.windows.firstMatch
+        window.typeKey(.shift, modifierFlags: [])
+        let code = app.cells["diff-line-5"].staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        XCTAssertTrue(code.exists)
+        let word = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        word.withOffset(CGVector(dx: 35, dy: 0)).press(forDuration: 0.8)
+        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+        let clipboard = UIPasteboard.general
+        clipboard.string = "Before Copy"
+        defer { clipboard.string = nil }
+        window.typeKey(.rightArrow, modifierFlags: [.shift])
+        window.typeKey("c", modifierFlags: [.command])
+        XCTAssertTrue(waitFor { clipboard.string == "group " }, "Shift-right includes the first space after the word")
+    }
+
     func testIssue197ScrollingAndTappingACodeRow() {
         openDiff(.light)
         let first = app.cells["diff-line-4"]
@@ -52,6 +71,11 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         app.waitForStill(later)
         later.tap()
         XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "A tap opens the comment box")
+        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.tap()
+        app.type("Draft", into: field)
+        XCTAssertTrue(waitFor { field.value as? String == "Draft" })
     }
 
     private func copyAcrossRows(_ appearance: XCUIDevice.Appearance) {
@@ -81,6 +105,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let theme = appearance == .light ? "light" : "dark"
         recordScreenshot("issue-197-\(theme)")
         XCTAssertTrue(hasCopy, "Dragging from group through the closing brace offers Copy")
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Selecting read-only code leaves the keyboard hidden")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         (menuItem.exists ? menuItem : button).tap()
         let expected = "group  = \"deploy\"\n  member = \"member_1\"\n}"

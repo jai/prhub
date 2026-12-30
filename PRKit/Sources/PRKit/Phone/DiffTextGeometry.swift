@@ -39,7 +39,7 @@
             if offset == view.attributedText.length {
                 return NSMaxRange(range)
             }
-            return range.location + indent + offset
+            return min(NSMaxRange(range), range.location + indent + offset)
         }
 
         func position(at offset: Int) -> UITextPosition {
@@ -113,23 +113,53 @@
         }
 
         func closestPosition(to point: CGPoint) -> UITextPosition? {
+            if let path = indexPathForRow(at: point), let row = geometry(at: path) {
+                return DiffTextPosition(row.offset(at: point))
+            }
             let paths = indexPathsForVisibleRows ?? []
             let path = paths.filter { code?.ranges[$0] != nil }.min {
-                abs(rectForRow(at: $0).midY - point.y) < abs(rectForRow(at: $1).midY - point.y)
+                distance(to: $0, y: point.y) < distance(to: $1, y: point.y)
             }
             guard let path, let row = geometry(at: path) else { return nil }
             return DiffTextPosition(row.offset(at: point))
         }
 
+        private func distance(to path: IndexPath, y: CGFloat) -> CGFloat {
+            let rect = rectForRow(at: path)
+            return max(0, rect.minY - y, y - rect.maxY)
+        }
+
+        func verticalPosition(from offset: Int, rows: Int) -> UITextPosition? {
+            guard let code, let index = code.rowIndex(at: offset) else { return nil }
+            let path = code.paths[index]
+            guard let current = geometry(at: path) else { return nil }
+            let caret = current.caret(at: offset)
+            let y = caret.midY + CGFloat(rows) * caret.height
+            let point = CGPoint(x: caret.minX, y: y)
+            if rectForRow(at: path).contains(point) {
+                return DiffTextPosition(current.offset(at: point))
+            }
+            let target = index + rows
+            guard code.paths.indices.contains(target) else { return nil }
+            let next = code.paths[target]
+            if let line = geometry(at: next) {
+                let rect = rectForRow(at: next)
+                let edge = rows < 0 ? rect.maxY - 1 : rect.minY + 1
+                return DiffTextPosition(line.offset(at: CGPoint(x: caret.minX, y: edge)))
+            }
+            guard let source = code.ranges[path], let destination = code.ranges[next] else { return nil }
+            return DiffTextPosition(destination.location + min(offset - source.location, destination.length))
+        }
+
         func caretRect(for position: UITextPosition) -> CGRect {
-            guard let position = position as? DiffTextPosition else { return .null }
+            guard let position = position as? DiffTextPosition else { return .zero }
             for path in indexPathsForVisibleRows ?? [] {
                 guard let range = code?.ranges[path], range.location <= position.offset,
                       position.offset <= NSMaxRange(range)
                 else { continue }
-                return geometry(at: path)?.caret(at: position.offset) ?? .null
+                return geometry(at: path)?.caret(at: position.offset) ?? .zero
             }
-            return .null
+            return .zero
         }
 
         func firstRect(for range: UITextRange) -> CGRect {
