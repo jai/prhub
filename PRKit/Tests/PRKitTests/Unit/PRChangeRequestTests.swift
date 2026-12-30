@@ -43,7 +43,7 @@ struct PRChangeRequestTests {
 
         let stale = json.replacingOccurrences(
             of: "All requested changes were addressed.",
-            with: "Could not determine whether the requested changes were addressed."
+            with: "  Could not determine whether the requested changes were addressed.  "
         )
         let offline = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(stale.utf8))
         #expect(offline.summary == check.summary)

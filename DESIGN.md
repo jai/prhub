@@ -720,14 +720,14 @@ parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold,
   — a compact inset box on `Color.groundCard` (never `Color.groundFill`, keeping WCAG AA dark-mode contrast for
   `toneBad` and `toneWaiting`), bordered with `Color.line` (`PRStyle.hairline`) at `Radius.sm`, and marked with a
   semantic `PRStyle.stackRailWidth` leading rail (`toneGood` addressed, `toneBad` waiting or not addressed,
-  `toneWaiting` re-requested / checking / unclear, `inkQuiet` failed). Inside are up to three `IconText` lines:
+  `toneWaiting` re-requested / checking / partly fixed / unclear, `inkQuiet` failed). Inside are up to three `IconText` lines:
   `Requested changes · <age>`, `Re-requested · <age>` (or `Waiting for updates`), and the AI verdict line
   (`Checking updates…`, `Changes addressed`, `Partly fixed`, `Not addressed`, or `Could not determine`).
   On the PR detail page, `PRChangeRequestCard` (`.prCard()`, `PRStyle.inset`) sits directly under `PRPendingList`.
   Its header pairs `Your requested changes` with `Recheck` (`PRButtonStyle(.secondary)`) when a check is available.
   The timeline runs from `You requested changes` to `Review requested again`, each with its age. The second row
   appears only for a current re-request. The AI verdict bar shows `AI · <age>` and a short summary underneath.
-  Pending and failed checks show `Check pending` and `Check failed`. A completed check with points shows
+  Pending and failed checks show `Check pending` in `toneWaiting` and `Check failed` in `toneBad`. A completed check shows
   `Your requested points` beside `N of M fixed`, followed by rows with a status rail, note and `StatusChip`
   (`Fixed`, `Replied`, `Still open`, or `Unclear`). Rows stack vertically at accessibility text sizes.
   Every point fixed gives `Changes addressed`, some fixed gives `Partly fixed`, and none fixed with an open or

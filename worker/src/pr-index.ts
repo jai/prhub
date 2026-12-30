@@ -28,8 +28,8 @@ import {
   type ChangeRequestInfo,
   parseStoredChangeRequestCheck,
   readCachedChangeRequestCheck,
-  summaryOfCheckResult,
   summaryFor,
+  summaryOfCheckResult,
 } from "./change-request";
 import { aiConfigOf } from "./config";
 import { aiJobs, type Env, isSet, scopedKey } from "./env";
@@ -339,14 +339,14 @@ export class PrIndex extends DurableObject<Env> {
       return check?.status === "ready" && check.pointCount === undefined;
     });
     if (legacy.length > 0) {
-      await this.refreshLegacyVerdicts(legacy);
+      const changed = await this.refreshLegacyVerdicts(legacy);
       // A recheck or a new head can land while the R2 reads are in flight.
-      const current = this.selectRows(`ORDER BY ${LIST_ORDER}`);
+      const current = changed ? this.selectRows(`ORDER BY ${LIST_ORDER}`) : prs;
       for (const row of current) {
         const info = row.status?.changeRequest;
         if (info?.check?.status === "ready" && info.check.pointCount === undefined) {
           // A queued or unavailable result cannot establish that every point was fixed.
-          info.check = { status: "ready", verdict: "unclear", checkedAt: info.check.checkedAt };
+          info.check = legacySummary(info.check, undefined);
         }
       }
       return { prs: current, synced_at: this.meta("synced_at") };
@@ -355,9 +355,9 @@ export class PrIndex extends DurableObject<Env> {
   }
 
   /** One bounded pass over legacy summaries. Reuse the original evidence without starting another AI job. */
-  private async refreshLegacyVerdicts(rows: Row[]): Promise<void> {
+  private async refreshLegacyVerdicts(rows: Row[]): Promise<boolean> {
     const userId = this.meta("user_id");
-    if (!userId && this.env.HOSTED?.trim() === "on") return;
+    if (!userId && this.env.HOSTED?.trim() === "on") return false;
     const scope = { SIGNED_IN_USER_ID: userId ? String(userId) : this.env.SIGNED_IN_USER_ID };
     // Rotate past a transient storage failure so later results still get a turn.
     const start = this.nextLegacyRow % rows.length;
@@ -386,34 +386,45 @@ export class PrIndex extends DurableObject<Env> {
             state: JSON.stringify(summary),
           };
         } catch {
-          // A missing or unreadable result cannot establish that every point was fixed.
+          // Retry a transient storage error on a later read, without writing over the old evidence.
           return null;
         }
       }),
     );
     const now = Date.now();
     const updates = repaired.filter((result) => result !== null);
-    if (updates.length === 0) return;
-    const changed = this.sql
-      .exec(
-        `WITH repaired AS (
-        SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.head') AS head,
-          json_extract(value, '$.key') AS check_key, json_extract(value, '$.checkedAt') AS checked_at,
-          json_extract(value, '$.state') AS state
-        FROM json_each(?)
-      )
-      UPDATE pull_requests SET change_request_state = repaired.state, changed_at = ?
-      FROM repaired WHERE pull_requests.id = repaired.id AND pull_requests.head = repaired.head
-        AND change_request_key = repaired.check_key
-        AND json_extract(change_request_state, '$.status') = 'ready'
-        AND json_extract(change_request_state, '$.checkedAt') IS repaired.checked_at
-        AND json_type(change_request_state, '$.pointCount') IS NULL
-      RETURNING id`,
-        JSON.stringify(updates),
-        now,
-      )
-      .toArray();
-    if (changed.length > 0) this.setMeta("changed_at", now);
+    if (updates.length === 0) return false;
+    try {
+      const changed = this.sql
+        .exec(
+          `WITH repaired AS (
+          SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.head') AS head,
+            json_extract(value, '$.key') AS check_key, json_extract(value, '$.checkedAt') AS checked_at,
+            json_extract(value, '$.state') AS state
+          FROM json_each(?)
+        )
+        UPDATE pull_requests SET change_request_state = repaired.state, changed_at = ?
+        FROM repaired WHERE pull_requests.id = repaired.id AND pull_requests.head = repaired.head
+          AND change_request_key = repaired.check_key
+          AND json_extract(change_request_state, '$.status') = 'ready'
+          AND json_extract(change_request_state, '$.checkedAt') IS repaired.checked_at
+          AND json_type(change_request_state, '$.pointCount') IS NULL
+        RETURNING id`,
+          JSON.stringify(updates),
+          now,
+        )
+        .toArray();
+      if (changed.length > 0) this.setMeta("changed_at", now);
+      return true;
+    } catch (error) {
+      // This repair is optional. A full or unavailable database may also reject the event.
+      try {
+        this.addEvent("change_request_repair_failed", { error: String(error) });
+      } catch {
+        console.warn("Could not record the change request repair failure.");
+      }
+      return false;
+    }
   }
 
   /** The rows of `GET /prs`, chosen and ordered by `rest`: one SELECT, so an alert's row is the list's row. */

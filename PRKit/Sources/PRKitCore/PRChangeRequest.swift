@@ -182,8 +182,9 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
             .notAddressed: "One or more requested changes remain unaddressed.",
             .unclear: "Could not determine whether the requested changes were addressed.",
         ]
-        guard text.isEmpty || defaults.values.contains(text) else { return text }
-        return defaults[verdict] ?? text
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.isEmpty || defaults.values.contains(trimmed) else { return trimmed }
+        return defaults[verdict] ?? trimmed
     }
 
     public var checkedDate: Date? {

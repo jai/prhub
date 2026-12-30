@@ -1,7 +1,7 @@
-import { env } from "cloudflare:workers";
+import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect, test } from "vitest";
-import type { Env } from "../../../src/env.ts";
+import { type Env, prIndex, scopedKey } from "../../../src/env.ts";
 import worker from "../../../src/index.ts";
 import { prId, repoOf, shaOf } from "../../../src/ids.ts";
 import { aiKey } from "../../../src/models.ts";
@@ -12,7 +12,7 @@ const CHECK_KEY = "0000000000000001";
 const OTHER_KEY = "0000000000000002";
 
 test("PrIndex exposes checking/ready/failed change-request state for matching checkKey and ignores stale finishes", async () => {
-  const index = env.PR_INDEX.getByName("change-request-lifecycle");
+  const index = prIndex(env as unknown as Env);
   const repo = repoOf("acme/app");
   const id = prId(repo, 7);
   const status = {
@@ -113,6 +113,25 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
       );
     });
   await seedLegacyRow({ ...oldSummary, checkedAt: "2026-11-06T08:01:00Z" });
+  await runInDurableObject(index, (_instance, state) => {
+    state.storage.sql.exec(`
+      CREATE TRIGGER reject_repair BEFORE UPDATE OF change_request_state ON pull_requests
+      BEGIN SELECT RAISE(ABORT, 'repair unavailable'); END
+    `);
+  });
+  const response = await exports.default.fetch("https://prhub.test/prs", {
+    headers: authorization,
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    prs: [{ status: { changeRequest: { check: { verdict: "unclear" } } } }],
+  });
+  expect(await index.events(5)).toContainEqual(
+    expect.objectContaining({ kind: "change_request_repair_failed" }),
+  );
+  await runInDurableObject(index, (_instance, state) => {
+    state.storage.sql.exec("DROP TRIGGER reject_repair");
+  });
   const corrected = (await index.rows()).prs[0]?.status?.changeRequest?.check;
   expect(corrected).toMatchObject({
     status: "ready",
@@ -128,6 +147,25 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
     verdict: "unclear",
     summary: "A retry cap was added.",
     pointCount: null,
+  });
+
+  // The actor must read the signed-in person's object, never the self-hosted copy with the same PR and key.
+  await index.bindUser(1234);
+  await seedLegacyRow(oldSummary);
+  const hostedKey = scopedKey({ SIGNED_IN_USER_ID: "1234" }, cachedKey);
+  await env.DIFFS.put(
+    hostedKey,
+    JSON.stringify({
+      ...oldSummary,
+      head: HEAD,
+      checkKey: CHECK_KEY,
+      items: [{ point: "Test retries", status: "unclear", note: "No evidence." }],
+    }),
+  );
+  expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toMatchObject({
+    verdict: "unclear",
+    pointCount: 1,
+    summary: "Could not determine whether the requested changes were addressed.",
   });
 });
 
