@@ -106,7 +106,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
             .withOffset(CGVector(dx: codeX + 4.5 * column, dy: 0))
         let end = closingBrace.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: codeX + 1.5 * column, dy: 0))
-        start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        start.press(forDuration: 1.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
 
         let menuItem = app.menuItems["Copy"].firstMatch
         let button = app.buttons["Copy"].firstMatch
@@ -118,11 +118,39 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         (menuItem.exists ? menuItem : button).tap()
         let expected = "group  = \"deploy\"\n  member = \"member_1\"\n}"
-        XCTAssertTrue(waitFor { clipboard.string == expected }, "Copied \(clipboard.string ?? "nothing")")
+        checkClipboard(expected)
+    }
+
+    /// XCTest runs in a separate process. Check the system clipboard by pasting into a local fixture draft.
+    private func checkClipboard(_ expected: String) {
+        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let table = app.tables.containing(.cell, identifier: "diff-line-4").firstMatch
+        let rows = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diff-line-"))
+        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
+        let row = rows.allElementsBoundByIndex.first {
+            abs($0.frame.midY - viewport.midY) < viewport.height / 8 && $0.isHittable
+        }
+        guard let row else {
+            XCTFail("No visible row to open the fixture draft")
+            return
+        }
+        row.tap()
+        if !field.waitForExistence(timeout: 1) {
+            row.tap()
+        }
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.press(forDuration: 0.8)
+        let menu = app.menuItems["Paste"].firstMatch
+        let button = app.buttons["Paste"].firstMatch
+        XCTAssertTrue(waitFor { menu.exists || button.exists }, "The fixture draft offers Paste")
+        (menu.exists ? menu : button).tap()
+        XCTAssertTrue(waitFor { field.value as? String == expected }, "Pasted \(field.value ?? "nothing")")
     }
 
     private func openDiff(_ appearance: XCUIDevice.Appearance) {
-        app.launch(["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"], appearance: appearance)
+        var arguments = ["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"]
+        if appearance == .light { arguments.append("-Focus197") }
+        app.launch(arguments, appearance: appearance)
         let row = app.staticTexts["Give the deploy team access to staging"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
