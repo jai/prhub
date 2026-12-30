@@ -1,6 +1,6 @@
 import { env, exports } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { type Env, prIndex, scopedKey } from "../../../src/env.ts";
 import worker from "../../../src/index.ts";
 import { prId, repoOf, shaOf } from "../../../src/ids.ts";
@@ -113,6 +113,7 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
       );
     });
   await seedLegacyRow({ ...oldSummary, checkedAt: "2026-11-06T08:01:00Z" });
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
   await runInDurableObject(index, (_instance, state) => {
     state.storage.sql.exec(`
       CREATE TRIGGER reject_repair BEFORE UPDATE OF change_request_state ON pull_requests
@@ -129,6 +130,7 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
   expect(await index.events(5)).toContainEqual(
     expect.objectContaining({ kind: "change_request_repair_failed" }),
   );
+  expect(info).not.toHaveBeenCalled();
   await runInDurableObject(index, (_instance, state) => {
     state.storage.sql.exec("DROP TRIGGER reject_repair");
   });
@@ -141,6 +143,9 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
   });
   await env.DIFFS.delete(cachedKey);
   expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toEqual(corrected);
+  expect(info.mock.calls).toEqual([
+    ["change_request_repair_succeeded", { rows_repaired: 1, rows_skipped: 0 }],
+  ]);
 
   await seedLegacyRow({ ...oldSummary, summary: "A retry cap was added." });
   expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toMatchObject({
