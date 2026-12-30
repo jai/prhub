@@ -161,6 +161,26 @@ test("GET /prs/.../change-request-check validates inputs, enqueues once on miss,
   expect(await hit.json()).toEqual({ ...cachedResult, verdict: "addressed" });
   expect(enqueued.length).toBe(1);
 
+  // A failed list update must not leak the old verdict into the detail response.
+  const unavailableIndex: Env = {
+    ...checkEnv,
+    PR_INDEX: {
+      idFromName: () => CHECK_KEY,
+      get: () => ({
+        changeRequestCheckFinished: () => Promise.reject(new Error("Index unavailable")),
+      }),
+    } as unknown as Env["PR_INDEX"],
+  };
+  const offline = await worker.fetch(
+    new Request(
+      `https://prhub.test/prs/acme/app/7/change-request-check?head=${HEAD}&key=${CHECK_KEY}`,
+      { headers: authorization },
+    ),
+    unavailableIndex,
+    ctx,
+  );
+  expect(await offline.json()).toEqual({ ...cachedResult, verdict: "addressed" });
+
   const retried = await worker.fetch(
     new Request(
       `https://prhub.test/prs/acme/app/7/change-request-check?head=${HEAD}&key=${CHECK_KEY}&retry=1`,

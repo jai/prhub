@@ -201,10 +201,16 @@ test("pullRequest attaches changeRequest on row status and boundary parses it ro
 });
 
 test("the retained points override contradictory model verdicts", () => {
-  const fixed = { point: "Cap retries", status: "fixed", note: "Added a cap." };
-  const open = { point: "Test exhaustion", status: "open", note: "No test." };
+  const fixed = { point: "Cap retries", status: "fixed", note: "Added a cap." } as const;
+  const open = { point: "Test exhaustion", status: "open", note: "No test." } as const;
   const replied = { point: "Log attempts", status: "replied", note: "Deferred." };
   const unclear = { point: "Check migration", status: "unclear", note: "Missing context." };
+  const inconsistent = normalizeChangeRequestAnswer({
+    items: [fixed, open],
+    verdict: "addressed",
+    summary: "All requested changes were addressed.",
+  });
+  assert.equal(inconsistent.summary, "Some requested changes were addressed.");
   for (const [items, verdict, expected] of [
     [[fixed], "not_addressed", "addressed"],
     [[fixed, open], "addressed", "partly_fixed"],
