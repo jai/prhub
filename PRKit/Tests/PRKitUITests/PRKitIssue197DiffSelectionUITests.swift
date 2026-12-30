@@ -228,8 +228,10 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let start = try visibleGroup(in: table)
         let origin = start.screenPoint
         let edge = start.withOffset(CGVector(dx: 0, dy: header.frame.maxY + 8 - origin.y))
+        NSLog("EDGE197 before %.3f id=%@ y=%.1f header=%.1f height=%.1f start=%.1f end=%.1f", Date().timeIntervalSince1970, visible.identifier, before, header.frame.maxY, header.frame.height, origin.y, edge.screenPoint.y)
         start.press(forDuration: 0.8, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 1.2)
         XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+        NSLog("EDGE197 after %.3f y=%.1f header=%.1f height=%.1f first=%d", Date().timeIntervalSince1970, reference.frame.minY, header.frame.maxY, header.frame.height, first.isHittable ? 1 : 0)
         XCTAssertTrue(first.isHittable || reference.frame.minY > before + 2 * header.frame.height,
                       "Holding at the edge scrolls up")
         recordScreenshot("issue-197-edge-drag")

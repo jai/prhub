@@ -509,6 +509,10 @@
             let below = max(0, edgePoint.y - bottom + margin)
             let fraction = max(-1, min(1, (above + below) / margin))
             edgeSpeed = fraction * 360
+            if edgeSpeed != 0 || edgeLink != nil {
+                let viewport = convert(bounds, to: nil)
+                NSLog("EDGE197 drag %.3f grip=%.1f viewport=%.1f top=%.1f header=%.1f inset=%.1f speed=%.1f offset=%.1f", Date().timeIntervalSince1970, edgePoint.y, viewport.minY, top, sectionHeaderHeight, adjustedContentInset.top, edgeSpeed, contentOffset.y)
+            }
             guard edgeSpeed != 0 else {
                 stopEdgeScroll()
                 return
@@ -532,12 +536,18 @@
                 stopEdgeScroll()
                 return
             }
+            if Int(next / 48) != Int(contentOffset.y / 48) {
+                NSLog("EDGE197 tick %.3f offset=%.1f next=%.1f", Date().timeIntervalSince1970, contentOffset.y, next)
+            }
             contentOffset.y = next
             layoutIfNeeded()
             extendDrag(to: CGPoint(x: edgePoint.x, y: edgePoint.y + bounds.minY))
         }
 
         private func stopEdgeScroll() {
+            if edgeLink != nil {
+                NSLog("EDGE197 stopped %.3f offset=%.1f", Date().timeIntervalSince1970, contentOffset.y)
+            }
             edgeLink?.invalidate()
             edgeLink = nil
         }
