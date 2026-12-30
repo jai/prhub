@@ -8,20 +8,25 @@ import XCTest
 @MainActor
 final class PRKitDiffBarsUITests: PRHubUITestCase {
     func testIssue212DiffReachesBothEdgesInLightMode() throws {
+        openLongDiff(.light)
         try checkEdges(.light)
     }
 
     func testIssue212DiffReachesBothEdgesInDarkMode() throws {
+        openLongDiff(.dark)
         try checkEdges(.dark)
     }
 
     func testIssue212LeftHandedIPadDiffReachesBothEdges() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad split view")
-        try checkEdges(.light, arguments: ["-PRHubHandedness", "left"])
+        openLongDiff(.light, arguments: ["-PRHubHandedness", "left"])
+        let table = app.tables.firstMatch
+        let originalTop = table.frame.minY
+        try checkEdges(.light)
+        XCTAssertEqual(table.frame.minY, originalTop, accuracy: 1, "The bars leave without moving the table")
     }
 
-    private func checkEdges(_ appearance: XCUIDevice.Appearance, arguments: [String] = []) throws {
-        openLongDiff(appearance, arguments: arguments)
+    private func checkEdges(_ appearance: XCUIDevice.Appearance) throws {
         let header = app.buttons["file-header-0"]
         let files = app.buttons["diff-files"]
         let table = app.tables.firstMatch

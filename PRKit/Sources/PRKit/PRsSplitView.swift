@@ -154,7 +154,7 @@
                 }
                 // Physically shift both NavigationStacks below the floating iPadOS/Duo top TabView pill so the left
                 // detail pane's title and toolbar never collide with PRs | Search | Settings.
-                .padding(.top, navigation.diffOnShow?.barsHidden == true ? 0 : PRStyle.rowHeight + Space.sm)
+                .safeAreaPadding(.top, navigation.diffOnShow?.barsHidden == true ? 0 : PRStyle.rowHeight + Space.sm)
                 .background(Color.groundPage.ignoresSafeArea())
             }
         }
