@@ -210,6 +210,8 @@ test("the retained points override contradictory model verdicts", () => {
     [[fixed, open], "addressed", "partly_fixed"],
     [[fixed, replied], "unclear", "partly_fixed"],
     [[fixed, unclear], "addressed", "partly_fixed"],
+    [[...Array.from({ length: 8 }, () => fixed), open], "addressed", "partly_fixed"],
+    [[...Array.from({ length: 8 }, () => open), fixed], "not_addressed", "partly_fixed"],
     [[open, replied], "addressed", "not_addressed"],
     [[unclear], "addressed", "not_addressed"],
     [[], "addressed", "unclear"],
@@ -736,15 +738,12 @@ test("runAiJob runs change_request_check via tool-equipped /check on user instan
   assert.equal(saved.verdict, "partly_fixed");
   assert.equal(saved.items.length, 2);
   assert.equal(notified.length, 1);
-  assert.deepEqual(
-    notified[0],
-    {
-      status: "ready",
-      verdict: "partly_fixed",
-      summary: saved.summary,
-      checkedAt: saved.checkedAt,
-    },
-  );
+  assert.deepEqual(notified[0], {
+    status: "ready",
+    verdict: "partly_fixed",
+    summary: saved.summary,
+    checkedAt: saved.checkedAt,
+  });
 });
 
 test("force-pushed/rebased PR on non-agent fallback falls back to prioritized PR diff and reads review-referenced HEAD files + companion tests", async () => {
