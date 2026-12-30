@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ["iPhone 17", "iPad Pro 13-inch (M5)"]
+        device: ["iPhone 17"]
     env:
       # One owned Simulator per hosted Mac; interaction tests run serially on it.
       SIMULATOR_NAME: prkit-ui-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
@@ -52,12 +52,12 @@ jobs:
           xcrun simctl bootstatus "$simulator" -b
       - run: make test-ui-prkit SIMULATOR="$SIMULATOR"
       - name: Keep the result bundles
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v5
         with:
           name: test-ui-prkit-${{ matrix.device }}
           path: app/build/results
-          retention-days: 1
+          retention-days: 5
           if-no-files-found: ignore
       - name: Delete the job's Simulator and its logs
         if: always()

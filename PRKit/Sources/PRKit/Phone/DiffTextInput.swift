@@ -203,7 +203,9 @@
         }
 
         var code: DiffSelectableText? {
+            DiffTextGeometry.inputQueries += 1
             if cachedText == nil, let diff {
+                DiffTextGeometry.codeBuilds += 1
                 let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
                 cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible)
             }
