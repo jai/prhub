@@ -178,7 +178,9 @@
             _: UIEditMenuInteraction, menuFor _: UIEditMenuConfiguration, suggestedActions _: [UIMenuElement]
         ) -> UIMenu? {
             let copy = UIAction(title: "Copy") { [weak self] _ in self?.copy(nil) }
-            if selection?.bounds == 0 ..< length { return UIMenu(children: [copy]) }
+            if selection?.bounds == 0 ..< length {
+                return UIMenu(children: [copy])
+            }
             let all = UIAction(title: "Select All", attributes: .keepsMenuPresented) { [weak self] _ in
                 self?.selectAll(nil)
             }
@@ -230,7 +232,9 @@
 
         override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard gesture.delegate === self else { return super.gestureRecognizerShouldBegin(gesture) }
-            if gesture === handlePan { return true }
+            if gesture === handlePan {
+                return true
+            }
             let point = gesture is UIPanGestureRecognizer ? pointerOrigin : gesture.location(in: self)
             guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
                   let cell = cellForRow(at: path) as? DiffLineCell,
@@ -246,14 +250,14 @@
         var selectionCommands: [UIKeyCommand]? {
             guard selection != nil else { return nil }
             let arrows = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
-                    UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map {
+                          UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map {
                 let command = UIKeyCommand(input: $0, modifierFlags: .shift, action: #selector(DiffTableContainer.extendSelection(_:)))
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
             return arrows + [
                 UIKeyCommand(input: "c", modifierFlags: .command, action: #selector(copy(_:))),
-                UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectAll(_:)))
+                UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectAll(_:))),
             ]
         }
 
