@@ -183,12 +183,12 @@ test-ui-ios:
 # continueAfterFailure off never returns, which held a run for its whole hour (2026-11-25).
 test-ui-mac:
 	$(GENERATE_XCODE_PROJECT)
-	set -o pipefail; rm -rf app/build/results/PRHubMacUITests.xcresult && $(XCODEBUILD) test -testPlan PRHubMacUITests \
+	rm -rf app/build/results/PRHubMacUITests.xcresult && cd app && python3 -I ../scripts/run_mac_ui.py xcodebuild -project PRHub.xcodeproj -scheme PRHub -derivedDataPath build/DerivedData -jobs $(JOBS) test -testPlan PRHubMacUITests \
 		-destination 'platform=macOS,arch=arm64' -resultBundlePath build/results/PRHubMacUITests.xcresult \
 		-parallel-testing-enabled NO \
 		-only-testing:PRHubMacUITests/PRHubMacIssue205LaunchUITests \
 		-test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 60 \
-		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS= 2>&1 | bash ../scripts/mac-ui-diagnostics.sh
+		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS=
 
 # Library rendering and native interactions have their own full-target plans and do not rerun the app's UI tests.
 test-ui-prkit:

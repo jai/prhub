@@ -52,6 +52,8 @@ final class PRHubMacApplication: XCUIApplication {
             _ = XCTWaiter().wait(for: [startup], timeout: 180)
         }
         super.launch()
+        // The host monitor needs this even if the runner times out before tearDown.
+        FileHandle.standardError.write(Data("PRHub UI fixture launched\n".utf8))
     }
 
     /// The first token AppKit reads as a document to open, pairing each `-name` with the token after it.
