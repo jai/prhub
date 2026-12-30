@@ -150,7 +150,10 @@ final class PRKitLabelsUITests: PRHubUITestCase {
     private func closeTheList() {
         let close = app.buttons["pr-labels-close"].firstMatch
         let bar = app.navigationBars.firstMatch
-        let place = "Close at \(close.frame), hittable \(close.isHittable); the nav bar at \(bar.frame)"
+        let frame = close.frame
+        print("Issue 208 Close before hit test", frame)
+        let place = "Close at \(frame), hittable \(close.isHittable); the nav bar at \(bar.frame)"
+        print("Issue 208", place, "anchor", app.buttons["pr-labels-edit"].frame)
         XCTAssertTrue(close.isHittable, place)
         XCTAssertGreaterThanOrEqual(close.frame.width, 44, "a finger's width. \(place)")
         XCTAssertGreaterThanOrEqual(close.frame.height, 44, "a finger's height. \(place)")
