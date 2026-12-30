@@ -1,0 +1,478 @@
+#if os(iOS)
+    import UIKit
+
+    final class DiffTextPosition: UITextPosition {
+        let offset: Int
+
+        init(_ offset: Int) {
+            self.offset = offset
+        }
+    }
+
+    final class DiffTextRange: UITextRange {
+        let bounds: Range<Int>
+
+        init(_ bounds: Range<Int>) {
+            self.bounds = bounds
+        }
+
+        override var start: UITextPosition {
+            DiffTextPosition(bounds.lowerBound)
+        }
+
+        override var end: UITextPosition {
+            DiffTextPosition(bounds.upperBound)
+        }
+
+        override var isEmpty: Bool {
+            bounds.isEmpty
+        }
+    }
+
+    /// One read-only input for the whole diff. UIKit draws the selection and presents the edit menu.
+    /// Its positions survive reuse because they refer to the source, never to a cell.
+    final class DiffTextTable: UITableView, UITextInput, UITextSelectionDisplayInteractionDelegate,
+        @MainActor UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate
+    {
+        weak var diff: DiffTableContainer?
+        var onContent: (() -> Void)?
+        var onContentSize: (() -> Void)?
+        private var cachedText: DiffSelectableText?
+        private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
+        private lazy var menu = UIEditMenuInteraction(delegate: self)
+        private var dragAnchor: Range<Int>?
+        private var handleOffset = CGPoint.zero
+        private var pointerOrigin = CGPoint.zero
+        private weak var pointerTouch: UITouch?
+
+        var handlesPointerClick: Bool {
+            pointerTouch != nil
+        }
+
+        private lazy var handlePan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
+        private var movingStart = false
+        private var selection: DiffTextRange?
+        private var keyboardAnchor: Int?
+        private var selectionViewport = CGRect.null
+
+        override var contentSize: CGSize {
+            didSet {
+                if contentSize.height != oldValue.height {
+                    onContentSize?()
+                }
+            }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            if selection?.isEmpty == false, bounds != selectionViewport {
+                selectionViewport = bounds
+                display.setNeedsSelectionUpdate()
+            }
+            if !visibleCells.isEmpty {
+                onContent?()
+                onContent = nil
+            }
+        }
+
+        func installSelection(in container: DiffTableContainer) {
+            diff = container
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(selectCode(_:)))
+            hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            // Motion before the hold fails the press, leaving the existing pans free to scroll.
+            let pointer = UIPanGestureRecognizer(target: self, action: #selector(selectCode(_:)))
+            pointer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
+            pointer.allowedScrollTypesMask = []
+            let doubleClick = UITapGestureRecognizer(target: self, action: #selector(selectWord(_:)))
+            doubleClick.numberOfTapsRequired = 2
+            doubleClick.allowedTouchTypes = pointer.allowedTouchTypes
+            let singleClick = UITapGestureRecognizer(target: self, action: #selector(comment(_:)))
+            singleClick.allowedTouchTypes = pointer.allowedTouchTypes
+            singleClick.require(toFail: doubleClick)
+            for click in [singleClick, doubleClick] {
+                click.delegate = self
+                addGestureRecognizer(click)
+            }
+
+            handlePan.allowedTouchTypes = hold.allowedTouchTypes
+            for gesture in [hold, pointer, handlePan] {
+                gesture.delegate = self
+                addGestureRecognizer(gesture)
+                panGestureRecognizer.require(toFail: gesture)
+                container.panGestureRecognizer.require(toFail: gesture)
+                container.sidewaysDrag.pan.require(toFail: gesture)
+            }
+        }
+
+        /// The table's own tap recognizer can finish while a single click waits for the second click.
+        func gestureRecognizer(
+            _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            guard let tap = gesture as? UITapGestureRecognizer, tap.numberOfTapsRequired == 1 else { return false }
+            return other is UITapGestureRecognizer || other is UILongPressGestureRecognizer
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if gesture !== handlePan {
+                if touch.type == .direct {
+                    pointerTouch = nil
+                }
+                pointerOrigin = touch.location(in: self)
+                if gesture is UITapGestureRecognizer {
+                    // UITableView normally selects on the first click, before UIKit can recognize the second.
+                    guard canSelect(at: pointerOrigin) else { return false }
+                    pointerTouch = touch
+                }
+                return true
+            }
+            guard let selection, !selection.isEmpty else { return false }
+            let point = touch.location(in: self)
+            let first = caretRect(for: selection.start)
+            let last = caretRect(for: selection.end)
+            let leading = CGPoint(x: first.midX, y: first.minY - 5)
+            let trailing = CGPoint(x: last.midX, y: last.maxY + 5)
+            let left = first.isEmpty ? CGFloat.infinity : hypot(point.x - leading.x, point.y - leading.y)
+            let right = last.isEmpty ? CGFloat.infinity : hypot(point.x - trailing.x, point.y - trailing.y)
+            guard min(left, right) < 18 else { return false }
+            movingStart = left < right
+            // Pan translation starts after the recognition threshold. Keep the original grip point so short
+            // drags move the handle by the full distance, even across a line boundary.
+            let caret = movingStart ? first : last
+            handleOffset = CGPoint(x: caret.midX - point.x, y: caret.midY - point.y)
+            return true
+        }
+
+        @objc private func selectCode(_ gesture: UIGestureRecognizer) {
+            let point = gesture.location(in: self)
+            switch gesture.state {
+            case .began:
+                let origin = gesture is UIPanGestureRecognizer ? pointerOrigin : point
+                guard let position = closestPosition(to: origin) as? DiffTextPosition else { return }
+                let anchor = gesture is UIPanGestureRecognizer
+                    ? position.offset ..< position.offset : word(at: position)
+                dragAnchor = anchor
+                beginSelection(anchor)
+            case .changed, .ended:
+                guard let anchor = dragAnchor, let position = closestPosition(to: point) as? DiffTextPosition else { return }
+                let target = position.offset
+                if target < anchor.lowerBound {
+                    setSelection(target ..< anchor.upperBound)
+                } else if target > anchor.upperBound {
+                    setSelection(anchor.lowerBound ..< target)
+                } else {
+                    setSelection(anchor)
+                }
+                if gesture.state == .ended {
+                    dragAnchor = nil
+                    showMenu()
+                }
+            case .cancelled:
+                resetSelection(rowsChanged: false)
+            default: break
+            }
+        }
+
+        @objc private func comment(_: UITapGestureRecognizer) {
+            guard let path = indexPathForRow(at: pointerOrigin) else { return }
+            diff?.tableView(self, didSelectRowAt: path)
+        }
+
+        @objc private func selectWord(_ gesture: UITapGestureRecognizer) {
+            guard let position = closestPosition(to: gesture.location(in: self)) as? DiffTextPosition else { return }
+            beginSelection(word(at: position))
+        }
+
+        private func beginSelection(_ anchor: Range<Int>) {
+            if display.view == nil {
+                addInteraction(display)
+                addInteraction(menu)
+            }
+            menu.dismissMenu()
+            display.isActivated = true
+            setSelection(anchor)
+            // The enclosing scroll view accepts key commands without asking UIKit for an onscreen keyboard.
+            if traitCollection.userInterfaceIdiom == .pad {
+                _ = diff?.becomeFirstResponder()
+            }
+        }
+
+        private func word(at position: DiffTextPosition) -> Range<Int> {
+            let direction = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+            let range = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: direction)
+            return (range as? DiffTextRange)?.bounds ?? position.offset ..< position.offset
+        }
+
+        @objc private func moveHandle(_ gesture: UIPanGestureRecognizer) {
+            guard let selection else { return }
+            if gesture.state == .began {
+                menu.dismissMenu()
+                let edge = movingStart ? selection.bounds.upperBound : selection.bounds.lowerBound
+                dragAnchor = edge ..< edge
+            }
+            guard let anchor = dragAnchor?.lowerBound else { return }
+            let point = gesture.location(in: self)
+            let target = CGPoint(x: point.x + handleOffset.x, y: point.y + handleOffset.y)
+            if let position = closestPosition(to: target) as? DiffTextPosition, position.offset != anchor {
+                setSelection(min(anchor, position.offset) ..< max(anchor, position.offset))
+            }
+            if gesture.state == .ended || gesture.state == .cancelled {
+                dragAnchor = nil
+                showMenu()
+            }
+        }
+
+        func editMenuInteraction(
+            _: UIEditMenuInteraction, menuFor _: UIEditMenuConfiguration, suggestedActions _: [UIMenuElement]
+        ) -> UIMenu? {
+            let copy = UIAction(title: "Copy") { [weak self] _ in self?.copy(nil) }
+            if selection?.bounds == 0 ..< length {
+                return UIMenu(children: [copy])
+            }
+            let all = UIAction(title: "Select All", attributes: .keepsMenuPresented) { [weak self] _ in
+                self?.selectAll(nil)
+            }
+            return UIMenu(children: [copy, all])
+        }
+
+        func editMenuInteraction(
+            _: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration
+        ) -> CGRect {
+            guard let selection else { return CGRect(origin: configuration.sourcePoint, size: .zero) }
+            let rect = selectionRects(for: selection).reduce(CGRect.null) { $0.union($1.rect) }
+            return rect.isNull ? CGRect(origin: configuration.sourcePoint, size: .zero) : rect.insetBy(dx: 0, dy: -12)
+        }
+
+        private func showMenu() {
+            guard let selection, !selection.isEmpty else { return }
+            let rect = firstRect(for: selection)
+            let configuration = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY))
+            menu.presentEditMenu(with: configuration)
+        }
+
+        var code: DiffSelectableText? {
+            if cachedText == nil, let diff {
+                let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
+                cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible)
+            }
+            return cachedText
+        }
+
+        func resetSelection(rowsChanged: Bool = true) {
+            if selection != nil {
+                menu.dismissMenu()
+                display.isActivated = false
+            }
+            dragAnchor = nil
+            if let diff, diff.isFirstResponder {
+                // apple-lint: allow raw-keyboard-dismissal: The read-only selection must relinquish focus before its rows change.
+                _ = diff.resignFirstResponder()
+            }
+            selection = nil
+            keyboardAnchor = nil
+            if rowsChanged {
+                cachedText = nil
+            }
+            for case let cell as DiffLineCell in visibleCells {
+                cell.selectionGeometry = nil
+            }
+        }
+
+        override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            guard gesture.delegate === self else { return super.gestureRecognizerShouldBegin(gesture) }
+            if gesture === handlePan {
+                return true
+            }
+            let point = gesture is UILongPressGestureRecognizer ? gesture.location(in: self) : pointerOrigin
+            return canSelect(at: point)
+        }
+
+        private func canSelect(at point: CGPoint) -> Bool {
+            guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
+                  let cell = cellForRow(at: path) as? DiffLineCell,
+                  cell.label.convert(cell.label.bounds, to: self).contains(point),
+                  let line = diff.row(at: path).codeLine
+            else {
+                return false
+            }
+            let kind = diff.document.lines[line].kind
+            return kind == .added || kind == .removed || kind == .context
+        }
+
+        var selectionCommands: [UIKeyCommand]? {
+            guard selection != nil else { return nil }
+            let arrows = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
+                          UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map {
+                let command = UIKeyCommand(input: $0, modifierFlags: .shift, action: #selector(DiffTableContainer.extendSelection(_:)))
+                command.wantsPriorityOverSystemBehavior = true
+                return command
+            }
+            return arrows + [
+                UIKeyCommand(input: "c", modifierFlags: .command, action: #selector(copy(_:))),
+                UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectAll(_:))),
+            ]
+        }
+
+        func extend(_ command: UIKeyCommand) {
+            guard let selection, let key = command.input else { return }
+            let direction: UITextLayoutDirection
+            switch key {
+            case UIKeyCommand.inputLeftArrow: direction = .left
+            case UIKeyCommand.inputRightArrow: direction = .right
+            case UIKeyCommand.inputUpArrow: direction = .up
+            case UIKeyCommand.inputDownArrow: direction = .down
+            default: return
+            }
+            let backward = direction == .left || direction == .up
+            let bounds = selection.bounds
+            let anchor = keyboardAnchor ?? (backward ? bounds.upperBound : bounds.lowerBound)
+            let head = anchor == bounds.lowerBound ? bounds.upperBound : bounds.lowerBound
+            guard let next = position(from: DiffTextPosition(head), in: direction, offset: 1) as? DiffTextPosition
+            else { return }
+            setSelection(min(anchor, next.offset) ..< max(anchor, next.offset))
+            keyboardAnchor = anchor
+            if let code, let index = code.rowIndex(at: next.offset), cellForRow(at: code.paths[index]) == nil {
+                safeScroll(to: code.paths[index], at: .none, animated: false)
+            }
+        }
+
+        override func copy(_: Any?) {
+            guard let selection, !selection.isEmpty, let text = text(in: selection) else { return }
+            UIPasteboard.general.string = text
+        }
+
+        override func selectAll(_: Any?) {
+            setSelection(0 ..< length)
+            menu.reloadVisibleMenu()
+        }
+
+        private func setSelection(_ bounds: Range<Int>) {
+            guard selection?.bounds != bounds else { return }
+            selectedTextRange = DiffTextRange(bounds)
+            display.setNeedsSelectionUpdate()
+        }
+
+        var selectedTextRange: UITextRange? {
+            get { selection }
+            set {
+                selection = newValue as? DiffTextRange
+                keyboardAnchor = nil
+            }
+        }
+
+        weak var inputDelegate: (any UITextInputDelegate)?
+        lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+        var textInputView: UIView {
+            self
+        }
+
+        var selectionAffinity: UITextStorageDirection = .forward
+        var hasText: Bool {
+            length > 0
+        }
+
+        var markedTextRange: UITextRange? {
+            nil
+        }
+
+        var markedTextStyle: [NSAttributedString.Key: Any]?
+        private var length: Int {
+            code?.string.length ?? 0
+        }
+
+        var beginningOfDocument: UITextPosition {
+            DiffTextPosition(0)
+        }
+
+        var endOfDocument: UITextPosition {
+            DiffTextPosition(length)
+        }
+
+        // UITextInput also requires the editing operations for noneditable interactions.
+        func insertText(_: String) {}
+        func deleteBackward() {}
+        func replace(_: UITextRange, withText _: String) {}
+        func setMarkedText(_: String?, selectedRange _: NSRange) {}
+        func unmarkText() {}
+        func setBaseWritingDirection(_: NSWritingDirection, for _: UITextRange) {}
+        func baseWritingDirection(for _: UITextPosition, in _: UITextStorageDirection) -> NSWritingDirection {
+            .leftToRight
+        }
+
+        func text(in range: UITextRange) -> String? {
+            guard let bounds = (range as? DiffTextRange)?.bounds, bounds.upperBound <= length else { return nil }
+            return code?.string.substring(with: NSRange(bounds))
+        }
+
+        func textRange(from: UITextPosition, to destination: UITextPosition) -> UITextRange? {
+            guard let start = from as? DiffTextPosition, let end = destination as? DiffTextPosition else { return nil }
+            return DiffTextRange(min(start.offset, end.offset) ..< max(start.offset, end.offset))
+        }
+
+        func position(from position: UITextPosition, offset: Int) -> UITextPosition? {
+            guard let start = position as? DiffTextPosition else { return nil }
+            let next = start.offset + offset
+            return (0 ... length).contains(next) ? DiffTextPosition(next) : nil
+        }
+
+        func position(from position: UITextPosition, in direction: UITextLayoutDirection, offset: Int) -> UITextPosition? {
+            guard let start = position as? DiffTextPosition else { return nil }
+            switch direction {
+            case .left, .right:
+                guard let text = code?.string else { return nil }
+                var index = start.offset
+                let backwards = (direction == .left) != (offset < 0)
+                for _ in 0 ..< abs(offset) {
+                    if backwards {
+                        guard index > 0 else { return nil }
+                        index = text.rangeOfComposedCharacterSequence(at: index - 1).location
+                    } else {
+                        guard index < text.length else { return nil }
+                        index = NSMaxRange(text.rangeOfComposedCharacterSequence(at: index))
+                    }
+                }
+                return DiffTextPosition(index)
+            case .up, .down:
+                return verticalPosition(from: start.offset, rows: direction == .up ? -offset : offset)
+            @unknown default:
+                return nil
+            }
+        }
+
+        func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
+            let distance = offset(from: position, to: other)
+            if distance == 0 {
+                return .orderedSame
+            }
+            return distance > 0 ? .orderedAscending : .orderedDescending
+        }
+
+        func offset(from: UITextPosition, to destination: UITextPosition) -> Int {
+            guard let first = from as? DiffTextPosition, let last = destination as? DiffTextPosition else { return 0 }
+            return last.offset - first.offset
+        }
+
+        func position(within range: UITextRange, farthestIn direction: UITextLayoutDirection) -> UITextPosition? {
+            direction == .left || direction == .up ? range.start : range.end
+        }
+
+        func characterRange(byExtending position: UITextPosition, in direction: UITextLayoutDirection) -> UITextRange? {
+            guard let other = self.position(from: position, in: direction, offset: 1) else { return nil }
+            return textRange(from: position, to: other)
+        }
+
+        func characterRange(at point: CGPoint) -> UITextRange? {
+            guard let position = closestPosition(to: point) as? DiffTextPosition, position.offset < length,
+                  let characters = code?.string.rangeOfComposedCharacterSequence(at: position.offset),
+                  let bounds = Range(characters)
+            else { return nil }
+            return DiffTextRange(bounds)
+        }
+
+        func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
+            guard let target = closestPosition(to: point) as? DiffTextPosition,
+                  let bounds = (range as? DiffTextRange)?.bounds
+            else { return nil }
+            return DiffTextPosition(min(bounds.upperBound, max(bounds.lowerBound, target.offset)))
+        }
+    }
+#endif

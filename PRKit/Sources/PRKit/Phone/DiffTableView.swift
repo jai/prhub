@@ -14,7 +14,7 @@
         /// Past this many rows, a file folds with a cross-dissolve: animating each row out would drop frames.
         private static let animatedFoldLimit = 1500
 
-        let table = ReportingTableView()
+        let table = DiffTextTable()
         /// Taken with each new `rows`: a sync brings a new diff, and rows of it index lines this one may not have.
         private(set) var document: DiffDocument
         var rows: DiffRows
@@ -43,7 +43,7 @@
         }
 
         private let backSwipe = BackSwipeKeeper()
-        private lazy var sidewaysDrag = SidewaysDragSink { [weak self] in self?.rows.wraps ?? false }
+        private(set) lazy var sidewaysDrag = SidewaysDragSink { [weak self] in self?.rows.wraps ?? false }
 
         init(
             document: DiffDocument, rows: DiffRows, viewed: Set<String>, font: DiffFont,
@@ -67,6 +67,7 @@
             table.onContentSize = { [weak self] in self?.settleBars() }
             table.dataSource = self
             table.delegate = self
+            table.installSelection(in: self)
             applyMetricsToTable()
             table.sectionHeaderTopPadding = 0
             table.separatorStyle = .none
@@ -106,11 +107,33 @@
             fatalError("not used from a storyboard")
         }
 
+        /// The enclosing view can take hardware keys without bringing up an onscreen keyboard.
+        override var canBecomeFirstResponder: Bool {
+            table.selectedTextRange != nil
+        }
+
+        override var keyCommands: [UIKeyCommand]? {
+            table.selectionCommands
+        }
+
+        @objc func extendSelection(_ command: UIKeyCommand) {
+            table.extend(command)
+        }
+
+        override func copy(_ sender: Any?) {
+            table.copy(sender)
+        }
+
+        override func selectAll(_ sender: Any?) {
+            table.selectAll(sender)
+        }
+
         /// After a post or a sync: the new threads, or the new diff, fade in, with the scroll position kept.
         func update(document: DiffDocument, rows: DiffRows) {
             guard rows.stamp != self.rows.stamp else {
                 return
             }
+            table.resetSelection()
             let rewraps = rows.wraps != self.rows.wraps
             self.document = document
             self.rows = rows
@@ -129,25 +152,6 @@
             }
             UIView.transition(with: table, duration: 0.25, options: .transitionCrossDissolve) {
                 self.table.reloadData()
-            }
-        }
-
-        /// The line being commented on, from the screen, which holds the box.
-        func update(composing next: Int?) {
-            guard next != composing else {
-                return
-            }
-            let wasComposing = composing != nil
-            composing = next
-            highlightLines()
-            guard let next, let path = path(ofLine: next) else {
-                return
-            }
-            let indexPath = IndexPath(row: path.row, section: path.section)
-            if wasComposing {
-                table.safeScroll(to: indexPath, at: .none, animated: true)
-            } else {
-                followKeyboard()
             }
         }
 
@@ -378,7 +382,7 @@
             return viewed.contains(file.path) != actions.folds.isFlipped(file.foldID)
         }
 
-        private func row(at indexPath: IndexPath) -> DiffRows.Row {
+        func row(at indexPath: IndexPath) -> DiffRows.Row {
             rows.files[indexPath.section].rows[indexPath.row]
         }
 
@@ -502,8 +506,17 @@
             table.sectionHeaderHeight = metrics.fileHeaderHeight
         }
 
+        /// A single pointer click reaches didSelectRowAt through the click recognizer after UIKit rules out a double click.
+        func tableView(_: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+            table.handlesPointerClick ? nil : indexPath
+        }
+
         func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
             tableView.deselectRow(at: indexPath, animated: false)
+            if table.selectedTextRange?.isEmpty == false {
+                table.resetSelection(rowsChanged: false)
+                return
+            }
             switch row(at: indexPath) {
             case let .rest(index), let .less(index):
                 actions.showWholeLine(index)
@@ -529,6 +542,26 @@
                 return
             }
             actions.compose(index == composing ? nil : index)
+        }
+
+        /// The line being commented on, from the screen, which holds the box.
+        func update(composing next: Int?) {
+            guard next != composing else {
+                return
+            }
+            table.resetSelection(rowsChanged: false)
+            let wasComposing = composing != nil
+            composing = next
+            highlightLines()
+            guard let next, let path = path(ofLine: next) else {
+                return
+            }
+            let indexPath = IndexPath(row: path.row, section: path.section)
+            if wasComposing {
+                table.safeScroll(to: indexPath, at: .none, animated: true)
+            } else {
+                followKeyboard()
+            }
         }
 
         /// Soon, not now: this can come while SwiftUI is updating the table, and the screen holds the box.
@@ -584,6 +617,7 @@
         /// folds in place: its header stays where it is on screen and the next file comes up under it, with nothing to fade
         /// or scroll. A long file folds or opens at once too: fading thousands of rows, or the whole diff, flickers.
         private func refold(_ section: Int, change: () -> Void) {
+            table.resetSelection()
             let wasCollapsed = isCollapsed(section)
             let paths = rows.files[section].rows.indices.map { IndexPath(row: $0, section: section) }
             let headerTop = table.rectForHeader(inSection: section).minY
