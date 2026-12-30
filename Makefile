@@ -85,6 +85,7 @@ lint-prkit:
 	$(call test-pyramid,prkit)
 
 lint-worker:
+	$(SCRIPT_TESTS)
 	$(OXFMT) --check worker agent
 	cd worker && $(OXLINT_WORKER) --deny-warnings
 	cd worker && $(OXLINT_WORKER) --type-aware --type-check --deny-warnings src
