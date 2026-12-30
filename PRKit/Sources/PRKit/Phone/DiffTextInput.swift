@@ -59,7 +59,7 @@
         private var firstVisible: IndexPath?
         private var lastVisible: IndexPath?
 
-        // A secondary click must keep keyboard focus on the container, not summon a keyboard for this input.
+        /// A secondary click must keep keyboard focus on the container, not summon a keyboard for this input.
         override var canBecomeFirstResponder: Bool {
             false
         }

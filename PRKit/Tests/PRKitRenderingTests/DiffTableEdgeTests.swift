@@ -162,6 +162,29 @@ struct DiffTableEdgeTests {
             #expect(table.text(in: all) == (1 ... 500).map { "line \($0)" }.joined(separator: "\n"))
         }
 
+        @Test func issue197CopyWhileSelectingAllIncludesTheWholeDiff() async throws {
+            let view = container(showing: diff(lines: 500))
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            let cell = try #require(table.cellForRow(at: IndexPath(row: 1, section: 0)) as? DiffLineCell)
+            let rect = cell.label.convert(cell.label.bounds, to: table)
+            let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
+            let end = try #require(table.position(from: start, offset: 4))
+            table.selectedTextRange = table.textRange(from: start, to: end)
+            let clipboard = UIPasteboard.general
+            let previous = clipboard.string
+            defer { clipboard.string = previous }
+            clipboard.string = "Before Copy"
+            table.selectAll(nil)
+            table.copy(nil)
+            let expected = (1 ... 500).map { "line \($0)" }.joined(separator: "\n")
+            for _ in 0 ..< 50 where clipboard.string == "Before Copy" {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(clipboard.string == expected)
+        }
+
         @Test func issue197HitNearTheTopOfAWrappedLineUsesThatLine() throws {
             let long = String(repeating: "word ", count: 100)
             let source = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,2 @@\n+short\n+\(long)\n"
