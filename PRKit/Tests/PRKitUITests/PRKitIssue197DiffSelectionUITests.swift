@@ -13,6 +13,29 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         copyAcrossRows(.light, pointer: true)
     }
 
+    func testIssue197PointerDoubleClickSelectsTheWord() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
+        openDiff(.light)
+        let window = app.windows.firstMatch
+        window.typeKey(.shift, modifierFlags: [])
+        let group = app.cells["diff-line-5"]
+        let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        start.withOffset(CGVector(dx: 4 * column, dy: 0)).doubleClick()
+        XCTAssertFalse(app.buttons["inline-composer-send"].exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        recordScreenshot("issue-197-double-click")
+        window.typeKey("c", modifierFlags: [.command])
+        checkClipboard("group")
+    }
+
+    func testIssue197SingleClickStillOpensTheComposer() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
+        openDiff(.light)
+        app.cells["diff-line-5"].coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).click()
+        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5))
+    }
+
     func testIssue197AdjustBothHandlesAndCopy() {
         openDiff(.light)
         let group = app.cells["diff-line-5"]
