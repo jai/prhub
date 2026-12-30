@@ -31,7 +31,7 @@
 
     /// One read-only input for the whole diff. UIKit draws the selection and presents the edit menu.
     /// Its positions survive reuse because they refer to the source, never to a cell.
-    final class DiffTextTable: UITableView, UITextInput, UITextSelectionDisplayInteractionDelegate,
+    final class DiffTextTable: UITableView, UITextSelectionDisplayInteractionDelegate,
         @MainActor UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate
     {
         weak var diff: DiffTableContainer?
@@ -442,7 +442,9 @@
         private var length: Int {
             code?.string.length ?? 0
         }
+    }
 
+    extension DiffTextTable: UITextInput {
         var beginningOfDocument: UITextPosition {
             DiffTextPosition(0)
         }
