@@ -176,13 +176,14 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
 
     /// Only replace the worker's stock text. A specific explanation may still be useful after a verdict changes.
     private static func summary(_ text: String, for verdict: PRChangeRequestVerdict) -> String {
-        guard text == "All requested changes were addressed." else { return text }
-        switch verdict {
-        case .addressed: return text
-        case .partlyFixed: return "Some requested changes were addressed."
-        case .notAddressed: return "One or more requested changes remain unaddressed."
-        case .unclear: return "Could not determine whether the requested changes were addressed."
-        }
+        let defaults: [PRChangeRequestVerdict: String] = [
+            .addressed: "All requested changes were addressed.",
+            .partlyFixed: "Some requested changes were addressed.",
+            .notAddressed: "One or more requested changes remain unaddressed.",
+            .unclear: "Could not determine whether the requested changes were addressed.",
+        ]
+        guard text.isEmpty || defaults.values.contains(text) else { return text }
+        return defaults[verdict] ?? text
     }
 
     public var checkedDate: Date? {

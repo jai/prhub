@@ -104,13 +104,15 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
       ],
     }),
   );
-  await runInDurableObject(index, (_instance, state) => {
-    state.storage.sql.exec(
-      "UPDATE pull_requests SET change_request_state = ? WHERE id = ?",
-      JSON.stringify(oldSummary),
-      id,
-    );
-  });
+  const seedLegacyRow = (summary: typeof oldSummary) =>
+    runInDurableObject(index, (_instance, state) => {
+      state.storage.sql.exec(
+        "UPDATE pull_requests SET change_request_state = ? WHERE id = ?",
+        JSON.stringify(summary),
+        id,
+      );
+    });
+  await seedLegacyRow({ ...oldSummary, checkedAt: "2026-11-06T08:01:00Z" });
   const corrected = (await index.rows()).prs[0]?.status?.changeRequest?.check;
   expect(corrected).toMatchObject({
     status: "ready",
@@ -120,6 +122,13 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
   });
   await env.DIFFS.delete(cachedKey);
   expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toEqual(corrected);
+
+  await seedLegacyRow({ ...oldSummary, summary: "A retry cap was added." });
+  expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toMatchObject({
+    verdict: "unclear",
+    summary: "A retry cap was added.",
+    pointCount: null,
+  });
 });
 
 test("GET /prs/.../change-request-check validates inputs, enqueues once on miss, returns cached 200, and supports retry=1", async () => {

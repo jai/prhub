@@ -27,8 +27,8 @@ export interface ChangeRequestCheckItem {
 export interface ChangeRequestCheckSummary {
   status: "checking" | "ready" | "failed";
   verdict?: ChangeRequestVerdict;
-  /** Present when the summary was derived from the full set of retained points. */
-  pointCount?: number;
+  /** Absent on legacy rows. Null if the full result was unavailable when the row was refreshed. */
+  pointCount?: number | null;
   summary?: string;
   checkedAt?: string;
   error?: string;
@@ -78,7 +78,7 @@ export type ChangeRequestCheckAnswer = z.infer<typeof ChangeRequestCheckAnswerSc
 export const ChangeRequestCheckSummarySchema = z.object({
   status: z.enum(["checking", "ready", "failed"]),
   verdict: z.enum(CHANGE_REQUEST_VERDICTS).optional(),
-  pointCount: z.number().int().nonnegative().optional(),
+  pointCount: z.number().int().nonnegative().nullish(),
   summary: z.string().optional(),
   checkedAt: z.string().optional(),
   error: z.string().optional(),
@@ -364,7 +364,7 @@ const DEFAULT_SUMMARIES: Record<ChangeRequestVerdict, string> = {
   unclear: "Could not determine whether the requested changes were addressed.",
 };
 
-function summaryFor(summary: string, verdict: ChangeRequestVerdict): string {
+export function summaryFor(summary: string, verdict: ChangeRequestVerdict): string {
   const text = summary.trim();
   return !text || Object.values(DEFAULT_SUMMARIES).includes(text)
     ? DEFAULT_SUMMARIES[verdict]

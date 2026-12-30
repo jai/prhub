@@ -25,9 +25,11 @@ import { aiStoreKey } from "./ai-run";
 import {
   attachStoredChangeRequestCheck,
   type ChangeRequestCheckSummary,
+  type ChangeRequestInfo,
   parseStoredChangeRequestCheck,
   readCachedChangeRequestCheck,
   summaryOfCheckResult,
+  summaryFor,
 } from "./change-request";
 import { aiConfigOf } from "./config";
 import { aiJobs, type Env, isSet, scopedKey } from "./env";
@@ -198,6 +200,44 @@ function refOf(row: { repo: string; number: number }): PullRequestRef | null {
   return repo && { id: prId(repo, row.number), repo, number: row.number };
 }
 
+function legacySummary(
+  previous: ChangeRequestCheckSummary,
+  body: string | undefined,
+): ChangeRequestCheckSummary {
+  if (body) {
+    try {
+      return summaryOfCheckResult(readCachedChangeRequestCheck(body));
+    } catch {
+      // The cached body may be an error rather than a full result.
+    }
+  }
+  const verdict = previous.verdict === "not_addressed" ? "not_addressed" : "unclear";
+  return {
+    ...previous,
+    verdict,
+    pointCount: null,
+    summary: previous.summary ? summaryFor(previous.summary, verdict) : undefined,
+  };
+}
+
+function changeRequestJob(
+  ref: PullRequestRef,
+  head: Sha,
+  info: ChangeRequestInfo & { checkKey: string },
+  env: Env,
+) {
+  return {
+    kind: "change_request_check" as const,
+    repo: ref.repo,
+    number: ref.number,
+    head,
+    checkKey: info.checkKey,
+    requestedChangesAt: info.requestedAt,
+    reRequestedAt: info.reRequestedAt,
+    choice: aiConfigOf(env).defaults.key_lines,
+  };
+}
+
 /** A PR read with a list to go on. */
 type Listed = PullRequest & { status: OpenRowStatus };
 
@@ -231,6 +271,7 @@ export interface Row {
  */
 export class PrIndex extends DurableObject<Env> {
   private readonly sql = this.ctx.storage.sql;
+  private nextLegacyRow = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -318,38 +359,25 @@ export class PrIndex extends DurableObject<Env> {
     const userId = this.meta("user_id");
     if (!userId && this.env.HOSTED?.trim() === "on") return;
     const scope = { SIGNED_IN_USER_ID: userId ? String(userId) : this.env.SIGNED_IN_USER_ID };
-    const choice = aiConfigOf(this.env).defaults.key_lines;
+    // Rotate past a transient storage failure so later results still get a turn.
+    const start = this.nextLegacyRow % rows.length;
+    const batch = rows
+      .slice(start)
+      .concat(rows.slice(0, start))
+      .slice(0, CHANGE_REQUEST_CHECKS_PER_PASS);
+    this.nextLegacyRow = start + batch.length;
     const repaired = await Promise.all(
-      rows.slice(0, CHANGE_REQUEST_CHECKS_PER_PASS).map(async (row) => {
+      batch.map(async (row) => {
         const info = row.status?.changeRequest;
         const ref = refOf(row);
         const head = parseSha(row.head);
         if (!ref || !head || !info?.checkKey || !info.check) return null;
-        const key = aiStoreKey(
-          {
-            kind: "change_request_check",
-            repo: ref.repo,
-            number: ref.number,
-            head,
-            checkKey: info.checkKey,
-            requestedChangesAt: info.requestedAt,
-            reRequestedAt: info.reRequestedAt,
-            choice,
-          },
-          scope,
-        );
+        const job = changeRequestJob(ref, head, { ...info, checkKey: info.checkKey }, this.env);
+        const key = aiStoreKey(job, scope);
         try {
           const object = await this.env.DIFFS.get(key);
-          const result = object ? readCachedChangeRequestCheck(await object.text()) : null;
-          if (result && result.checkedAt !== info.check.checkedAt) return null;
-          const summary = result
-            ? summaryOfCheckResult(result)
-            : {
-                status: "ready",
-                verdict: "unclear",
-                pointCount: 0,
-                checkedAt: info.check.checkedAt,
-              };
+          const body = await object?.text();
+          const summary = legacySummary(info.check, body);
           return {
             id: ref.id,
             head,
@@ -378,8 +406,8 @@ export class PrIndex extends DurableObject<Env> {
       FROM repaired WHERE pull_requests.id = repaired.id AND pull_requests.head = repaired.head
         AND change_request_key = repaired.check_key
         AND json_extract(change_request_state, '$.status') = 'ready'
-        AND json_extract(change_request_state, '$.checkedAt') = repaired.checked_at
-        AND json_extract(change_request_state, '$.pointCount') IS NULL
+        AND json_extract(change_request_state, '$.checkedAt') IS repaired.checked_at
+        AND json_type(change_request_state, '$.pointCount') IS NULL
       RETURNING id`,
         JSON.stringify(updates),
         now,
@@ -1674,16 +1702,7 @@ export class PrIndex extends DurableObject<Env> {
           continue;
         }
       }
-      const job = {
-        kind: "change_request_check" as const,
-        repo: ref.repo,
-        number: ref.number,
-        head,
-        checkKey: cr.checkKey,
-        requestedChangesAt: cr.requestedAt,
-        reRequestedAt: cr.reRequestedAt,
-        choice: aiConfigOf(env).defaults.key_lines,
-      };
+      const job = changeRequestJob(ref, head, { ...cr, checkKey: cr.checkKey }, env);
       if (isNewKey) {
         const cached = await env.DIFFS.get(aiStoreKey(job, env));
         if (cached) {
