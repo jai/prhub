@@ -209,8 +209,8 @@
             return code?.string.substring(with: NSRange(bounds))
         }
 
-        func textRange(from: UITextPosition, to: UITextPosition) -> UITextRange? {
-            guard let start = from as? DiffTextPosition, let end = to as? DiffTextPosition else { return nil }
+        func textRange(from: UITextPosition, to destination: UITextPosition) -> UITextRange? {
+            guard let start = from as? DiffTextPosition, let end = destination as? DiffTextPosition else { return nil }
             return DiffTextRange(min(start.offset, end.offset) ..< max(start.offset, end.offset))
         }
 
@@ -243,8 +243,8 @@
             return distance > 0 ? .orderedAscending : .orderedDescending
         }
 
-        func offset(from: UITextPosition, to: UITextPosition) -> Int {
-            guard let first = from as? DiffTextPosition, let last = to as? DiffTextPosition else { return 0 }
+        func offset(from: UITextPosition, to destination: UITextPosition) -> Int {
+            guard let first = from as? DiffTextPosition, let last = destination as? DiffTextPosition else { return 0 }
             return last.offset - first.offset
         }
 
