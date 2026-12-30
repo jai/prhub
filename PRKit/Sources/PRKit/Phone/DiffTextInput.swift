@@ -44,9 +44,11 @@
         private var handleOffset = CGPoint.zero
         private var pointerOrigin = CGPoint.zero
         private weak var pointerTouch: UITouch?
+
         var handlesPointerClick: Bool {
             pointerTouch != nil
         }
+
         private lazy var handlePan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
         private var movingStart = false
         private var selection: DiffTextRange?
@@ -102,7 +104,7 @@
             }
         }
 
-        // The table's own tap recognizer can finish while a single click waits for the second click.
+        /// The table's own tap recognizer can finish while a single click waits for the second click.
         func gestureRecognizer(
             _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool {
