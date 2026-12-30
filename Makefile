@@ -185,7 +185,7 @@ test-ui-mac:
 	$(GENERATE_XCODE_PROJECT)
 	set -o pipefail; rm -rf app/build/results/PRHubMacUITests.xcresult && $(XCODEBUILD) test -testPlan PRHubMacUITests \
 		-destination 'platform=macOS,arch=arm64' -resultBundlePath build/results/PRHubMacUITests.xcresult \
-		-parallel-testing-enabled NO -run-tests-until-failure -test-iterations 5 \
+		-parallel-testing-enabled NO -run-tests-until-failure -test-iterations 6 \
 		-only-testing:PRHubMacUITests/PRHubMacDiffLayoutUITests/testMacDiffPanelIsSideBySideNonBlockingAndTogglesCleanly \
 		-only-testing:PRHubMacUITests/PRHubMacFeedbackUITests/testThePRsWindowOpensFeedbackFromItsToolbar \
 		-only-testing:PRHubMacUITests/PRHubMacHandednessUITests \
