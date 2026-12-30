@@ -14,7 +14,7 @@
         /// Past this many rows, a file folds with a cross-dissolve: animating each row out would drop frames.
         private static let animatedFoldLimit = 1500
 
-        let table = ReportingTableView()
+        let table = DiffTextTable()
         /// Taken with each new `rows`: a sync brings a new diff, and rows of it index lines this one may not have.
         private(set) var document: DiffDocument
         var rows: DiffRows
@@ -67,6 +67,7 @@
             table.onContentSize = { [weak self] in self?.settleBars() }
             table.dataSource = self
             table.delegate = self
+            table.installSelection(in: self)
             applyMetricsToTable()
             table.sectionHeaderTopPadding = 0
             table.separatorStyle = .none
@@ -111,6 +112,7 @@
             guard rows.stamp != self.rows.stamp else {
                 return
             }
+            table.resetSelection()
             let rewraps = rows.wraps != self.rows.wraps
             self.document = document
             self.rows = rows
@@ -137,6 +139,7 @@
             guard next != composing else {
                 return
             }
+            table.resetSelection(rowsChanged: false)
             let wasComposing = composing != nil
             composing = next
             highlightLines()
@@ -378,7 +381,7 @@
             return viewed.contains(file.path) != actions.folds.isFlipped(file.foldID)
         }
 
-        private func row(at indexPath: IndexPath) -> DiffRows.Row {
+        func row(at indexPath: IndexPath) -> DiffRows.Row {
             rows.files[indexPath.section].rows[indexPath.row]
         }
 
@@ -504,6 +507,10 @@
 
         func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
             tableView.deselectRow(at: indexPath, animated: false)
+            if table.selectedTextRange?.isEmpty == false {
+                table.resetSelection(rowsChanged: false)
+                return
+            }
             switch row(at: indexPath) {
             case let .rest(index), let .less(index):
                 actions.showWholeLine(index)
@@ -584,6 +591,7 @@
         /// folds in place: its header stays where it is on screen and the next file comes up under it, with nothing to fade
         /// or scroll. A long file folds or opens at once too: fading thousands of rows, or the whole diff, flickers.
         private func refold(_ section: Int, change: () -> Void) {
+            table.resetSelection()
             let wasCollapsed = isCollapsed(section)
             let paths = rows.files[section].rows.indices.map { IndexPath(row: $0, section: section) }
             let headerTop = table.rectForHeader(inSection: section).minY
