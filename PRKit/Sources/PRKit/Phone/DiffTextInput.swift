@@ -110,7 +110,7 @@
         }
 
         func interactionShouldBegin(_: UITextInteraction, at point: CGPoint) -> Bool {
-            NSLog("GESTURE197 should begin %@, origin %@", NSStringFromCGPoint(point), NSStringFromCGPoint(bounds.origin))
+            NSLog("GESTURE197 should begin %@, origin %@", NSCoder.string(for: point), NSCoder.string(for: bounds.origin))
             guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
                   let cell = cellForRow(at: path) as? DiffLineCell,
                   cell.label.convert(cell.label.bounds, to: self).contains(point),
