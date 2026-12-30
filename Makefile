@@ -60,7 +60,7 @@ fix:
 # repo has a push selection, a change to it). $(1) is the component.
 test-pyramid = python3 -I scripts/test_pyramid.py check --component $(1) && \
 	python3 -I scripts/test_pyramid.py escapes --component $(1)
-SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_test_pyramid.py'
+SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_test_*.py'
 
 lint-ios:
 	$(SWIFTFORMAT) app --lint
@@ -111,7 +111,8 @@ XCODE_PINS := app/PRHub.xcodeproj/project.xcworkspace/xcshareddata/swiftpm
 GENERATE_XCODE_PROJECT := $(XCODEGEN) generate --spec app/project.yml --quiet && mkdir -p $(XCODE_PINS) \
 	&& cp app/Package.resolved $(XCODE_PINS)/Package.resolved
 JOBS ?= 2
-XCODEBUILD := cd app && xcodebuild -project PRHub.xcodeproj -scheme PRHub -derivedDataPath build/DerivedData -jobs $(JOBS)
+XCODEBUILD_ARGS := -project PRHub.xcodeproj -scheme PRHub -derivedDataPath build/DerivedData -jobs $(JOBS)
+XCODEBUILD := cd app && xcodebuild $(XCODEBUILD_ARGS)
 
 build-ios:
 	$(GENERATE_XCODE_PROJECT)
@@ -166,8 +167,9 @@ SIMULATOR ?=
 COMMA := ,
 SIM_DESTINATION = $(if $(SIMULATOR),id=$(SIMULATOR),platform=iOS Simulator$(COMMA)name=$(SIM_NAME))
 # One test plan on that Simulator; its result bundle is app/build/results/<plan>.xcresult.
+UI_TIMEOUTS = -test-timeouts-enabled YES -default-test-execution-time-allowance $(1) -maximum-test-execution-time-allowance $(1)
 XCODEBUILD_TEST = rm -rf app/build/results/$(1).xcresult && $(XCODEBUILD) test -testPlan $(1) \
-	-destination '$(SIM_DESTINATION)' -resultBundlePath build/results/$(1).xcresult -parallel-testing-enabled NO
+	-destination '$(SIM_DESTINATION)' -resultBundlePath build/results/$(1).xcresult -parallel-testing-enabled NO $(call UI_TIMEOUTS,240)
 
 # The UI layer: rendering that needs the app host (serial, never retried), then the screens and interactions only a
 # running app shows on the same owned Simulator; a test that fails runs once more.
@@ -179,14 +181,14 @@ test-ui-ios:
 # The Mac app's own windows, which no Simulator shows. It controls the screen of the Mac it runs on: CI runs it on a
 # hosted Mac (test-ui-mac.yml), and agents do not run it by hand on Jai's Macs (AGENTS.md). The app is signed to run on
 # that Mac only: no team, no profile and no entitlements. A test that fails runs once more. A test that hangs is stopped
-# and failed after 2 minutes (the longest takes 25 seconds): an assertion that fails in an async test with
+# and failed after one minute (the longest on the hosted Mac took 35 seconds): an assertion that fails in an async test with
 # continueAfterFailure off never returns, which held a run for its whole hour (2026-11-25).
 test-ui-mac:
 	$(GENERATE_XCODE_PROJECT)
-	rm -rf app/build/results/PRHubMacUITests.xcresult && $(XCODEBUILD) test -testPlan PRHubMacUITests \
+	rm -rf app/build/results/PRHubMacUITests.xcresult && cd app && python3 -I ../scripts/run_mac_ui.py xcodebuild $(XCODEBUILD_ARGS) test -testPlan PRHubMacUITests \
 		-destination 'platform=macOS,arch=arm64' -resultBundlePath build/results/PRHubMacUITests.xcresult \
 		-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
-		-test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
+		$(call UI_TIMEOUTS,60) \
 		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS=
 
 # Library rendering and native interactions have their own full-target plans and do not rerun the app's UI tests.
