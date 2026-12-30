@@ -81,8 +81,10 @@ struct DiffTableEdgeTests {
             table.selectedTextRange = table.textRange(from: start, to: end)
             let selection = try #require(table.selectedTextRange)
             let rects = table.selectionRects(for: selection)
-            #expect(rects.contains(where: \.containsStart))
-            #expect(rects.contains(where: \.containsEnd))
+            let hasStart = rects.contains { $0.containsStart }
+            let hasEnd = rects.contains { $0.containsEnd }
+            #expect(hasStart)
+            #expect(hasEnd)
             #expect(table.text(in: selection) == "line 1\nline 2\nline 3")
 
             table.scrollToRow(at: IndexPath(row: 120, section: 0), at: .top, animated: false)
