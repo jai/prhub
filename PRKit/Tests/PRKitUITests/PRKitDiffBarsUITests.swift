@@ -1,3 +1,4 @@
+import UIKit
 import XCTest
 
 /// The diff's nav bar and tab bar leave as you scroll down a long file, and nothing can leave them gone with no way out:
@@ -6,6 +7,64 @@ import XCTest
 /// `-PRHubLongDiff`, whose first PR has one file longer than the screen.
 @MainActor
 final class PRKitDiffBarsUITests: PRHubUITestCase {
+    func testIssue212DiffReachesBothEdgesInLightMode() throws {
+        try checkEdges(.light)
+    }
+
+    func testIssue212DiffReachesBothEdgesInDarkMode() throws {
+        try checkEdges(.dark)
+    }
+
+    private func checkEdges(_ appearance: XCUIDevice.Appearance) throws {
+        openLongDiff(appearance)
+        let header = app.buttons["file-header-0"]
+        let files = app.buttons["diff-files"]
+        let table = app.tables.firstMatch
+        hideBars()
+        app.waitForStill(files)
+        XCTAssertTrue(header.isHittable)
+        XCTAssertTrue(files.isHittable)
+        let screen = app.windows.firstMatch.frame
+        let shot = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: shot)
+        attachment.name = appearance == .dark ? "issue-212-dark" : "issue-212-light"
+        attachment.lifetime = .keepAlways
+        add(attachment)
+
+        // The fixture is all additions. Sample away from the controls and the home indicator.
+        // The green tint should reach the bottom and show through the material above the header.
+        let image = try XCTUnwrap(UIImage(data: shot.pngRepresentation)?.cgImage)
+        let scale = CGFloat(image.width) / screen.width
+        // The iPad can have a navigator column beside the diff.
+        let width = 0.2 * header.frame.width
+        let left = header.frame.midX - screen.minX
+        let top = CGRect(x: left, y: header.frame.minY - screen.minY - 10, width: width, height: 6)
+        let bottom = CGRect(x: left, y: screen.height - 10, width: width, height: 6)
+        let transform = CGAffineTransform(scaleX: scale, y: scale)
+        let above = try greenTint(in: image, band: top.applying(transform))
+        let below = try greenTint(in: image, band: bottom.applying(transform))
+        continueAfterFailure = true
+        XCTAssertEqual(table.frame.minY, screen.minY, accuracy: 1)
+        XCTAssertEqual(table.frame.maxY, screen.maxY, accuracy: 1)
+        XCTAssertGreaterThan(above, 0, "The status bar shows the diff through its material")
+        XCTAssertGreaterThan(below, 0, "The additions reach the home indicator")
+    }
+
+    private func greenTint(in image: CGImage, band: CGRect) throws -> Int {
+        let strip = try XCTUnwrap(image.cropping(to: band.integral))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        return try pixel.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.interpolationQuality = .high
+            context.draw(strip, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            let channels = buffer.bindMemory(to: UInt8.self)
+            return Int(channels[1]) - Int(channels[0])
+        }
+    }
+
     func testTheStatusBarBringsTheBarsBack() {
         openLongDiff(.light)
         hideBars()
