@@ -127,6 +127,8 @@
                 detailPane(queueToggle: .none)
             }
             .navigationSplitViewStyle(.balanced)
+            // The split view keeps its own status bar inset after the diff hides the tabs.
+            .ignoresSafeArea(.container, edges: navigation.diffOnShow?.barsHidden == true ? .top : [])
         }
 
         private var trailingQueueSplit: some View {

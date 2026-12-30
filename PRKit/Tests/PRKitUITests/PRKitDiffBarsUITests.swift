@@ -35,8 +35,9 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         // The green tint should reach the bottom and show through the material above the header.
         let image = try XCTUnwrap(UIImage(data: shot.pngRepresentation)?.cgImage)
         let scale = CGFloat(image.width) / screen.width
-        let width = 0.2 * screen.width
-        let left = 0.7 * screen.width
+        // The iPad can have a navigator column beside the diff.
+        let width = 0.2 * header.frame.width
+        let left = header.frame.midX - screen.minX
         let top = CGRect(x: left, y: header.frame.minY - screen.minY - 10, width: width, height: 6)
         let bottom = CGRect(x: left, y: screen.height - 10, width: width, height: 6)
         let transform = CGAffineTransform(scaleX: scale, y: scale)
