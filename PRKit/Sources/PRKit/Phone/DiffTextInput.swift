@@ -105,6 +105,7 @@
             let trailing = CGPoint(x: last.midX, y: last.maxY + 5)
             let left = first.isEmpty ? CGFloat.infinity : hypot(point.x - leading.x, point.y - leading.y)
             let right = last.isEmpty ? CGFloat.infinity : hypot(point.x - trailing.x, point.y - trailing.y)
+            NSLog("GESTURE197 touch %@ left %.1f right %.1f", NSCoder.string(for: point), left, right)
             guard min(left, right) < 18 else { return false }
             movingStart = left < right
             return true
@@ -166,7 +167,9 @@
             guard let anchor = dragAnchor?.lowerBound else { return }
             let translation = gesture.translation(in: self)
             let target = CGPoint(x: handleOrigin.x + translation.x, y: handleOrigin.y + translation.y)
+            NSLog("GESTURE197 drag %ld %@ %ld", gesture.state.rawValue, NSCoder.string(for: target), anchor)
             if let position = closestPosition(to: target) as? DiffTextPosition, position.offset != anchor {
+                NSLog("GESTURE197 offset %ld", position.offset)
                 setSelection(min(anchor, position.offset) ..< max(anchor, position.offset))
             }
             if gesture.state == .ended || gesture.state == .cancelled {
