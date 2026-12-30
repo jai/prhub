@@ -60,7 +60,7 @@ fix:
 # repo has a push selection, a change to it). $(1) is the component.
 test-pyramid = python3 -I scripts/test_pyramid.py check --component $(1) && \
 	python3 -I scripts/test_pyramid.py escapes --component $(1)
-SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_test_pyramid.py'
+SCRIPT_TESTS = python3 -I -m unittest discover -s scripts -p 'test_test_*.py'
 
 lint-ios:
 	$(SWIFTFORMAT) app --lint
@@ -140,25 +140,36 @@ lint-lockfile:
 
 SWIFT_JOBS ?= 4
 
+# Check each plan separately. A successful runner can still have selected no tests.
+# Use fresh reports so a previous run cannot satisfy the floor. SwiftPM writes a
+# second file for Swift Testing when XCTest is also enabled.
+check-count = python3 -I scripts/check_test_count.py
+swift-tests = report=$(mktemp -d) && trap 'rm -rf "$report"' EXIT && \
+	swift test -j $(SWIFT_JOBS) --filter $(1) --xunit-output "$report/results.xml" && \
+	$(check-count) $(2) "$report"/*.xml
+vitest = report=$(mktemp -d) && trap 'rm -rf "$report"' EXIT && \
+	npm --prefix $(1) run test:$(2) -- --reporter=default --reporter=junit --outputFile.junit="$report/results.xml" && \
+	$(check-count) $(3) "$report/results.xml"
+
 test-unit-ios:
-	swift test -j $(SWIFT_JOBS) --filter PRHubUnitTests
+	$(call swift-tests,PRHubUnitTests,200)
 
 test-integration-ios:
-	swift test -j $(SWIFT_JOBS) --filter PRHubIntegrationTests
+	$(call swift-tests,PRHubIntegrationTests,30)
 
 test-unit-prkit: lint-lockfile
-	swift test -j $(SWIFT_JOBS) --filter PRKitUnitTests
+	$(call swift-tests,PRKitUnitTests,550)
 
 test-integration-prkit:
-	swift test -j $(SWIFT_JOBS) --filter PRKitIntegrationTests
+	$(call swift-tests,PRKitIntegrationTests,140)
 
 test-unit-worker:
-	npm --prefix worker run test:unit
-	npm --prefix agent run test:unit
+	$(call vitest,worker,unit,500)
+	$(call vitest,agent,unit,40)
 
 test-integration-worker:
-	npm --prefix worker run test:integration
-	npm --prefix agent run test:integration
+	$(call vitest,worker,integration,90)
+	$(call vitest,agent,integration,10)
 
 # The Simulator: SIMULATOR=<udid> (CI creates one a job), or else the one named SIM_NAME.
 SIM_NAME ?= iPhone 17
@@ -174,7 +185,9 @@ XCODEBUILD_TEST = rm -rf app/build/results/$(1).xcresult && $(XCODEBUILD) test -
 test-ui-ios:
 	$(GENERATE_XCODE_PROJECT)
 	$(call XCODEBUILD_TEST,PRHubRenderingTests)
+	$(check-count) 3 app/build/results/PRHubRenderingTests.xcresult
 	$(call XCODEBUILD_TEST,PRHubUITests) -retry-tests-on-failure -test-iterations 2
+	$(check-count) 20 app/build/results/PRHubUITests.xcresult
 
 # The Mac app's own windows, which no Simulator shows. It controls the screen of the Mac it runs on: CI runs it on a
 # hosted Mac (test-ui-mac.yml), and agents do not run it by hand on Jai's Macs (AGENTS.md). The app is signed to run on
@@ -188,12 +201,15 @@ test-ui-mac:
 		-parallel-testing-enabled NO -retry-tests-on-failure -test-iterations 2 \
 		-test-timeouts-enabled YES -default-test-execution-time-allowance 120 -maximum-test-execution-time-allowance 120 \
 		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS=
+	$(check-count) 30 app/build/results/PRHubMacUITests.xcresult
 
 # Library rendering and native interactions have their own full-target plans and do not rerun the app's UI tests.
 test-ui-prkit:
 	$(GENERATE_XCODE_PROJECT)
 	$(call XCODEBUILD_TEST,PRKitRenderingTests)
+	$(check-count) 120 app/build/results/PRKitRenderingTests.xcresult
 	$(call XCODEBUILD_TEST,PRKitUITests) -retry-tests-on-failure -test-iterations 2
+	$(check-count) 50 app/build/results/PRKitUITests.xcresult
 
 # Not test-ui-mac: it controls the screen of the Mac it runs on.
 all-tests: test-unit-ios test-integration-ios test-ui-ios test-unit-prkit test-integration-prkit test-ui-prkit test-unit-worker \
