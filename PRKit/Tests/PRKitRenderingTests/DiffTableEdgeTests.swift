@@ -278,8 +278,16 @@ struct DiffTableEdgeTests {
 
     #if os(iOS)
         @Test func issue197ScrollMeasurement() async throws {
-            let members = (1 ... 2000).map { name in
-                "+resource \"access_membership\" \"member_\(name)\" {\n+  group  = \"deploy\"\n+  member = \"member_\(name)\"\n+}\n+\n"
+            let members = (1 ... 2000).map { index in
+                let group = ["deploy", "platform", "tools", "security", "support"][index % 5]
+                let name = index.isMultiple(of: 9) ? "regional_\(group)_on_call_rotation_\(index)" : "member_\(index)"
+                let comment = index.isMultiple(of: 4)
+                    ? "# Allow the \(group) group to deploy to staging after a second reviewer confirms the change and the release window opens."
+                    : ""
+                let reasons = ["", " # previous owner", " # inherited from the staging role"]
+                let suffix = reasons[index % reasons.count]
+                let indent = String(repeating: " ", count: 2 + index % 3 * 2)
+                return "+resource \"access_membership\" \"\(name)\" {\n+\(indent)group  = \"\(group)\"\n+\(indent)member = \"\(name)\"\(suffix)\n+}\n+\(comment)\n"
             }.joined()
             let patch = """
             diff --git a/zero-trust/cloudflare/access/deploy_memberships.tf b/zero-trust/cloudflare/access/deploy_memberships.tf
