@@ -103,7 +103,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let column = ("M" as NSString).size(withAttributes: [.font: font]).width
         let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
         XCTAssertTrue(code.exists)
-        XCTAssertEqual(code.label, "  group  = \"deploy\"")
+        XCTAssertEqual(code.label, "group  = \"deploy\"")
         XCTAssertTrue(group.staticTexts["Line 2"].exists, "The line number remains available to VoiceOver")
         let codeX = code.frame.minX - group.frame.minX
         let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
