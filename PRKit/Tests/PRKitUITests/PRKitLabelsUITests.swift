@@ -42,7 +42,7 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         bug.tap()
         XCTAssertTrue(waitFor { bug.label == "bug, on" }, "checked at once: \(bug.label)")
         XCTAssertEqual(row("sample").label, "sample, on", "the others stay as they were")
-        closeTheList()
+        closeTheList(afterChanging: bug)
         XCTAssertTrue(chip("bug").waitForExistence(timeout: 5), "its chip, on the PR's page")
         XCTAssertTrue(chip("sample").exists, "beside the one the PR came with")
         let lastChipMaxX = max(chip("sample").frame.maxX, chip("bug").frame.maxX)
@@ -57,7 +57,7 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         XCTAssertEqual(bug.label, "bug, on", "as it was left")
         bug.tap()
         XCTAssertTrue(waitFor { bug.label == "bug, off" }, "its check goes at once: \(bug.label)")
-        closeTheList()
+        closeTheList(afterChanging: bug)
         XCTAssertTrue(waitFor { !self.chip("bug").exists }, "its chip leaves the page")
         XCTAssertTrue(chip("sample").exists, "the PR's own label stays")
     }
@@ -147,13 +147,19 @@ final class PRKitLabelsUITests: PRHubUITestCase {
     }
 
     /// Close, in the popover's heading.
-    private func closeTheList() {
+    private func closeTheList(afterChanging changedRow: XCUIElement? = nil) {
         let close = app.buttons["pr-labels-close"].firstMatch
-        let bar = app.navigationBars.firstMatch
-        let place = "Close at \(close.frame), hittable \(close.isHittable); the nav bar at \(bar.frame)"
+        if let changedRow {
+            // The checkmark changes optimistically. Adding or removing its chip also moves
+            // the ellipsis and its popover, so resolve Close's hit point after the move.
+            XCTAssertTrue(waitFor { changedRow.isEnabled }, "The label change has finished")
+            app.waitForStill(close)
+        }
+        let frame = close.frame
+        let place = "Close at \(frame)"
+        XCTAssertGreaterThanOrEqual(frame.width, 44, "a finger's width. \(place)")
+        XCTAssertGreaterThanOrEqual(frame.height, 44, "a finger's height. \(place)")
         XCTAssertTrue(close.isHittable, place)
-        XCTAssertGreaterThanOrEqual(close.frame.width, 44, "a finger's width. \(place)")
-        XCTAssertGreaterThanOrEqual(close.frame.height, 44, "a finger's height. \(place)")
         close.tap()
         let bug = row("bug")
         XCTAssertTrue(
