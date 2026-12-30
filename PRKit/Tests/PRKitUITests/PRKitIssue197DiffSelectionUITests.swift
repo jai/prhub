@@ -247,23 +247,6 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         app.waitForStill(table)
     }
 
-    private func visibleGroup(in table: XCUIElement) throws -> XCUICoordinate {
-        let groups = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group  ="))
-        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
-        let code = try XCTUnwrap(groups.allElementsBoundByIndex.first { group in
-            group.frame.midY > viewport.midY && group.frame.midY < viewport.maxY && group.isHittable
-        })
-        // A partly occluded top row can be hittable while the header covers the code.
-        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-        return start.withOffset(CGVector(dx: 2 * code.frame.height, dy: 0))
-    }
-
-    private var members: String {
-        (1 ... 30).map { member in
-            "resource \"access_membership\" \"member_\(member)\" {\n  group  = \"deploy\"\n  member = \"member_\(member)\"\n}\n"
-        }.joined(separator: "\n")
-    }
-
     func testIssue197KeyboardExtendsTheSelectedWord() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad hardware keyboard")
         openDiff(.light)
@@ -346,8 +329,27 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
         XCTAssertTrue(waitFor { !first.isHittable }, "Dragging a pending comment scrolls the diff")
     }
+}
 
-    private func copyAcrossRows(_ appearance: XCUIDevice.Appearance, pointer: Bool = false) {
+private extension PRKitIssue197DiffSelectionUITests {
+    func visibleGroup(in table: XCUIElement) throws -> XCUICoordinate {
+        let groups = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group  ="))
+        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
+        let code = try XCTUnwrap(groups.allElementsBoundByIndex.first { group in
+            group.frame.midY > viewport.midY && group.frame.midY < viewport.maxY && group.isHittable
+        })
+        // A partly occluded top row can be hittable while the header covers the code.
+        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        return start.withOffset(CGVector(dx: 2 * code.frame.height, dy: 0))
+    }
+
+    var members: String {
+        (1 ... 30).map { member in
+            "resource \"access_membership\" \"member_\(member)\" {\n  group  = \"deploy\"\n  member = \"member_\(member)\"\n}\n"
+        }.joined(separator: "\n")
+    }
+
+    func copyAcrossRows(_ appearance: XCUIDevice.Appearance, pointer: Bool = false) {
         openDiff(appearance)
         let group = app.cells["diff-line-5"]
         let closingBrace = app.cells["diff-line-7"]
@@ -387,7 +389,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
     }
 
     /// The test runner is a separate app. Read back the system clipboard through Paste in an unsent draft.
-    private func checkClipboard(_ expected: String, in table: XCUIElement? = nil, checkEnds: Bool = false) {
+    func checkClipboard(_ expected: String, in table: XCUIElement? = nil, checkEnds: Bool = false) {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         let row = table.map(middleOfDiff) ?? app.cells["diff-line-4"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         // Copy preserves the range. The first tap clears it and the second opens the draft.
@@ -414,7 +416,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
     }
 
     /// The fixture draws black code on pale green. Only the selection adds blue inside these three regions.
-    private func hasSelectionTint(in region: CGRect, screenshot: UIImage) -> Bool {
+    func hasSelectionTint(in region: CGRect, screenshot: UIImage) -> Bool {
         guard let image = screenshot.cgImage else { return false }
         let scale = CGFloat(image.width) / app.frame.width
         let crop = region.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
@@ -433,13 +435,13 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         }
     }
 
-    private func middleOfDiff(_ table: XCUIElement) -> XCUICoordinate {
+    func middleOfDiff(_ table: XCUIElement) -> XCUICoordinate {
         let viewport = table.frame.intersection(app.windows.firstMatch.frame)
         let top = table.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
         return top.withOffset(CGVector(dx: viewport.midX - table.frame.minX, dy: viewport.midY - table.frame.minY))
     }
 
-    private func openDiff(_ appearance: XCUIDevice.Appearance, title: String = "Give the deploy team access to staging") {
+    func openDiff(_ appearance: XCUIDevice.Appearance, title: String = "Give the deploy team access to staging") {
         app.launch(["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"], appearance: appearance)
         let row = app.staticTexts[title]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
