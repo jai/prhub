@@ -48,7 +48,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         app.openPR("Show a retry button when checkout fails")
         if inDiff {
             let diff = app.buttons["pr-files-changed"]
-            XCTAssertTrue(app.reveal(diff))
+            XCTAssertTrue(diff.waitForExistence(timeout: 10))
             diff.tap()
             XCTAssertTrue(app.buttons["file-header-0"].waitForExistence(timeout: 10))
         }
@@ -57,7 +57,10 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         let send = app.buttons["inline-composer-send"]
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.reveal(request))
+        // The diff's review bar stays below the code. Only the PR page needs scrolling.
+        if !inDiff {
+            XCTAssertTrue(app.reveal(request))
+        }
         request.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
@@ -75,7 +78,6 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         if inDiff {
             XCTAssertTrue(heading.waitForExistence(timeout: 5))
             recordScreenshot("overflow-diff-large-empty")
-            print("Overflow diff empty", field.frame, heading.frame, send.frame, keyboard.frame)
             XCTAssertLessThan(initialHeight, 2 * heading.frame.height, "The empty box is one line high")
         }
         let lastNumber = pasteForty ? 39 : (inDiff ? 15 : 14)
