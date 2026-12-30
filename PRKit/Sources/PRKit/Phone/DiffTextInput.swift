@@ -77,7 +77,14 @@
             let pointer = UIPanGestureRecognizer(target: self, action: #selector(selectCode(_:)))
             pointer.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
             pointer.allowedScrollTypesMask = []
-            handlePan.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
+            let doubleClick = UITapGestureRecognizer(target: self, action: #selector(selectWord(_:)))
+            doubleClick.numberOfTapsRequired = 2
+            doubleClick.allowedTouchTypes = pointer.allowedTouchTypes
+            doubleClick.delaysTouchesEnded = true
+            doubleClick.delegate = self
+            addGestureRecognizer(doubleClick)
+
+            handlePan.allowedTouchTypes = hold.allowedTouchTypes
             for gesture in [hold, pointer, handlePan] {
                 gesture.delegate = self
                 addGestureRecognizer(gesture)
@@ -118,17 +125,7 @@
                 let anchor = gesture is UIPanGestureRecognizer
                     ? position.offset ..< position.offset : word(at: position)
                 dragAnchor = anchor
-                if display.view == nil {
-                    addInteraction(display)
-                    addInteraction(menu)
-                }
-                menu.dismissMenu()
-                display.isActivated = true
-                setSelection(anchor)
-                // The enclosing scroll view accepts key commands without asking UIKit for an onscreen keyboard.
-                if traitCollection.userInterfaceIdiom == .pad {
-                    _ = diff?.becomeFirstResponder()
-                }
+                beginSelection(anchor)
             case .changed, .ended:
                 guard let anchor = dragAnchor, let position = closestPosition(to: point) as? DiffTextPosition else { return }
                 let target = position.offset
@@ -146,6 +143,25 @@
             case .cancelled:
                 resetSelection(rowsChanged: false)
             default: break
+            }
+        }
+
+        @objc private func selectWord(_ gesture: UITapGestureRecognizer) {
+            guard let position = closestPosition(to: gesture.location(in: self)) as? DiffTextPosition else { return }
+            beginSelection(word(at: position))
+        }
+
+        private func beginSelection(_ anchor: Range<Int>) {
+            if display.view == nil {
+                addInteraction(display)
+                addInteraction(menu)
+            }
+            menu.dismissMenu()
+            display.isActivated = true
+            setSelection(anchor)
+            // The enclosing scroll view accepts key commands without asking UIKit for an onscreen keyboard.
+            if traitCollection.userInterfaceIdiom == .pad {
+                _ = diff?.becomeFirstResponder()
             }
         }
 
