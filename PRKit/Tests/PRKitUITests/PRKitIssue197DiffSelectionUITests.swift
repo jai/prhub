@@ -227,7 +227,10 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let before = reference.frame.minY
         let start = try visibleGroup(in: table)
         let origin = start.screenPoint
-        let edge = start.withOffset(CGVector(dx: 0, dy: header.frame.maxY + 8 - origin.y))
+        // The code label can move between the snapshot and the synthesized gesture.
+        // Anchor the destination to the pinned header, eight points into the code.
+        let edge = header.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 1))
+            .withOffset(CGVector(dx: origin.x - header.frame.minX, dy: 8))
         NSLog("EDGE197 before %.3f id=%@ y=%.1f header=%.1f height=%.1f start=%.1f end=%.1f", Date().timeIntervalSince1970, visible.identifier, before, header.frame.maxY, header.frame.height, origin.y, edge.screenPoint.y)
         start.press(forDuration: 0.8, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 1.2)
         XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
