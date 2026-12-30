@@ -35,9 +35,8 @@ Each item has:
 ### Overall verdict (`verdict`)
 
 - `addressed`: every distinct point in `items` is `fixed`.
-- `partly_fixed`: some points are `fixed` and others are `open`, `replied`, or `unclear`.
-- `not_addressed`: no point is `fixed` and at least one is `open` or `replied`.
-- `unclear`: all points are `unclear` or there are no concrete points to evaluate.
+- `not_addressed`: any point is `open` or `replied` (including partial fixes, missing test coverage, or author pushback / "won't fix" replies that need the reviewer's decision).
+- `unclear`: no point is `open` or `replied`, and at least one point is `unclear`—or the original change request contains no concrete, identifiable points to evaluate.
 
 ### Summary (`summary`)
 

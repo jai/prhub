@@ -3,7 +3,6 @@ import Foundation
 /// Outcome of the Worker's AI check on whether a PR's updates addressed the viewer's standing change request.
 public enum PRChangeRequestVerdict: String, Codable, Hashable, Sendable {
     case addressed
-    case partlyFixed = "partly_fixed"
     case notAddressed = "not_addressed"
     case unclear
 
@@ -16,7 +15,6 @@ public enum PRChangeRequestVerdict: String, Codable, Hashable, Sendable {
     public var label: String {
         switch self {
         case .addressed: "Changes addressed"
-        case .partlyFixed: "Partly fixed"
         case .notAddressed: "Not addressed"
         case .unclear: "Could not determine"
         }
@@ -138,53 +136,17 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
     public let reRequestedAt: String?
 
     public init(
-        summary: String, items: [Item], checkedAt: String,
+        verdict: PRChangeRequestVerdict, summary: String, items: [Item], checkedAt: String,
         head: String, checkKey: String, requestedChangesAt: String? = nil, reRequestedAt: String? = nil
     ) {
-        let outcome = Self.verdict(for: items)
-        verdict = outcome
-        self.summary = Self.summary(summary, for: outcome)
+        self.verdict = verdict
+        self.summary = summary
         self.items = items
         self.checkedAt = checkedAt
         self.head = head
         self.checkKey = checkKey
         self.requestedChangesAt = requestedChangesAt
         self.reRequestedAt = reRequestedAt
-    }
-
-    /// Full checks can predate point-based verdicts, including checks stored offline.
-    public init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        try self.init(
-            summary: values.decode(String.self, forKey: .summary),
-            items: values.decode([Item].self, forKey: .items),
-            checkedAt: values.decode(String.self, forKey: .checkedAt),
-            head: values.decode(String.self, forKey: .head),
-            checkKey: values.decode(String.self, forKey: .checkKey),
-            requestedChangesAt: values.decodeIfPresent(String.self, forKey: .requestedChangesAt),
-            reRequestedAt: values.decodeIfPresent(String.self, forKey: .reRequestedAt)
-        )
-    }
-
-    private static func verdict(for items: [Item]) -> PRChangeRequestVerdict {
-        guard !items.allSatisfy({ $0.status == .unclear }) else { return .unclear }
-        if items.allSatisfy({ $0.status == .fixed }) {
-            return .addressed
-        }
-        return items.contains { $0.status == .fixed } ? .partlyFixed : .notAddressed
-    }
-
-    /// Only replace the worker's stock text. A specific explanation may still be useful after a verdict changes.
-    private static func summary(_ text: String, for verdict: PRChangeRequestVerdict) -> String {
-        let defaults: [PRChangeRequestVerdict: String] = [
-            .addressed: "All requested changes were addressed.",
-            .partlyFixed: "Some requested changes were addressed.",
-            .notAddressed: "One or more requested changes remain unaddressed.",
-            .unclear: "Could not determine whether the requested changes were addressed.",
-        ]
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard trimmed.isEmpty || defaults.values.contains(trimmed) else { return trimmed }
-        return defaults[verdict] ?? trimmed
     }
 
     public var checkedDate: Date? {

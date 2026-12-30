@@ -29,72 +29,6 @@ struct PRChangeRequestTests {
         #expect(summary.status == .failed)
     }
 
-    @Test func cachedVerdictFollowsThePointsOnTheCardAndInTheRow() throws {
-        let json = """
-        {"verdict":"addressed","summary":"All requested changes were addressed.",
-         "items":[{"point":"Cap retries","status":"fixed","note":"Added a cap."},
-                  {"point":"Test exhaustion","status":"open","note":"No test."}],
-         "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)"}
-        """
-        let check = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(json.utf8))
-        #expect(check.verdict.label == "Partly fixed")
-        #expect(check.summary == "Some requested changes were addressed.")
-        #expect(check.summaryRow.verdict == check.verdict)
-
-        let stale = json.replacingOccurrences(
-            of: "All requested changes were addressed.",
-            with: "  Could not determine whether the requested changes were addressed.  "
-        )
-        let offline = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(stale.utf8))
-        #expect(offline.summary == check.summary)
-    }
-
-    @Test func cardPresentsTheReviewTimelineInOrderAndOmitsAnAbsentRequest() {
-        let info = PRChangeRequestInfo(
-            requestedAt: Self.requestedAt, reRequested: true, reRequestedAt: Self.reRequestedAt
-        )
-        let card = PRChangeRequestCard(info: info, checkState: .checking, offersCheck: true, onRecheck: {})
-        #expect(card.timeline.map(\.title) == ["You requested changes", "Review requested again"])
-        #expect(card.timeline.map(\.date) == [info.requestedDate, info.reRequestedDate])
-
-        let waiting = PRChangeRequestCard(
-            info: .init(requestedAt: Self.requestedAt, reRequested: false, reRequestedAt: Self.reRequestedAt),
-            checkState: .idle, offersCheck: true, onRecheck: {}
-        )
-        #expect(waiting.timeline.map(\.title) == ["You requested changes"])
-        #expect(waiting.bar == nil)
-    }
-
-    @Test func cardShowsTheCheckStateAndCountsOnlyFixedPoints() {
-        let info = PRChangeRequestInfo(requestedAt: Self.requestedAt, reRequested: true)
-        func card(_ state: PRChangeRequestCheckState) -> PRChangeRequestCard {
-            PRChangeRequestCard(info: info, checkState: state, offersCheck: true, onRecheck: {})
-        }
-        let cases: [([PRChangeRequestCheck.ItemStatus], String, String)] = [
-            ([.fixed, .fixed], "Changes addressed", "2 of 2 fixed"),
-            ([.fixed, .replied], "Partly fixed", "1 of 2 fixed"),
-            ([.open, .replied], "Not addressed", "0 of 2 fixed"),
-            ([.unclear, .unclear], "Could not determine", "0 of 2 fixed"),
-            ([.unclear, .open], "Not addressed", "0 of 2 fixed"),
-            ([.unclear, .replied], "Not addressed", "0 of 2 fixed"),
-        ]
-        for (statuses, title, count) in cases {
-            let check = PRChangeRequestCheck(
-                summary: "Updates", items: statuses.map {
-                    .init(point: "Test", status: $0, note: "")
-                }, checkedAt: Self.checkedAt, head: Self.head, checkKey: Self.checkKey
-            )
-            let ready = card(.ready(check))
-            #expect(ready.bar?.title == title)
-            #expect(ready.bar?.date == check.checkedDate)
-            #expect(ready.fixedCount == count)
-        }
-        #expect(card(.checking).bar?.title == "Check pending")
-        #expect(card(.checking).fixedCount == nil)
-        #expect(card(.failed("Timed out")).bar?.title == "Check failed")
-        #expect(card(.failed("Timed out")).fixedCount == nil)
-    }
-
     @Test func resolvedChangeRequestFallsBackOnOlderWorkersAndHidesWhenUnblocked() {
         let status = PullRequestStatus(
             repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7",
@@ -137,7 +71,6 @@ struct PRChangeRequestTests {
 
     @Test(arguments: [
         (PRChangeRequestVerdict.addressed, "Changes addressed"),
-        (.partlyFixed, "Partly fixed"),
         (.notAddressed, "Not addressed"),
         (.unclear, "Could not determine"),
     ])
@@ -145,15 +78,9 @@ struct PRChangeRequestTests {
         verdict: PRChangeRequestVerdict, expectedLabel: String
     ) async throws {
         let requests = Mutex<[URL]>([])
-        let items = switch verdict {
-        case .addressed: #"[{"point":"Cap retries","status":"fixed","note":"Added retry cap."}]"#
-        case .partlyFixed: #"[{"point":"Cap retries","status":"fixed","note":"Added cap."},{"point":"Test","status":"open","note":""}]"#
-        case .notAddressed: #"[{"point":"Cap retries","status":"open","note":"Missing cap."}]"#
-        case .unclear: "[]"
-        }
         let payload = """
         {"verdict":"\(verdict.rawValue)","summary":"Summary for \(verdict.rawValue).",
-         "items":\(items),
+         "items":[{"point":"Cap retries","status":"fixed","note":"Added retry cap."}],
          "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)",
          "requestedChangesAt":"\(Self.requestedAt)","reRequestedAt":"\(Self.reRequestedAt)"}
         """

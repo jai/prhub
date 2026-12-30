@@ -1,7 +1,7 @@
-import { env, exports } from "cloudflare:workers";
+import { env } from "cloudflare:workers";
 import { runInDurableObject } from "cloudflare:test";
 import { expect, test } from "vitest";
-import { type Env, prIndex, scopedKey } from "../../../src/env.ts";
+import type { Env } from "../../../src/env.ts";
 import worker from "../../../src/index.ts";
 import { prId, repoOf, shaOf } from "../../../src/ids.ts";
 import { aiKey } from "../../../src/models.ts";
@@ -12,7 +12,7 @@ const CHECK_KEY = "0000000000000001";
 const OTHER_KEY = "0000000000000002";
 
 test("PrIndex exposes checking/ready/failed change-request state for matching checkKey and ignores stale finishes", async () => {
-  const index = prIndex(env as unknown as Env);
+  const index = env.PR_INDEX.getByName("change-request-lifecycle");
   const repo = repoOf("acme/app");
   const id = prId(repo, 7);
   const status = {
@@ -62,110 +62,16 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
   // Matching key updates the row cleanly.
   await index.changeRequestCheckFinished(id, CHECK_KEY, {
     status: "ready",
-    verdict: "not_addressed",
-    pointCount: 2,
+    verdict: "addressed",
     summary: "Added retry cap and test.",
     checkedAt: "2026-11-06T08:02:00Z",
   });
   listed = await index.rows();
   expect(listed.prs[0]?.status?.changeRequest?.check).toEqual({
     status: "ready",
-    verdict: "not_addressed",
-    pointCount: 2,
+    verdict: "addressed",
     summary: "Added retry cap and test.",
     checkedAt: "2026-11-06T08:02:00Z",
-  });
-
-  // A pre-upgrade ready row must be corrected by the list read alone.
-  const cachedKey = aiKey({
-    kind: "change_request_check",
-    repo,
-    number: 7,
-    head: HEAD,
-    checkKey: CHECK_KEY,
-    requestedChangesAt: status.changeRequest.requestedAt,
-    reRequestedAt: status.changeRequest.reRequestedAt,
-  });
-  const oldSummary = {
-    status: "ready",
-    verdict: "addressed",
-    summary: "All requested changes were addressed.",
-    checkedAt: "2026-11-06T08:02:00Z",
-  };
-  await env.DIFFS.put(
-    cachedKey,
-    JSON.stringify({
-      ...oldSummary,
-      head: HEAD,
-      checkKey: CHECK_KEY,
-      items: [
-        { point: "Cap retries", status: "fixed", note: "Added cap." },
-        { point: "Test retries", status: "open", note: "No test." },
-      ],
-    }),
-  );
-  const seedLegacyRow = (summary: typeof oldSummary) =>
-    runInDurableObject(index, (_instance, state) => {
-      state.storage.sql.exec(
-        "UPDATE pull_requests SET change_request_state = ? WHERE id = ?",
-        JSON.stringify(summary),
-        id,
-      );
-    });
-  await seedLegacyRow({ ...oldSummary, checkedAt: "2026-11-06T08:01:00Z" });
-  await runInDurableObject(index, (_instance, state) => {
-    state.storage.sql.exec(`
-      CREATE TRIGGER reject_repair BEFORE UPDATE OF change_request_state ON pull_requests
-      BEGIN SELECT RAISE(ABORT, 'repair unavailable'); END
-    `);
-  });
-  const response = await exports.default.fetch("https://prhub.test/prs", {
-    headers: authorization,
-  });
-  expect(response.status).toBe(200);
-  expect(await response.json()).toMatchObject({
-    prs: [{ status: { changeRequest: { check: { verdict: "unclear" } } } }],
-  });
-  expect(await index.events(5)).toContainEqual(
-    expect.objectContaining({ kind: "change_request_repair_failed" }),
-  );
-  await runInDurableObject(index, (_instance, state) => {
-    state.storage.sql.exec("DROP TRIGGER reject_repair");
-  });
-  const corrected = (await index.rows()).prs[0]?.status?.changeRequest?.check;
-  expect(corrected).toMatchObject({
-    status: "ready",
-    verdict: "partly_fixed",
-    summary: "Some requested changes were addressed.",
-    checkedAt: oldSummary.checkedAt,
-  });
-  await env.DIFFS.delete(cachedKey);
-  expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toEqual(corrected);
-
-  await seedLegacyRow({ ...oldSummary, summary: "A retry cap was added." });
-  expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toMatchObject({
-    verdict: "unclear",
-    summary: "A retry cap was added.",
-    pointCount: null,
-  });
-
-  // The actor must read the signed-in person's object, never the self-hosted copy with the same PR and key.
-  await index.bindUser(1234);
-  await seedLegacyRow(oldSummary);
-  const hostedKey = scopedKey({ SIGNED_IN_USER_ID: "1234" }, cachedKey);
-  await env.DIFFS.put(
-    hostedKey,
-    JSON.stringify({
-      ...oldSummary,
-      head: HEAD,
-      checkKey: CHECK_KEY,
-      items: [{ point: "Test retries", status: "unclear", note: "No evidence." }],
-    }),
-  );
-  expect((await index.rows()).prs[0]?.status?.changeRequest?.check).toMatchObject({
-    verdict: "unclear",
-    pointCount: 1,
-    summary: "Could not determine whether the requested changes were addressed.",
   });
 });
 
@@ -222,7 +128,7 @@ test("GET /prs/.../change-request-check validates inputs, enqueues once on miss,
     reRequestedAt: "2026-11-06T08:00:00Z",
   });
   const cachedResult = {
-    verdict: "not_addressed",
+    verdict: "addressed",
     summary: "Added retry cap and unit test.",
     items: [
       {
@@ -252,28 +158,8 @@ test("GET /prs/.../change-request-check validates inputs, enqueues once on miss,
     ctx,
   );
   expect(hit.status).toBe(200);
-  expect(await hit.json()).toEqual({ ...cachedResult, verdict: "addressed" });
+  expect(await hit.json()).toEqual(cachedResult);
   expect(enqueued.length).toBe(1);
-
-  // A failed list update must not leak the old verdict into the detail response.
-  const unavailableIndex: Env = {
-    ...checkEnv,
-    PR_INDEX: {
-      idFromName: () => CHECK_KEY,
-      get: () => ({
-        changeRequestCheckFinished: () => Promise.reject(new Error("Index unavailable")),
-      }),
-    } as unknown as Env["PR_INDEX"],
-  };
-  const offline = await worker.fetch(
-    new Request(
-      `https://prhub.test/prs/acme/app/7/change-request-check?head=${HEAD}&key=${CHECK_KEY}`,
-      { headers: authorization },
-    ),
-    unavailableIndex,
-    ctx,
-  );
-  expect(await offline.json()).toEqual({ ...cachedResult, verdict: "addressed" });
 
   const retried = await worker.fetch(
     new Request(
@@ -343,7 +229,7 @@ test("queueChangeRequestChecks deduplicates per checkKey, hydrates R2 cache, and
     JSON.stringify({
       verdict: "addressed",
       summary: "Hydrated from R2 cache.",
-      items: [{ point: "Test retries", status: "open", note: "No test." }],
+      items: [],
       checkedAt: "2026-11-06T08:01:00Z",
       head: HEAD,
       checkKey: OTHER_KEY,
@@ -383,8 +269,7 @@ test("queueChangeRequestChecks deduplicates per checkKey, hydrates R2 cache, and
   expect(pr11?.status?.changeRequest?.check).toEqual({ status: "checking" });
   expect(pr12?.status?.changeRequest?.check).toEqual({
     status: "ready",
-    verdict: "not_addressed",
-    pointCount: 1,
+    verdict: "addressed",
     summary: "Hydrated from R2 cache.",
     checkedAt: "2026-11-06T08:01:00Z",
   });

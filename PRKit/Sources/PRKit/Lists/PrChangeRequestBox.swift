@@ -152,7 +152,6 @@ public extension PRChangeRequestVerdict {
     var icon: AppIcon {
         switch self {
         case .addressed: .ok
-        case .partlyFixed: .reviewChanges
         case .notAddressed: .changeRequestNotAddressed
         case .unclear: .unknown
         }
@@ -161,7 +160,6 @@ public extension PRChangeRequestVerdict {
     var tone: Color {
         switch self {
         case .addressed: Color.toneGood
-        case .partlyFixed: Color.toneWaiting
         case .notAddressed: Color.toneBad
         case .unclear: Color.toneWaiting
         }
