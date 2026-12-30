@@ -12,7 +12,7 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
             appearance: .light
         )
         app.openPR("Show a retry button when checkout fails")
-        let review = app.buttons["pr-review-changes"]
+        let review = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(app.reveal(review))
         review.tap()
         XCTAssertTrue(app.buttons["key-lines-context-100"].waitForExistence(timeout: 5))
@@ -86,7 +86,8 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         let font = UIFont.preferredFont(
             forTextStyle: .footnote, compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityMedium)
         )
-        XCTAssertGreaterThan(paragraph.frame.height, font.lineHeight * 1.5, "the description must wrap")
+        let height = paragraph.frame.height
+        XCTAssertGreaterThan(height, font.lineHeight * 1.5, "the description must wrap")
         let firstWordEnd = ("When a payment" as NSString).size(withAttributes: [.font: font]).width
         let origin = paragraph.coordinate(withNormalizedOffset: .zero)
         origin.withOffset(CGVector(dx: firstWordEnd - 24, dy: font.lineHeight / 2)).press(forDuration: 0.8)
@@ -95,7 +96,7 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
 
         let handle = origin.withOffset(CGVector(dx: firstWordEnd, dy: font.lineHeight + 5))
         let lastLine = origin.withOffset(
-            CGVector(dx: firstWordEnd + 15, dy: paragraph.frame.height + 55)
+            CGVector(dx: firstWordEnd + 15, dy: height + 55)
         )
         handle.press(forDuration: 0.05, thenDragTo: lastLine, withVelocity: .slow, thenHoldForDuration: 0.2)
         recordScreenshot("issue-184-markdown-after-drag")
