@@ -74,7 +74,6 @@
             }
             panGestureRecognizer.addTarget(self, action: #selector(trace(_:)))
             let press = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
-            press.delegate = self
             if ProcessInfo.processInfo.arguments.contains("-Focus197") {
                 interactionHost.addGestureRecognizer(press)
                 panGestureRecognizer.require(toFail: press)
@@ -88,7 +87,7 @@
             NSLog("GESTURE197 held %ld %@", press.state.rawValue, NSCoder.string(for: point))
             guard let position = closestPosition(to: point) as? DiffTextPosition else { return }
             if press.state == .began {
-                guard let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: UITextStorageDirection.forward.rawValue) as? DiffTextRange else { return }
+                guard let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)) as? DiffTextRange else { return }
                 _ = becomeFirstResponder()
                 setSelection(word.bounds)
                 NSLog("GESTURE197 begin selection delegate %@ word %@", String(describing: inputDelegate), String(describing: word.bounds))
