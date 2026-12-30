@@ -39,7 +39,7 @@
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
-        private var handleOrigin = CGPoint.zero
+        private var handleOffset = CGPoint.zero
         private lazy var handlePan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
         private var movingStart = false
         private var selection: DiffTextRange?
@@ -105,9 +105,12 @@
             let trailing = CGPoint(x: last.midX, y: last.maxY + 5)
             let left = first.isEmpty ? CGFloat.infinity : hypot(point.x - leading.x, point.y - leading.y)
             let right = last.isEmpty ? CGFloat.infinity : hypot(point.x - trailing.x, point.y - trailing.y)
-            NSLog("GESTURE197 touch %@ left %.1f right %.1f", NSCoder.string(for: point), left, right)
             guard min(left, right) < 18 else { return false }
             movingStart = left < right
+            // Pan translation starts after the recognition threshold. Keep the original grip point so short
+            // drags move the handle by the full distance, even across a line boundary.
+            let caret = movingStart ? first : last
+            handleOffset = CGPoint(x: caret.midX - point.x, y: caret.midY - point.y)
             return true
         }
 
@@ -156,20 +159,11 @@
                 menu.dismissMenu()
                 let edge = movingStart ? selection.bounds.upperBound : selection.bounds.lowerBound
                 dragAnchor = edge ..< edge
-                let moving = movingStart ? selection.start : selection.end
-                let caret = caretRect(for: moving)
-                handleOrigin = CGPoint(x: caret.midX, y: caret.midY)
             }
-            selectCodeForHandle(gesture)
-        }
-
-        private func selectCodeForHandle(_ gesture: UIPanGestureRecognizer) {
             guard let anchor = dragAnchor?.lowerBound else { return }
-            let translation = gesture.translation(in: self)
-            let target = CGPoint(x: handleOrigin.x + translation.x, y: handleOrigin.y + translation.y)
-            NSLog("GESTURE197 drag %ld %@ %ld", gesture.state.rawValue, NSCoder.string(for: target), anchor)
+            let point = gesture.location(in: self)
+            let target = CGPoint(x: point.x + handleOffset.x, y: point.y + handleOffset.y)
             if let position = closestPosition(to: target) as? DiffTextPosition, position.offset != anchor {
-                NSLog("GESTURE197 offset %ld", position.offset)
                 setSelection(min(anchor, position.offset) ..< max(anchor, position.offset))
             }
             if gesture.state == .ended || gesture.state == .cancelled {
@@ -193,7 +187,7 @@
         ) -> CGRect {
             guard let selection else { return CGRect(origin: configuration.sourcePoint, size: .zero) }
             let rect = selectionRects(for: selection).reduce(CGRect.null) { $0.union($1.rect) }
-            return rect.insetBy(dx: 0, dy: -12)
+            return rect.isNull ? CGRect(origin: configuration.sourcePoint, size: .zero) : rect.insetBy(dx: 0, dy: -12)
         }
 
         private func showMenu() {
