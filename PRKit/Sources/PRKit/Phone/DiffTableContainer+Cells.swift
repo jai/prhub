@@ -142,6 +142,9 @@
         /// The bars leave as the reader goes down the code and come back as they go up (`DiffBars`). Only a finger's scroll
         /// hides them: a jump to a key line shouldn't.
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
+            if scrollView === table && (table.isTracking || table.isDecelerating) {
+                NSLog("SCROLL197 %.6f %.3f", ProcessInfo.processInfo.systemUptime, table.contentOffset.y)
+            }
             guard scrollView === table else {
                 return
             }

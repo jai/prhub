@@ -645,7 +645,7 @@
             samples: [longDiff, longFiles] + prHub.samples, mergedReviewed: [], mergedMine: [], answersOnPhone: true
         )
 
-        private static let longDiffMembers = (1 ... 30).map { "member_\($0)" }
+        private static let longDiffMembers = (1 ... 2000).map { "member_\($0)" }
 
         private static let longDiff = PRHubSample(
             repo: "acme/infra", number: 31, title: "Give the deploy team access to staging", list: "review",

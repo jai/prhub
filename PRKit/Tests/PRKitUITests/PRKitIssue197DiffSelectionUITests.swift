@@ -24,6 +24,17 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "A tap opens the comment box")
     }
 
+    func testIssue197ScrollSample() {
+        openDiff(.light)
+        let table = app.tables.firstMatch
+        for _ in 0 ..< 6 {
+            table.swipeUp(velocity: .fast)
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.8))
+        }
+        XCTAssertFalse(app.cells["diff-line-4"].isHittable)
+        recordScreenshot("issue-197-scroll")
+    }
+
     private func copyAcrossRows(_ appearance: XCUIDevice.Appearance) {
         openDiff(appearance)
         let group = app.cells["diff-line-5"]
