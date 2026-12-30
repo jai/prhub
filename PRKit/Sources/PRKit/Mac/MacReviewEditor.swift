@@ -23,6 +23,7 @@
             editor.isRichText = false
             editor.allowsUndo = true
             editor.isContinuousSpellCheckingEnabled = true
+            editor.smartInsertDeleteEnabled = false
             editor.isAutomaticQuoteSubstitutionEnabled = false
             editor.isAutomaticDashSubstitutionEnabled = false
             editor.isAutomaticTextReplacementEnabled = false
@@ -103,6 +104,20 @@
             guard super.resignFirstResponder() else { return false }
             (delegate as? ReviewScrollView)?.focused?.wrappedValue = false
             return true
+        }
+
+        override func keyDown(with event: NSEvent) {
+            let selection = selectedRange()
+            // Keep the second space out of the input system's double-space shortcut.
+            guard isEditable, event.characters == " ",
+                  event.modifierFlags.isDisjoint(with: [.command, .control, .option, .function]),
+                  !hasMarkedText(), selection.length == 0, selection.location > 0, selection.location != NSNotFound,
+                  (string as NSString).character(at: selection.location - 1) == 0x20
+            else {
+                super.keyDown(with: event)
+                return
+            }
+            insertText(" ", replacementRange: selection)
         }
 
         override func insertTab(_ sender: Any?) {
