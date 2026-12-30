@@ -73,7 +73,8 @@
 
         func resetSelection() {
             if isFirstResponder {
-                resignFirstResponder()
+                // apple-lint: allow raw-keyboard-dismissal: The read-only selection must relinquish focus before its rows change.
+                _ = resignFirstResponder()
             }
             selection = nil
             keyboardAnchor = nil
@@ -128,7 +129,9 @@
             keyboardAnchor = anchor
         }
 
+        // apple-lint: allow raw-keyboard-dismissal: UIKit calls this when focus leaves the noneditable diff.
         override func resignFirstResponder() -> Bool {
+            // apple-lint: allow raw-keyboard-dismissal: UIKit decides whether the table can give up focus.
             guard super.resignFirstResponder() else { return false }
             selection = nil
             keyboardAnchor = nil
@@ -224,7 +227,18 @@
             guard let start = position as? DiffTextPosition else { return nil }
             switch direction {
             case .left, .right:
-                return self.position(from: start, offset: direction == .left ? -offset : offset)
+                guard let text = code?.string else { return nil }
+                var index = start.offset
+                for _ in 0 ..< offset {
+                    if direction == .left {
+                        guard index > 0 else { return nil }
+                        index = text.rangeOfComposedCharacterSequence(at: index - 1).location
+                    } else {
+                        guard index < text.length else { return nil }
+                        index = NSMaxRange(text.rangeOfComposedCharacterSequence(at: index))
+                    }
+                }
+                return DiffTextPosition(index)
             case .up, .down:
                 let rect = caretRect(for: start)
                 guard !rect.isNull else { return nil }
