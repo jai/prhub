@@ -138,63 +138,7 @@ struct DiffTableEdgeTests {
             #expect(table.text(in: range) == "\n" + String(repeating: "ab\n", count: 29) + "a🐈")
         }
 
-        @Test(arguments: [true, false])
-        func issue197ASelectionNeverIndexesTheWholeDiffOnTheMainActor(keyboard: Bool) throws {
-            let view = container(showing: diff(lines: 50000))
-            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
-            view.layoutIfNeeded()
-            let table = view.table
-            let first = try #require(table.cellForRow(at: IndexPath(row: 1, section: 0)) as? DiffLineCell)
-            let rect = first.label.convert(first.label.bounds, to: table)
-            let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
-            let end = try #require(table.position(from: start, offset: 4))
-            table.selectedTextRange = table.textRange(from: start, to: end)
-            let command = try #require(table.selectionCommands?.first { $0.input == UIKeyCommand.inputRightArrow })
-            let distant = IndexPath(row: 300, section: 0)
-            if !keyboard {
-                table.scrollToRow(at: distant, at: .middle, animated: false)
-                table.layoutIfNeeded()
-            }
-            let target = table.rectForRow(at: distant)
-            let before = CACurrentMediaTime()
-            if keyboard {
-                table.extend(command)
-            } else {
-                _ = table.closestPosition(to: CGPoint(x: rect.minX, y: target.midY))
-            }
-            let elapsed = (CACurrentMediaTime() - before) * 1000
-            print("INDEX197 keyboard=\(keyboard) ms=\(elapsed)")
-            #expect(elapsed < 25, "An input action must not build a 50k-line index on the main actor")
-            let selection = try #require(table.selectedTextRange)
-            #expect(table.text(in: selection) == (keyboard ? "line " : "line"))
-        }
-
-        @Test func issue197ReusedCellsKeepTheirMeasurersDuringSelection() throws {
-            let view = container(showing: diff(lines: 500))
-            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
-            view.layoutIfNeeded()
-            let table = view.table
-            table.selectAll(nil)
-            let all = try #require(table.selectedTextRange)
-            var layouts: [ObjectIdentifier: ObjectIdentifier] = [:]
-            var reused = 0
-            for row in stride(from: 1, through: 450, by: 20) {
-                table.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
-                table.layoutIfNeeded()
-                #expect(!table.selectionRects(for: all).isEmpty)
-                for case let cell as DiffLineCell in table.visibleCells {
-                    let layout = try #require(cell.selectionGeometry)
-                    let view = ObjectIdentifier(layout.view)
-                    if let previous = layouts.updateValue(view, forKey: ObjectIdentifier(cell)) {
-                        reused += 1
-                        #expect(previous == view, "Reusing a code row must not allocate another text view")
-                    }
-                }
-            }
-            #expect(reused > 0)
-        }
-
-        @Test func issue197LargeSelectionExpandsFromTheMiddleWithoutLosingItsStart() throws {
+        @Test func issue197LargeSelectionExpandsFromTheMiddleWithoutLosingItsStart() async throws {
             let document = diff(lines: 500)
             let draft = PRPendingComment(PRDraftComment(id: UUID(), path: "a", line: 450, side: .right, body: "Check"))
             let rows = DiffRows(document: document, threads: [], pending: [draft])
@@ -211,6 +155,10 @@ struct DiffTableEdgeTests {
             let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
             let end = try #require(table.position(from: start, offset: 8))
             table.selectedTextRange = table.textRange(from: start, to: end)
+            for _ in 0 ..< 50 where table.code?.isComplete == false {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(table.code?.isComplete == true)
             table.scrollToRow(at: IndexPath(row: 450, section: 0), at: .middle, animated: false)
             table.layoutIfNeeded()
             let card = IndexPath(row: 451, section: 0)
@@ -224,24 +172,6 @@ struct DiffTableEdgeTests {
             table.selectAll(nil)
             let all = try #require(table.selectedTextRange)
             #expect(table.text(in: all) == (1 ... 500).map { "line \($0)" }.joined(separator: "\n"))
-        }
-
-        @Test func issue197RepeatedSelectAllThenDismissDoesNotRestoreTheSelection() async throws {
-            let view = container(showing: diff(lines: 5000))
-            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
-            view.layoutIfNeeded()
-            let table = view.table
-            let cell = try #require(table.cellForRow(at: IndexPath(row: 1, section: 0)) as? DiffLineCell)
-            let rect = cell.label.convert(cell.label.bounds, to: table)
-            let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
-            let end = try #require(table.position(from: start, offset: 4))
-            table.selectedTextRange = table.textRange(from: start, to: end)
-            table.selectAll(nil)
-            table.selectAll(nil)
-            view.tableView(table, didSelectRowAt: IndexPath(row: 2, section: 0))
-            try await Task.sleep(for: .milliseconds(100))
-            #expect(table.selectedTextRange == nil)
-            #expect(table.selectionCommands == nil)
         }
 
         @Test func issue197CopyWhileSelectingAllIncludesTheWholeDiff() async throws {
@@ -453,4 +383,93 @@ struct DiffTableEdgeTests {
             showsFileOnTop: { _ in }
         )
     }
+}
+
+@MainActor
+extension DiffTableEdgeTests {
+    #if os(iOS)
+        @Test(arguments: [true, false])
+        func issue197ASelectionNeverIndexesTheWholeDiffOnTheMainActor(keyboard: Bool) async throws {
+            let view = container(showing: diff(lines: 50000))
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            let first = try #require(table.cellForRow(at: IndexPath(row: 1, section: 0)) as? DiffLineCell)
+            let rect = first.label.convert(first.label.bounds, to: table)
+            let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
+            let end = try #require(table.position(from: start, offset: 4))
+            table.selectedTextRange = table.textRange(from: start, to: end)
+            let command = try #require(table.selectionCommands?.first { $0.input == UIKeyCommand.inputRightArrow })
+            let distant = IndexPath(row: 300, section: 0)
+            if !keyboard {
+                table.scrollToRow(at: distant, at: .middle, animated: false)
+                table.layoutIfNeeded()
+            }
+            let target = table.rectForRow(at: distant)
+            let before = CACurrentMediaTime()
+            if keyboard {
+                table.extend(command)
+            } else {
+                _ = table.closestPosition(to: CGPoint(x: rect.minX, y: target.midY))
+            }
+            let elapsed = (CACurrentMediaTime() - before) * 1000
+            print("INDEX197 keyboard=\(keyboard) ms=\(elapsed)")
+            #expect(elapsed < 25, "An input action must not build a 50k-line index on the main actor")
+            let selection = try #require(table.selectedTextRange)
+            #expect(table.text(in: selection) == (keyboard ? "line " : "line"))
+            for _ in 0 ..< 100 where table.code?.isComplete == false {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let expanded = try #require(table.selectedTextRange)
+            #expect(table.text(in: expanded) == (keyboard ? "line " : "line"))
+            #expect(table.code?.paths.count == 50000)
+        }
+
+        @Test func issue197ReusedCellsKeepTheirMeasurersDuringSelection() async throws {
+            let view = container(showing: diff(lines: 500))
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            table.selectAll(nil)
+            for _ in 0 ..< 50 where table.selectedTextRange == nil {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            let all = try #require(table.selectedTextRange)
+            var layouts: [ObjectIdentifier: ObjectIdentifier] = [:]
+            var reused = 0
+            for row in stride(from: 1, through: 450, by: 20) {
+                table.scrollToRow(at: IndexPath(row: row, section: 0), at: .top, animated: false)
+                table.layoutIfNeeded()
+                #expect(!table.selectionRects(for: all).isEmpty)
+                for path in table.indexPathsForVisibleRows ?? [] where table.code?.ranges[path] != nil {
+                    let cell = try #require(table.cellForRow(at: path) as? DiffLineCell)
+                    let layout = try #require(cell.selectionGeometry)
+                    let view = ObjectIdentifier(layout.view)
+                    if let previous = layouts.updateValue(view, forKey: ObjectIdentifier(cell)) {
+                        reused += 1
+                        #expect(previous == view, "Reusing a code row must not allocate another text view")
+                    }
+                }
+            }
+            #expect(reused > 0)
+        }
+
+        @Test func issue197RepeatedSelectAllThenDismissDoesNotRestoreTheSelection() async throws {
+            let view = container(showing: diff(lines: 5000))
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            let cell = try #require(table.cellForRow(at: IndexPath(row: 1, section: 0)) as? DiffLineCell)
+            let rect = cell.label.convert(cell.label.bounds, to: table)
+            let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
+            let end = try #require(table.position(from: start, offset: 4))
+            table.selectedTextRange = table.textRange(from: start, to: end)
+            table.selectAll(nil)
+            table.selectAll(nil)
+            view.tableView(table, didSelectRowAt: IndexPath(row: 2, section: 0))
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(table.selectedTextRange == nil)
+            #expect(table.selectionCommands == nil)
+        }
+    #endif
 }

@@ -38,7 +38,8 @@
         var onContent: (() -> Void)?
         var onContentSize: (() -> Void)?
         private var cachedText: DiffSelectableText?
-        private var selectingAll: Task<Void, Never>?
+        private var indexing: Task<Void, Never>?
+        private var selectAllWhenReady = false
         private var copyWhenReady = false
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
@@ -160,6 +161,7 @@
                 let anchor = gesture is UIPanGestureRecognizer
                     ? position.offset ..< position.offset : word(at: position)
                 dragAnchor = anchor
+                edgePoint = CGPoint(x: origin.x, y: origin.y - bounds.minY)
                 beginSelection(anchor)
             case .changed, .ended:
                 updateDrag(at: point, ended: gesture.state == .ended)
@@ -258,31 +260,28 @@
 
         var code: DiffSelectableText? {
             if cachedText == nil {
-                indexCode(around: nil)
+                indexCode(around: indexPathsForVisibleRows?.first)
             }
             return cachedText
         }
 
         func prepareCode(at path: IndexPath) {
-            guard cachedText?.isComplete != true, cachedText?.ranges[path] == nil else { return }
-            if selection == nil {
-                indexCode(around: path)
-            } else {
-                expandCode()
-            }
+            guard selection == nil, cachedText?.isComplete != true, cachedText?.ranges[path] == nil else { return }
+            indexCode(around: path)
         }
 
         private func indexCode(around focus: IndexPath?) {
             guard let diff else { return }
             let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
-            cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible, around: focus)
+            let nearby = focus ?? visible.first.map { IndexPath(row: 0, section: $0) }
+            cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible, around: nearby)
         }
 
         /// The local window and the full index share the same row order. Shift the active endpoints once.
-        private func expandCode() {
-            guard let old = cachedText, !old.isComplete, let first = old.paths.first else { return }
-            indexCode(around: nil)
-            guard let start = cachedText?.ranges[first]?.location else { return }
+        private func expandCode(to full: DiffSelectableText) {
+            let first = cachedText?.paths.first
+            cachedText = full
+            guard let first, let start = full.ranges[first]?.location else { return }
             if let selection {
                 self.selection = DiffTextRange((selection.bounds.lowerBound + start) ..< (selection.bounds.upperBound + start))
             }
@@ -296,7 +295,10 @@
 
         func resetSelection(rowsChanged: Bool = true) {
             stopEdgeScroll()
-            cancelSelectAll()
+            indexing?.cancel()
+            indexing = nil
+            selectAllWhenReady = false
+            copyWhenReady = false
             if selection != nil {
                 menu.dismissMenu()
                 display.isActivated = false
@@ -354,7 +356,6 @@
         }
 
         func extend(_ command: UIKeyCommand) {
-            expandCode()
             guard let selection, let key = command.input else { return }
             let direction: UITextLayoutDirection
             switch key {
@@ -378,7 +379,7 @@
         }
 
         override func copy(_: Any?) {
-            if selectingAll != nil {
+            if selectAllWhenReady {
                 copyWhenReady = true
                 return
             }
@@ -387,23 +388,36 @@
         }
 
         override func selectAll(_: Any?) {
-            guard selectingAll == nil else { return }
-            guard let diff, code?.isComplete == false else {
+            guard code?.isComplete == false else {
                 selectIndexedText()
                 return
             }
+            selectAllWhenReady = true
+            startIndexing()
+        }
+
+        /// A press can use its small window immediately. A drag or keyboard action never waits for the full diff.
+        private func startIndexing() {
+            guard indexing == nil, let diff, cachedText?.isComplete == false else { return }
             let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
             let document = diff.document
             let rows = diff.rows
-            selectingAll = Task { [weak self] in
+            indexing = Task { [weak self] in
                 let full = await DiffSelectableText.full(document: document, rows: rows, visibleSections: visible)
                 guard let self, let full, !Task.isCancelled else { return }
-                let copyRequested = copyWhenReady
-                selectingAll = nil
-                cachedText = full
-                selectIndexedText()
-                if copyRequested {
-                    copy(nil)
+                indexing = nil
+                expandCode(to: full)
+                if selectAllWhenReady {
+                    let copyRequested = copyWhenReady
+                    selectIndexedText()
+                    if copyRequested {
+                        copy(nil)
+                    }
+                } else {
+                    if dragAnchor != nil {
+                        extendDrag(to: CGPoint(x: edgePoint.x, y: edgePoint.y + bounds.minY))
+                    }
+                    display.setNeedsSelectionUpdate()
                 }
             }
         }
@@ -413,14 +427,9 @@
             menu.reloadVisibleMenu()
         }
 
-        private func cancelSelectAll() {
-            selectingAll?.cancel()
-            selectingAll = nil
-            copyWhenReady = false
-        }
-
         private func setSelection(_ bounds: Range<Int>) {
-            cancelSelectAll()
+            selectAllWhenReady = false
+            copyWhenReady = false
             guard selection?.bounds != bounds else { return }
             selectedTextRange = DiffTextRange(bounds)
             display.setNeedsSelectionUpdate()
@@ -431,6 +440,9 @@
             set {
                 selection = newValue as? DiffTextRange
                 keyboardAnchor = nil
+                if selection != nil {
+                    startIndexing()
+                }
             }
         }
 
