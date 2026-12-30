@@ -60,15 +60,22 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { clipboard.string == "group " }, "Shift-right includes the first space after the word")
     }
 
-    func testIssue197ScrollingAndTappingACodeRow() {
+    func testIssue197ScrollingAndTappingACodeRow() throws {
         openDiff(.light)
         let first = app.cells["diff-line-4"]
-        let later = app.cells["diff-line-28"]
         XCTAssertTrue(first.isHittable)
-        app.tables.containing(.cell, identifier: first.identifier).firstMatch.swipeUp(velocity: .slow)
-        XCTAssertTrue(waitFor { !first.isHittable && later.isHittable }, "Scrolling reaches a different group of rows")
+        let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
+        let finger = table.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.65))
+        let end = finger.withOffset(CGVector(dx: 0, dy: -first.frame.height * 15))
+        finger.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitFor { !first.isHittable }, "Scrolling moves the first row off screen")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
-        app.waitForStill(later)
+        // A fling can leave different rows visible on the two devices. Tap one in the middle of the viewport.
+        let code = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diff-line-"))
+        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
+        let later = try XCTUnwrap(code.allElementsBoundByIndex.first { row in
+            abs(row.frame.midY - viewport.midY) < viewport.height / 8 && row.isHittable
+        })
         later.tap()
         XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "A tap opens the comment box")
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
