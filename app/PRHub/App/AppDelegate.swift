@@ -13,6 +13,9 @@
             didFinishLaunchingWithOptions _: [UIApplication.LaunchOptionsKey: Any]? = nil
         ) -> Bool {
             #if DEBUG
+                if Self.isFixtureLaunch, ProcessInfo.processInfo.arguments.contains("-PRHubDisableUIKitAnimations") {
+                    UIView.setAnimationsEnabled(false)
+                }
                 if PRHubUITestResources.isAskReminderProof, let environment = PRHubApp.screenshotEnvironment {
                     UNUserNotificationCenter.current().delegate = environment.notificationDelegate
                     return true

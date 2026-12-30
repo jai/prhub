@@ -131,7 +131,7 @@ final class PRKitPRPageUITests: PRHubUITestCase {
 
     /// A long press on Open in GitHub offers the PR's link, to copy or to share.
     func testALongPressOnOpenInGitHubOffersThePRsLink() throws {
-        launch([])
+        launch(["-PRHubDisableUIKitAnimations"])
         openCheckout()
         let open = app.descendants(matching: .any)["open-in-github"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5))
