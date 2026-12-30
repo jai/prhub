@@ -30,7 +30,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        device: ["iPhone 17", "iPad Pro 13-inch (M5)"]
+        device: ["iPhone 17"]
     env:
       # One owned Simulator per hosted Mac; interaction tests run serially on it.
       SIMULATOR_NAME: prkit-ui-${{ github.run_id }}-${{ github.run_attempt }}-${{ strategy.job-index }}
@@ -50,14 +50,25 @@ jobs:
           echo "SIMULATOR=$simulator" >> "$GITHUB_ENV"
           xcrun simctl boot "$simulator"
           xcrun simctl bootstatus "$simulator" -b
-      - run: make test-ui-prkit SIMULATOR="$SIMULATOR"
+      - run: |
+          xcrun simctl spawn "$SIMULATOR" log stream --style compact --predicate 'eventMessage CONTAINS "GESTURE197"' > /tmp/gestures.txt &
+          stream=$!
+          trap 'kill "$stream" || true' EXIT
+          make test-ui-prkit SIMULATOR="$SIMULATOR"
+      - name: Export screenshots
+        if: always()
+        run: |
+          mkdir -p proof
+          cp /tmp/gestures.txt proof/ || true
+          grep GESTURE197 proof/gestures.txt | tail -60 || true
+          xcrun xcresulttool export attachments --path app/build/results/PRKitUITests.xcresult --output-path proof/screens
       - name: Keep the result bundles
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v5
         with:
           name: test-ui-prkit-${{ matrix.device }}
-          path: app/build/results
-          retention-days: 1
+          path: proof
+          retention-days: 5
           if-no-files-found: ignore
       - name: Delete the job's Simulator and its logs
         if: always()

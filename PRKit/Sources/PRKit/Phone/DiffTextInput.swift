@@ -67,6 +67,11 @@
             interaction.textInput = self
             interaction.delegate = self
             addInteraction(interaction)
+            NSLog("GESTURE197 install %@", String(describing: interaction.gesturesForFailureRequirements.map { type(of: $0) }))
+            for gesture in interaction.gesturesForFailureRequirements {
+                gesture.addTarget(self, action: #selector(trace(_:)))
+            }
+            panGestureRecognizer.addTarget(self, action: #selector(trace(_:)))
             // A held press belongs to text selection. A swipe moves past the press tolerance before the hold
             // begins, so the scroll views can pan immediately. Keep single taps and the edge swipe independent.
             for gesture in interaction.gesturesForFailureRequirements where gesture is UILongPressGestureRecognizer {
@@ -74,6 +79,11 @@
                 container.panGestureRecognizer.require(toFail: gesture)
                 container.sidewaysDrag.pan.require(toFail: gesture)
             }
+        }
+
+        @objc private func trace(_ gesture: UIGestureRecognizer) {
+            guard gesture.state != .changed else { return }
+            NSLog("GESTURE197 recognizer %@ state %ld", String(describing: type(of: gesture)), gesture.state.rawValue)
         }
 
         var code: DiffSelectableText? {
@@ -100,6 +110,7 @@
         }
 
         func interactionShouldBegin(_: UITextInteraction, at point: CGPoint) -> Bool {
+            NSLog("GESTURE197 should begin %@, origin %@", NSStringFromCGPoint(point), NSStringFromCGPoint(bounds.origin))
             guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
                   let cell = cellForRow(at: path) as? DiffLineCell,
                   cell.label.convert(cell.label.bounds, to: self).contains(point),
@@ -108,11 +119,13 @@
                 return false
             }
             let kind = diff.document.lines[line].kind
+            NSLog("GESTURE197 code hit %ld", line)
             return kind == .added || kind == .removed || kind == .context
         }
 
         func interactionWillBegin(_: UITextInteraction) {
-            becomeFirstResponder()
+            let focused = becomeFirstResponder()
+            NSLog("GESTURE197 will begin focus %ld", focused ? 1 : 0)
         }
 
         override var canBecomeFirstResponder: Bool {
@@ -190,6 +203,7 @@
             get { selection }
             set {
                 selection = newValue as? DiffTextRange
+                NSLog("GESTURE197 selected %@ focus %ld", String(describing: selection?.bounds), isFirstResponder ? 1 : 0)
                 keyboardAnchor = nil
             }
         }
