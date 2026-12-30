@@ -164,21 +164,10 @@ struct PRDiffPage: View {
     private var diffTable: some View {
         GeometryReader { proxy in
             table(in: proxy)
-            #if os(iOS)
-            // The table runs behind the clock. Its inset keeps the pinned header below it.
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(.bar)
-                    .frame(height: proxy.safeAreaInsets.top)
-                    .allowsHitTesting(false)
-            }
-            .ignoresSafeArea(.container, edges: extendsBelowBars ? .bottom : [])
-            #endif
-            .diffExtendsUnderBars()
         }
     }
 
-    private func table(in proxy: GeometryProxy) -> DiffTableView {
+    private func table(in proxy: GeometryProxy) -> some View {
         let table = DiffTableView(
             document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
             composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
@@ -188,6 +177,15 @@ struct PRDiffPage: View {
             var phoneTable = table
             phoneTable.bottomInset = extendsBelowBars ? proxy.safeAreaInsets.bottom : 0
             return phoneTable
+                .overlay(alignment: .top) {
+                    // The table runs behind the clock. Its inset keeps the pinned header below it.
+                    Rectangle()
+                        .fill(.bar)
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .allowsHitTesting(false)
+                }
+                .ignoresSafeArea(.container, edges: extendsBelowBars ? .bottom : [])
+                .diffExtendsUnderBars()
         #else
             return table
         #endif
