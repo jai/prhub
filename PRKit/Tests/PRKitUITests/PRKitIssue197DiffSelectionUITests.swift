@@ -159,7 +159,9 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let first = app.cells["diff-line-4"]
         XCTAssertTrue(first.isHittable)
         let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
-        let finger = table.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.65))
+        // A swipe can start on the line numbers, outside the selectable code.
+        let gutter = table.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.65))
+        let finger = gutter.withOffset(CGVector(dx: 28, dy: 0))
         let end = finger.withOffset(CGVector(dx: 0, dy: -first.frame.height * 15))
         finger.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
         XCTAssertTrue(waitFor { !first.isHittable }, "Scrolling moves the first row off screen")
@@ -176,6 +178,13 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         recordScreenshot("issue-197-draft")
         type("Draft", into: field)
         XCTAssertTrue(waitFor { field.value as? String == "Draft" })
+
+        // With the draft open, a swipe on the code above the keyboard must still scroll.
+        app.waitForStill(table)
+        let start = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.27))
+        let endOfSwipe = start.withOffset(CGVector(dx: 0, dy: 90))
+        start.press(forDuration: 0.05, thenDragTo: endOfSwipe, withVelocity: .fast, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitFor { first.isHittable }, "Scrolling back with the composer open reveals the first row")
     }
 
     private func copyAcrossRows(_ appearance: XCUIDevice.Appearance, pointer: Bool = false) {
