@@ -572,11 +572,16 @@ async function changeRequestCheckRoute(
     if (!isStaleFailure(body, stored.uploaded, Date.now())) {
       try {
         const result = readCachedChangeRequestCheck(body);
-        await prIndex(env).changeRequestCheckFinished(
-          prId(repo, number),
-          checkKey,
-          summaryOfCheckResult(result),
-        );
+        try {
+          await prIndex(env).changeRequestCheckFinished(
+            prId(repo, number),
+            checkKey,
+            summaryOfCheckResult(result),
+          );
+        } catch {
+          // The list can catch up on the next read. The detail response still has the corrected verdict.
+          console.warn("Could not update the change request summary in the PR index.");
+        }
         return Response.json(result);
       } catch {
         // Return the stored JSON as-is; failures carry `{ error }`.

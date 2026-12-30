@@ -349,7 +349,8 @@ const CachedChangeRequestCheckSchema = ChangeRequestCheckAnswerSchema.loose().ex
 
 export function readCachedChangeRequestCheck(body: string) {
   const cached = CachedChangeRequestCheckSchema.parse(JSON.parse(body));
-  return { ...cached, verdict: verdictOf(cached.items) };
+  const verdict = verdictOf(cached.items);
+  return { ...cached, verdict, summary: summaryFor(cached.summary, verdict) };
 }
 
 const DEFAULT_SUMMARIES: Record<ChangeRequestVerdict, string> = {
@@ -358,6 +359,13 @@ const DEFAULT_SUMMARIES: Record<ChangeRequestVerdict, string> = {
   not_addressed: "One or more requested changes remain unaddressed.",
   unclear: "Could not determine whether the requested changes were addressed.",
 };
+
+function summaryFor(summary: string, verdict: ChangeRequestVerdict): string {
+  const text = summary.trim();
+  return !text || Object.values(DEFAULT_SUMMARIES).includes(text)
+    ? DEFAULT_SUMMARIES[verdict]
+    : text;
+}
 
 /** Cleans and bounds model output into a reliable structured verdict and per-point breakdown. */
 export function normalizeChangeRequestAnswer(
@@ -378,7 +386,7 @@ export function normalizeChangeRequestAnswer(
     if (different) items[items.length - 1] = different;
   }
   const verdict = verdictOf(items);
-  return { verdict, summary: answer.summary.trim() || DEFAULT_SUMMARIES[verdict], items };
+  return { verdict, summary: summaryFor(answer.summary, verdict), items };
 }
 
 // --- Diff filtering, file prioritization, and REST thread reply merging ---------------------------------------------

@@ -168,7 +168,9 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
 
     private static func verdict(for items: [Item]) -> PRChangeRequestVerdict {
         guard !items.isEmpty else { return .unclear }
-        if items.allSatisfy({ $0.status == .fixed }) { return .addressed }
+        if items.allSatisfy({ $0.status == .fixed }) {
+            return .addressed
+        }
         return items.contains { $0.status == .fixed } ? .partlyFixed : .notAddressed
     }
 

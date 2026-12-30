@@ -228,11 +228,15 @@ struct PRChangeRequestCard: View {
             HStack(spacing: Space.sm) {
                 label.fixedSize()
                 Spacer(minLength: Space.sm)
-                if trailing != nil { value.fixedSize() }
+                if trailing != nil {
+                    value.fixedSize()
+                }
             }
             VStack(alignment: .leading, spacing: Space.xs) {
                 label
-                if trailing != nil { value }
+                if trailing != nil {
+                    value
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
