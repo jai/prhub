@@ -14,7 +14,31 @@
         "identifier": "546B1512DF00B467DEEDD147",
         "name": "PRKitUITests"
       },
-      "parallelizable": false
+      "parallelizable": false,
+      "selectedTests": [
+        "PRKitLabelsUITests/testIssue208Labels01()",
+        "PRKitLabelsUITests/testIssue208Labels02()",
+        "PRKitLabelsUITests/testIssue208Labels03()",
+        "PRKitLabelsUITests/testIssue208Labels04()",
+        "PRKitLabelsUITests/testIssue208Labels05()",
+        "PRKitLabelsUITests/testIssue208Labels06()",
+        "PRKitLabelsUITests/testIssue208Labels07()",
+        "PRKitLabelsUITests/testIssue208Labels08()",
+        "PRKitLabelsUITests/testIssue208Labels09()",
+        "PRKitLabelsUITests/testIssue208Labels10()",
+        "PRKitLabelsUITests/testIssue208Labels11()",
+        "PRKitLabelsUITests/testIssue208Labels12()",
+        "PRKitLabelsUITests/testIssue208Labels13()",
+        "PRKitLabelsUITests/testIssue208Labels14()",
+        "PRKitLabelsUITests/testIssue208Labels15()",
+        "PRKitLabelsUITests/testIssue208Labels16()",
+        "PRKitLabelsUITests/testIssue208Labels17()",
+        "PRKitLabelsUITests/testIssue208Labels18()",
+        "PRKitLabelsUITests/testIssue208Labels19()",
+        "PRKitLabelsUITests/testIssue208Labels20()",
+        "PRKitIssue200OverflowUITests/testIssue200LargeTextInLandscapeDiff()",
+        "PRKitPRPageUITests/testALongPressOnOpenInGitHubOffersThePRsLink()"
+      ]
     }
   ],
   "version": 1

@@ -42,7 +42,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
         var arguments = ["-PRHubPaired", "-prhubAlertsDeclined", "YES"]
         if largeText {
-            arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+            arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL", "-PRHubTraceAnimations"]
         }
         app.launch(arguments, appearance: .light)
         app.openPR("Show a retry button when checkout fails")
@@ -58,7 +58,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 10))
         XCTAssertTrue(app.reveal(request))
-        request.tap()
+        traceIssue208("request") { request.tap() }
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         app.waitForStill(keyboard)
@@ -83,11 +83,11 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         let draft = lines.joined(separator: "\n")
         UIPasteboard.general.string = draft
         defer { UIPasteboard.general.string = nil }
-        field.press(forDuration: 0.8)
+        traceIssue208("press") { field.press(forDuration: 0.8) }
         let paste = app.menuItems["Paste"].firstMatch
         let pasteButton = app.buttons["Paste"].firstMatch
         XCTAssertTrue(waitFor { paste.exists || pasteButton.exists }, "The edit menu offers Paste")
-        (paste.exists ? paste : pasteButton).tap()
+        traceIssue208("paste") { (paste.exists ? paste : pasteButton).tap() }
         XCTAssertTrue(waitFor { field.value as? String == draft })
         _ = waitFor { send.frame.maxY <= keyboard.frame.minY && send.isHittable }
         app.waitForStill(send)

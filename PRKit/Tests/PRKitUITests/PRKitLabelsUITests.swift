@@ -18,6 +18,106 @@ final class PRKitLabelsUITests: PRHubUITestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
+    func testIssue208Labels01() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels02() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels03() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels04() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels05() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels06() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels07() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels08() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels09() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels10() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels11() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels12() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels13() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels14() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels15() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels16() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels17() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels18() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels19() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
+    func testIssue208Labels20() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad label repetitions")
+        testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()
+    }
+
     func testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage() {
         app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
         app.openPR(checkout)
@@ -150,7 +250,9 @@ final class PRKitLabelsUITests: PRHubUITestCase {
     private func closeTheList() {
         let close = app.buttons["pr-labels-close"].firstMatch
         let bar = app.navigationBars.firstMatch
-        let place = "Close at \(close.frame), hittable \(close.isHittable); the nav bar at \(bar.frame)"
+        let frame = close.frame
+        print("Issue 208 Close before hit test", frame)
+        let place = "Close at \(frame), hittable \(close.isHittable); the nav bar at \(bar.frame)"
         XCTAssertTrue(close.isHittable, place)
         XCTAssertGreaterThanOrEqual(close.frame.width, 44, "a finger's width. \(place)")
         XCTAssertGreaterThanOrEqual(close.frame.height, 44, "a finger's height. \(place)")
