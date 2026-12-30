@@ -6,7 +6,7 @@ import XCTest
 ///
 /// `PRHubMacUITests.xctestplan` captures screenshots, not a screen recording. On the hosted Mac (a VM), XCTest's
 /// recording copies every frame through the paravirtual GPU, and WindowServer deadlocked in that driver while the
-/// Settings window opened: each app then waits on WindowServer until the 2-minute allowance stops the test
+/// Settings window opened: each app then waits on WindowServer until the test allowance stops the test
 /// (release run 48541113652, attempt 1, 2026-12-10).
 @MainActor
 class PRHubMacUITestCase: XCTestCase {
@@ -47,6 +47,8 @@ final class PRHubMacApplication: XCUIApplication {
             return
         }
         super.launch()
+        // The host monitor needs this even if the runner times out before tearDown.
+        FileHandle.standardError.write(Data("PRHub UI fixture launched\n".utf8))
     }
 
     /// The first token AppKit reads as a document to open, pairing each `-name` with the token after it.
