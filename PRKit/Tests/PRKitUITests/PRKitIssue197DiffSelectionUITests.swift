@@ -301,6 +301,19 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { first.isHittable || first.frame.minY > before }, "A draft leaves the table scrollable")
     }
 
+    func testIssue197ScrollFromFileHeader() {
+        openDiff(.light)
+        let first = app.cells["diff-line-4"]
+        let header = app.buttons["file-header-0"]
+        XCTAssertTrue(header.isHittable)
+        let start = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: -header.frame.height * 1.5))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitFor { !first.isHittable }, "A swipe on the pinned file header must scroll the code")
+        XCTAssertTrue(header.isHittable)
+        XCTAssertFalse(app.menuItems["Copy"].exists)
+    }
+
     func testIssue197ScrollFromHunkHeader() {
         openDiff(.light)
         let first = app.cells["diff-line-4"]
