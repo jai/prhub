@@ -124,9 +124,9 @@
             return DiffTextPosition(row.offset(at: point))
         }
 
-        private func distance(to path: IndexPath, y: CGFloat) -> CGFloat {
+        private func distance(to path: IndexPath, y coordinate: CGFloat) -> CGFloat {
             let rect = rectForRow(at: path)
-            return max(0, rect.minY - y, y - rect.maxY)
+            return max(0, rect.minY - coordinate, coordinate - rect.maxY)
         }
 
         func verticalPosition(from offset: Int, rows: Int) -> UITextPosition? {
@@ -134,8 +134,8 @@
             let path = code.paths[index]
             guard let current = geometry(at: path) else { return nil }
             let caret = current.caret(at: offset)
-            let y = caret.midY + CGFloat(rows) * caret.height
-            let point = CGPoint(x: caret.minX, y: y)
+            let targetY = caret.midY + CGFloat(rows) * caret.height
+            let point = CGPoint(x: caret.minX, y: targetY)
             if rectForRow(at: path).contains(point) {
                 return DiffTextPosition(current.offset(at: point))
             }
