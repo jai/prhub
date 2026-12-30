@@ -29,6 +29,29 @@
         }
     }
 
+    // The containing scroll view can receive hardware keys without asking for an onscreen keyboard.
+    extension DiffTableContainer {
+        override var canBecomeFirstResponder: Bool {
+            table.selectedTextRange != nil
+        }
+
+        override var keyCommands: [UIKeyCommand]? {
+            table.selectionCommands
+        }
+
+        @objc func extendSelection(_ command: UIKeyCommand) {
+            table.extend(command)
+        }
+
+        override func copy(_ sender: Any?) {
+            table.copy(sender)
+        }
+
+        override func selectAll(_ sender: Any?) {
+            table.selectAll(sender)
+        }
+    }
+
     /// One read-only input for the whole diff. UIKit draws the selection and presents the edit menu.
     /// Its positions survive reuse because they refer to the source, never to a cell.
     final class DiffTextTable: UITableView, UITextInput, UITextSelectionDisplayInteractionDelegate,

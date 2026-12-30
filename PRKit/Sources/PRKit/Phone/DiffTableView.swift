@@ -107,26 +107,6 @@
             fatalError("not used from a storyboard")
         }
 
-        override var canBecomeFirstResponder: Bool {
-            table.selectedTextRange != nil
-        }
-
-        override var keyCommands: [UIKeyCommand]? {
-            table.selectionCommands
-        }
-
-        @objc func extendSelection(_ command: UIKeyCommand) {
-            table.extend(command)
-        }
-
-        override func copy(_ sender: Any?) {
-            table.copy(sender)
-        }
-
-        override func selectAll(_ sender: Any?) {
-            table.selectAll(sender)
-        }
-
         /// After a post or a sync: the new threads, or the new diff, fade in, with the scroll position kept.
         func update(document: DiffDocument, rows: DiffRows) {
             guard rows.stamp != self.rows.stamp else {
