@@ -130,15 +130,15 @@ final class PRKitPRPageUITests: PRHubUITestCase {
     }
 
     /// A long press on Open in GitHub offers the PR's link, to copy or to share.
-    func testALongPressOnOpenInGitHubOffersThePRsLink() throws {
+    func testALongPressOnOpenInGitHubOffersThePRsLink() {
         launch([])
         openCheckout()
         let open = app.descendants(matching: .any)["open-in-github"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5))
+        let copy = app.buttons["pr-link-copy"]
         open.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["pr-link-copy"].waitForExistence(timeout: 5))
-        try picture("open-in-github-menu")
-        app.buttons["pr-link-copy"].tap()
+        copy.tap()
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "Copy closes the menu")
         XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5), "still on the PR, not in a browser")
     }
 
