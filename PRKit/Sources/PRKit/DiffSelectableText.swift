@@ -24,7 +24,7 @@ struct DiffSelectableText {
             var indices = file.indices
             if let window {
                 guard section == window.section else { continue }
-                indices = max(0, window.row - 128) ..< min(file.count, window.row + 128)
+                indices = max(0, window.item - 128) ..< min(file.count, window.item + 128)
             }
             for index in indices {
                 let row = file[index]
