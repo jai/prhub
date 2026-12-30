@@ -450,7 +450,7 @@ public struct InlineComposer: View {
     }
 
     #if os(iOS)
-        /// SwiftUI sets correction and capitalization, but only UIKit exposes smart punctuation.
+        /// SwiftUI sets correction and capitalization, but only UIKit exposes smart punctuation and spacing.
         /// Find the text view inside this field's bounds, even when another composer is on screen.
         private struct ReviewInputTraits: UIViewRepresentable {
             func makeUIView(context _: Context) -> Anchor {
@@ -484,11 +484,15 @@ public struct InlineComposer: View {
                             parent = view.superview
                         }
                     }
-                    guard let editor, editor.smartQuotesType != .no || editor.smartDashesType != .no || editor.spellCheckingType != .yes else {
+                    guard let editor,
+                          editor.smartQuotesType != .no || editor.smartDashesType != .no ||
+                          editor.smartInsertDeleteType != .no || editor.spellCheckingType != .yes
+                    else {
                         return
                     }
                     editor.smartQuotesType = .no
                     editor.smartDashesType = .no
+                    editor.smartInsertDeleteType = .no
                     editor.spellCheckingType = .yes
                     if editor.isFirstResponder {
                         editor.reloadInputViews()
