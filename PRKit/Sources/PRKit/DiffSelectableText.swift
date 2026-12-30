@@ -7,15 +7,27 @@ struct DiffSelectableText {
     let string: NSString
     let ranges: [IndexPath: NSRange]
     let paths: [IndexPath]
+    let isComplete: Bool
 
-    init(document: DiffDocument, rows: DiffRows, visibleSections: [Int]) {
+    /// A press needs only the nearby code. Expand this window when a drag leaves it or Select All needs every row.
+    init(document: DiffDocument, rows: DiffRows, visibleSections: [Int], around focus: IndexPath? = nil) {
         var text = ""
         var ranges: [IndexPath: NSRange] = [:]
         var paths: [IndexPath] = []
         var offset = 0
         var previous: Int?
+        let total = visibleSections.reduce(0) { $0 + rows.files[$1].rows.count }
+        let window = total > 256 ? focus : nil
+        isComplete = window == nil
         for section in visibleSections {
-            for (index, row) in rows.files[section].rows.enumerated() {
+            let file = rows.files[section].rows
+            var indices = file.indices
+            if let window {
+                guard section == window.section else { continue }
+                indices = max(0, window.row - 128) ..< min(file.count, window.row + 128)
+            }
+            for index in indices {
+                let row = file[index]
                 guard let line = row.codeLine else { continue }
                 let source = document.lines[line]
                 switch source.kind {

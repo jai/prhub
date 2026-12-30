@@ -8,6 +8,7 @@
         static let identifier = "line"
         let label = UILabel()
         var selectionGeometry: DiffTextGeometry?
+        lazy var selectionView = DiffTextGeometry.makeView()
         let sign = UILabel()
         let oldNumber = UILabel()
         let newNumber = UILabel()

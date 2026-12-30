@@ -38,12 +38,14 @@
         var onContent: (() -> Void)?
         var onContentSize: (() -> Void)?
         private var cachedText: DiffSelectableText?
+        var hasCodeIndex: Bool { cachedText != nil }
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
         private var handleOffset = CGPoint.zero
         private var pointerOrigin = CGPoint.zero
         private weak var pointerTouch: UITouch?
+        private var selectionGestures: [UIGestureRecognizer] = []
 
         var handlesPointerClick: Bool {
             pointerTouch != nil
@@ -53,7 +55,8 @@
         private var movingStart = false
         private var selection: DiffTextRange?
         private var keyboardAnchor: Int?
-        private var selectionViewport = CGRect.null
+        private var firstVisible: IndexPath?
+        private var lastVisible: IndexPath?
 
         override var contentSize: CGSize {
             didSet {
@@ -65,9 +68,13 @@
 
         override func layoutSubviews() {
             super.layoutSubviews()
-            if selection?.isEmpty == false, bounds != selectionViewport {
-                selectionViewport = bounds
-                display.setNeedsSelectionUpdate()
+            if selection?.isEmpty == false {
+                let paths = indexPathsForVisibleRows
+                if firstVisible != paths?.first || lastVisible != paths?.last {
+                    firstVisible = paths?.first
+                    lastVisible = paths?.last
+                    display.setNeedsSelectionUpdate()
+                }
             }
             if !visibleCells.isEmpty {
                 onContent?()
@@ -89,15 +96,16 @@
             let singleClick = UITapGestureRecognizer(target: self, action: #selector(comment(_:)))
             singleClick.allowedTouchTypes = pointer.allowedTouchTypes
             singleClick.require(toFail: doubleClick)
-            for click in [singleClick, doubleClick] {
-                click.delegate = self
-                addGestureRecognizer(click)
-            }
-
-            handlePan.allowedTouchTypes = hold.allowedTouchTypes
-            for gesture in [hold, pointer, handlePan] {
+            handlePan.allowedTouchTypes = hold.allowedTouchTypes + pointer.allowedTouchTypes
+            handlePan.allowedScrollTypesMask = []
+            handlePan.maximumNumberOfTouches = 1
+            pointer.require(toFail: handlePan)
+            selectionGestures = [hold, pointer, handlePan, singleClick, doubleClick]
+            for gesture in selectionGestures {
                 gesture.delegate = self
                 addGestureRecognizer(gesture)
+            }
+            for gesture in [hold, pointer, handlePan] {
                 panGestureRecognizer.require(toFail: gesture)
                 container.panGestureRecognizer.require(toFail: gesture)
                 container.sidewaysDrag.pan.require(toFail: gesture)
@@ -108,15 +116,18 @@
         func gestureRecognizer(
             _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
         ) -> Bool {
-            guard let tap = gesture as? UITapGestureRecognizer, tap.numberOfTapsRequired == 1 else { return false }
+            guard selectionGestures.contains(gesture), let tap = gesture as? UITapGestureRecognizer,
+                  tap.numberOfTapsRequired == 1
+            else { return false }
             return other is UITapGestureRecognizer || other is UILongPressGestureRecognizer
         }
 
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard selectionGestures.contains(gesture) else { return true }
+            if pointerTouch !== touch {
+                pointerTouch = nil
+            }
             if gesture !== handlePan {
-                if touch.type == .direct {
-                    pointerTouch = nil
-                }
                 pointerOrigin = touch.location(in: self)
                 if gesture is UITapGestureRecognizer {
                     // UITableView normally selects on the first click, before UIKit can recognize the second.
@@ -146,6 +157,7 @@
             let point = gesture.location(in: self)
             switch gesture.state {
             case .began:
+                pointerTouch = nil
                 let origin = gesture is UIPanGestureRecognizer ? pointerOrigin : point
                 guard let position = closestPosition(to: origin) as? DiffTextPosition else { return }
                 let anchor = gesture is UIPanGestureRecognizer
@@ -153,7 +165,7 @@
                 dragAnchor = anchor
                 beginSelection(anchor)
             case .changed, .ended:
-                guard let anchor = dragAnchor, let position = closestPosition(to: point) as? DiffTextPosition else { return }
+                guard let position = closestPosition(to: point) as? DiffTextPosition, let anchor = dragAnchor else { return }
                 let target = position.offset
                 if target < anchor.lowerBound {
                     setSelection(target ..< anchor.upperBound)
@@ -173,13 +185,20 @@
         }
 
         @objc private func comment(_: UITapGestureRecognizer) {
+            pointerTouch = nil
             guard let path = indexPathForRow(at: pointerOrigin) else { return }
             diff?.tableView(self, didSelectRowAt: path)
         }
 
         @objc private func selectWord(_ gesture: UITapGestureRecognizer) {
+            pointerTouch = nil
             guard let position = closestPosition(to: gesture.location(in: self)) as? DiffTextPosition else { return }
-            beginSelection(word(at: position))
+            let word = word(at: position)
+            guard !word.isEmpty else {
+                resetSelection(rowsChanged: false)
+                return
+            }
+            beginSelection(word)
         }
 
         private func beginSelection(_ anchor: Range<Int>) {
@@ -205,14 +224,16 @@
         @objc private func moveHandle(_ gesture: UIPanGestureRecognizer) {
             guard let selection else { return }
             if gesture.state == .began {
+                pointerTouch = nil
                 menu.dismissMenu()
                 let edge = movingStart ? selection.bounds.upperBound : selection.bounds.lowerBound
                 dragAnchor = edge ..< edge
             }
-            guard let anchor = dragAnchor?.lowerBound else { return }
             let point = gesture.location(in: self)
             let target = CGPoint(x: point.x + handleOffset.x, y: point.y + handleOffset.y)
-            if let position = closestPosition(to: target) as? DiffTextPosition, position.offset != anchor {
+            if let position = closestPosition(to: target) as? DiffTextPosition,
+               let anchor = dragAnchor?.lowerBound, position.offset != anchor
+            {
                 setSelection(min(anchor, position.offset) ..< max(anchor, position.offset))
             }
             if gesture.state == .ended || gesture.state == .cancelled {
@@ -224,11 +245,13 @@
         func editMenuInteraction(
             _: UIEditMenuInteraction, menuFor _: UIEditMenuConfiguration, suggestedActions _: [UIMenuElement]
         ) -> UIMenu? {
-            let copy = UIAction(title: "Copy") { [weak self] _ in self?.copy(nil) }
-            if selection?.bounds == 0 ..< length {
+            let copy = UIAction(title: String(localized: "Copy", comment: "Copy selected diff code")) { [weak self] _ in self?.copy(nil) }
+            if code?.isComplete == true, selection?.bounds == 0 ..< length {
                 return UIMenu(children: [copy])
             }
-            let all = UIAction(title: "Select All", attributes: .keepsMenuPresented) { [weak self] _ in
+            let all = UIAction(
+                title: String(localized: "Select All", comment: "Select all visible diff code"), attributes: .keepsMenuPresented
+            ) { [weak self] _ in
                 self?.selectAll(nil)
             }
             return UIMenu(children: [copy, all])
@@ -243,18 +266,47 @@
         }
 
         private func showMenu() {
-            guard let selection, !selection.isEmpty else { return }
+            guard let selection, !selection.isEmpty else {
+                resetSelection(rowsChanged: false)
+                return
+            }
             let rect = firstRect(for: selection)
             let configuration = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY))
             menu.presentEditMenu(with: configuration)
         }
 
         var code: DiffSelectableText? {
-            if cachedText == nil, let diff {
-                let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
-                cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible)
-            }
+            if cachedText == nil { indexCode(around: nil) }
             return cachedText
+        }
+
+        func prepareCode(at path: IndexPath) {
+            guard cachedText?.isComplete != true, cachedText?.ranges[path] == nil else { return }
+            if selection == nil {
+                indexCode(around: path)
+            } else {
+                expandCode()
+            }
+        }
+
+        private func indexCode(around focus: IndexPath?) {
+            guard let diff else { return }
+            let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
+            cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible, around: focus)
+        }
+
+        /// The local window and the full index share the same row order. Shift the active endpoints once.
+        private func expandCode() {
+            guard let old = cachedText, !old.isComplete, let first = old.paths.first else { return }
+            indexCode(around: nil)
+            guard let start = cachedText?.ranges[first]?.location else { return }
+            if let selection {
+                self.selection = DiffTextRange((selection.bounds.lowerBound + start) ..< (selection.bounds.upperBound + start))
+            }
+            if let anchor = dragAnchor {
+                dragAnchor = (anchor.lowerBound + start) ..< (anchor.upperBound + start)
+            }
+            if let keyboardAnchor { self.keyboardAnchor = keyboardAnchor + start }
         }
 
         func resetSelection(rowsChanged: Bool = true) {
@@ -268,6 +320,8 @@
                 _ = diff.resignFirstResponder()
             }
             selection = nil
+            firstVisible = nil
+            lastVisible = nil
             keyboardAnchor = nil
             if rowsChanged {
                 cachedText = nil
@@ -278,7 +332,8 @@
         }
 
         override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-            guard gesture.delegate === self else { return super.gestureRecognizerShouldBegin(gesture) }
+            // UIScrollView is also the delegate of its own pan. Only gate the recognizers installed above.
+            guard selectionGestures.contains(gesture) else { return super.gestureRecognizerShouldBegin(gesture) }
             if gesture === handlePan {
                 return true
             }
@@ -313,6 +368,7 @@
         }
 
         func extend(_ command: UIKeyCommand) {
+            expandCode()
             guard let selection, let key = command.input else { return }
             let direction: UITextLayoutDirection
             switch key {
@@ -341,6 +397,7 @@
         }
 
         override func selectAll(_: Any?) {
+            expandCode()
             setSelection(0 ..< length)
             menu.reloadVisibleMenu()
         }

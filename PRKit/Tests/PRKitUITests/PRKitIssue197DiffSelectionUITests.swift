@@ -4,8 +4,8 @@ import XCTest
 @MainActor
 final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
     private var column: CGFloat {
-        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        return ("M" as NSString).size(withAttributes: [.font: font]).width
+        // The diff sign occupies one monospaced column, rounded up to a whole point.
+        app.cells["diff-line-5"].staticTexts["+"].frame.width
     }
 
     func testIssue197PointerDragOnIPad() throws {
@@ -36,6 +36,49 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5))
     }
 
+    func testIssue197PointerCanClickTheGutterAfterSelection() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
+        openDiff(.light)
+        let row = app.cells["diff-line-5"]
+        let code = row.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        start.withOffset(CGVector(dx: 4 * column, dy: 0)).doubleClick()
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5))
+        let number = row.staticTexts["Line 2"]
+        number.click()
+        XCTAssertTrue(waitFor { !app.menuItems["Copy"].exists })
+        number.click()
+        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5))
+    }
+
+    func testIssue197EmptyPointerSelectionReleasesFocus() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
+        openDiff(.light)
+        let blank = app.cells["diff-line-8"]
+        blank.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).doubleClick()
+        XCTAssertFalse(app.menuItems["Copy"].exists)
+        app.windows.firstMatch.typeKey("a", modifierFlags: [.command])
+        app.cells["diff-line-5"].tap()
+        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5))
+    }
+
+    func testIssue197PointerMovesTheTrailingHandle() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
+        openDiff(.light)
+        let row = app.cells["diff-line-5"]
+        let code = row.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let line = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        line.withOffset(CGVector(dx: 4 * column, dy: 0)).doubleClick()
+        let copy = app.menuItems["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let handle = line.withOffset(CGVector(dx: 7 * column, dy: row.frame.height * 0.8))
+        let end = line.withOffset(CGVector(dx: 19 * column, dy: 0))
+        handle.click(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        copy.tap()
+        checkClipboard("group  = \"deploy\"")
+    }
+
     func testIssue197AdjustBothHandlesAndCopy() {
         openDiff(.light)
         let group = app.cells["diff-line-5"]
@@ -63,6 +106,15 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { first.isHittable && first.frame.minY >= header.frame.maxY - 1 })
         app.waitForStill(group)
         recordScreenshot("issue-197-returned")
+        let screenshot = XCUIScreen.main.screenshot().image
+        let frame = word.frame
+        let x = frame.minX + 2 * column
+        let top = CGRect(x: x - column, y: frame.minY - height, width: 2 * column, height: height)
+        let middle = CGRect(x: x + column, y: frame.minY, width: 3 * column, height: height)
+        let bottom = top.offsetBy(dx: 5 * column, dy: 2 * height)
+        for region in [top, middle, bottom] {
+            XCTAssertTrue(hasSelectionTint(in: region, screenshot: screenshot), "Selection is visible above reused rows")
+        }
         let left = start.withOffset(CGVector(dx: 0, dy: -height * 0.8))
         let before = left.withOffset(CGVector(dx: -3 * column, dy: -height))
         left.press(forDuration: 0.05, thenDragTo: before, withVelocity: .slow, thenHoldForDuration: 0.3)
@@ -159,7 +211,10 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let first = app.cells["diff-line-4"]
         XCTAssertTrue(first.isHittable)
         let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
-        let finger = table.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.65))
+        // A swipe can start on the line numbers, outside the selectable code.
+        let gutter = table.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.65))
+        let number = first.staticTexts["Line 1"].frame
+        let finger = gutter.withOffset(CGVector(dx: number.midX - table.frame.minX, dy: 0))
         let end = finger.withOffset(CGVector(dx: 0, dy: -first.frame.height * 15))
         finger.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
         XCTAssertTrue(waitFor { !first.isHittable }, "Scrolling moves the first row off screen")
@@ -176,6 +231,46 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         recordScreenshot("issue-197-draft")
         type("Draft", into: field)
         XCTAssertTrue(waitFor { field.value as? String == "Draft" })
+
+        // With the draft open, a swipe on the code above the keyboard must still scroll.
+        app.waitForStill(table)
+        let visible = table.frame.intersection(app.windows.firstMatch.frame)
+        let start = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.27))
+        let endOfSwipe = start.withOffset(CGVector(dx: 0, dy: visible.height * 0.25))
+        let before = first.frame.minY
+        start.press(forDuration: 0.05, thenDragTo: endOfSwipe, withVelocity: .fast, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitFor { first.isHittable || first.frame.minY > before }, "A draft leaves the table scrollable")
+    }
+
+    func testIssue197ScrollFromHunkHeader() {
+        openDiff(.light)
+        let first = app.cells["diff-line-4"]
+        let header = app.cells["diff-line-3"]
+        XCTAssertTrue(header.isHittable)
+        let start = header.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: -header.frame.height * 3))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitFor { !first.isHittable }, "The hunk header scrolls with the code")
+    }
+
+    func testIssue197ScrollFromCommentCard() {
+        app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
+        app.openPR("Show a retry button when checkout fails")
+        let files = app.buttons["pr-files-changed"]
+        XCTAssertTrue(app.reveal(files))
+        files.tap()
+        let pending = app.buttons["pr-pending-comments"]
+        XCTAssertTrue(pending.waitForExistence(timeout: 5))
+        pending.tap()
+        app.buttons["pr-pending-row-sample-pending-412-1"].tap()
+        let card = app.staticTexts["Should a retry stop after a few tries?"]
+        XCTAssertTrue(card.waitForExistence(timeout: 5))
+        app.waitForStill(card)
+        let before = card.frame.minY
+        let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let end = start.withOffset(CGVector(dx: 0, dy: card.frame.height * 4))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
+        XCTAssertTrue(waitFor { card.frame.minY > before }, "Dragging a pending comment scrolls the diff")
     }
 
     private func copyAcrossRows(_ appearance: XCUIDevice.Appearance, pointer: Bool = false) {
@@ -194,7 +289,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(group.staticTexts["Line 2"].exists, "The line number remains available to VoiceOver")
         let codeX = code.frame.minX - group.frame.minX
         // A mouse selects from the clicked character. A held finger first selects the enclosing word.
-        let startColumn: CGFloat = pointer ? 4 : 4.5
+        let startColumn: CGFloat = pointer ? 3.75 : 4.5
         let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: codeX + startColumn * column, dy: 0))
         let end = closingBrace.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
@@ -221,11 +316,10 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
     private func checkClipboard(_ expected: String, in table: XCUIElement? = nil) {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         let row = table.map(middleOfDiff) ?? app.cells["diff-line-4"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // Copy preserves the range. The first tap clears it and the second opens the draft.
         row.tap()
-        if !field.waitForExistence(timeout: 1) {
-            // A tap can first dismiss the active selection.
-            row.tap()
-        }
+        XCTAssertFalse(field.exists)
+        row.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.press(forDuration: 0.8)
         let menu = app.menuItems["Paste"].firstMatch
@@ -233,6 +327,26 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { menu.exists || button.exists }, "The fixture draft offers Paste")
         (menu.exists ? menu : button).tap()
         XCTAssertTrue(waitFor { field.value as? String == expected }, "Pasted \(field.value ?? "nothing")")
+    }
+
+    // The fixture draws black code on pale green. Only the selection adds blue inside these three regions.
+    private func hasSelectionTint(in region: CGRect, screenshot: UIImage) -> Bool {
+        guard let image = screenshot.cgImage else { return false }
+        let scale = CGFloat(image.width) / app.frame.width
+        let crop = region.applying(CGAffineTransform(scaleX: scale, y: scale)).integral
+        guard let sample = image.cropping(to: crop) else { return false }
+        let size = 12
+        var pixels = [UInt8](repeating: 0, count: size * size * 4)
+        return pixels.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(
+                data: buffer.baseAddress, width: size, height: size, bitsPerComponent: 8,
+                bytesPerRow: size * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ) else { return false }
+            context.draw(sample, in: CGRect(x: 0, y: 0, width: size, height: size))
+            let rgb = buffer.bindMemory(to: UInt8.self)
+            return stride(from: 0, to: rgb.count, by: 4).contains { Int(rgb[$0 + 2]) - Int(rgb[$0]) > 25 }
+        }
     }
 
     private func middleOfDiff(_ table: XCUIElement) -> XCUICoordinate {
