@@ -68,6 +68,51 @@ struct DiffTableEdgeTests {
     }
 
     #if os(iOS)
+        @Test func issue197SourcePositionsSurviveReusedCellsUntilTheDiffChanges() throws {
+            let view = container(showing: diff(lines: 150))
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            let first = IndexPath(row: 1, section: 0)
+            let cell = try #require(table.cellForRow(at: first) as? DiffLineCell)
+            let code = cell.label.convert(cell.label.bounds, to: table)
+            let start = try #require(table.closestPosition(to: CGPoint(x: code.minX, y: code.midY)))
+            let end = try #require(table.position(from: start, offset: 20))
+            table.selectedTextRange = table.textRange(from: start, to: end)
+            let selection = try #require(table.selectedTextRange)
+            let rects = table.selectionRects(for: selection)
+            #expect(rects.contains(where: \.containsStart))
+            #expect(rects.contains(where: \.containsEnd))
+            #expect(table.text(in: selection) == "line 1\nline 2\nline 3")
+
+            table.scrollToRow(at: IndexPath(row: 120, section: 0), at: .top, animated: false)
+            table.layoutIfNeeded()
+            #expect(table.cellForRow(at: first) == nil)
+            let restored = try #require(table.selectedTextRange)
+            #expect(table.text(in: restored) == "line 1\nline 2\nline 3")
+            table.selectAll(nil)
+            let all = try #require(table.selectedTextRange)
+            #expect(!table.selectionRects(for: all).isEmpty)
+            let replacement = diff(lines: 1)
+            view.update(document: replacement, rows: DiffRows(document: replacement, threads: []))
+            #expect(table.selectedTextRange == nil)
+        }
+
+        @Test func issue197HitNearTheTopOfAWrappedLineUsesThatLine() throws {
+            let long = String(repeating: "word ", count: 100)
+            let source = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,2 @@\n+short\n+\(long)\n"
+            let view = container(showing: DiffDocument(data: Data(source.utf8)))
+            view.frame = CGRect(x: 0, y: 0, width: 320, height: 450)
+            view.layoutIfNeeded()
+            let table = view.table
+            let path = IndexPath(row: 2, section: 0)
+            let cell = try #require(table.cellForRow(at: path) as? DiffLineCell)
+            let rect = cell.label.convert(cell.label.bounds, to: table)
+            #expect(rect.height > 3 * view.metrics.rowHeight)
+            let position = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.minY + 5)))
+            #expect(table.offset(from: table.beginningOfDocument, to: position) == "short\n".utf16.count)
+        }
+
         /// The box opens on a line of a file that is then folded (viewed): the keyboard's arrival, and a move of the box
         /// to another of its lines, scroll to nothing instead of to a row the table doesn't show (build 344's crash).
         @Test func theBoxOnAFoldedFilesLineScrollsToNothing() {
