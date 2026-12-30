@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/jai/durable-networking",
       "state" : {
-        "revision" : "04958e89e616b086fcad77a25cc89190d57cf8bf",
-        "version" : "0.15.1"
+        "revision" : "2a94eb283cd203aef0647aadb6553bf28e8bdb9c",
+        "version" : "0.16.0"
       }
     },
     {
