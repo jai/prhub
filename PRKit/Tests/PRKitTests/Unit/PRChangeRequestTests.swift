@@ -29,6 +29,18 @@ struct PRChangeRequestTests {
         #expect(summary.status == .failed)
     }
 
+    @Test func cachedVerdictFollowsThePointsOnTheCardAndInTheRow() throws {
+        let json = """
+        {"verdict":"addressed","summary":"Added a cap. The test is missing.",
+         "items":[{"point":"Cap retries","status":"fixed","note":"Added a cap."},
+                  {"point":"Test exhaustion","status":"open","note":"No test."}],
+         "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)"}
+        """
+        let check = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(json.utf8))
+        #expect(check.verdict.label == "Partly fixed")
+        #expect(check.summaryRow.verdict == check.verdict)
+    }
+
     @Test func resolvedChangeRequestFallsBackOnOlderWorkersAndHidesWhenUnblocked() {
         let status = PullRequestStatus(
             repo: "acme/app", number: 7, url: "https://github.com/acme/app/pull/7",

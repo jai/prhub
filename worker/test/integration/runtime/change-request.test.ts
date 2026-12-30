@@ -62,14 +62,14 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
   // Matching key updates the row cleanly.
   await index.changeRequestCheckFinished(id, CHECK_KEY, {
     status: "ready",
-    verdict: "addressed",
+    verdict: "not_addressed",
     summary: "Added retry cap and test.",
     checkedAt: "2026-11-06T08:02:00Z",
   });
   listed = await index.rows();
   expect(listed.prs[0]?.status?.changeRequest?.check).toEqual({
     status: "ready",
-    verdict: "addressed",
+    verdict: "not_addressed",
     summary: "Added retry cap and test.",
     checkedAt: "2026-11-06T08:02:00Z",
   });
@@ -128,7 +128,7 @@ test("GET /prs/.../change-request-check validates inputs, enqueues once on miss,
     reRequestedAt: "2026-11-06T08:00:00Z",
   });
   const cachedResult = {
-    verdict: "addressed",
+    verdict: "not_addressed",
     summary: "Added retry cap and unit test.",
     items: [
       {
@@ -158,7 +158,7 @@ test("GET /prs/.../change-request-check validates inputs, enqueues once on miss,
     ctx,
   );
   expect(hit.status).toBe(200);
-  expect(await hit.json()).toEqual(cachedResult);
+  expect(await hit.json()).toEqual({ ...cachedResult, verdict: "addressed" });
   expect(enqueued.length).toBe(1);
 
   const retried = await worker.fetch(
@@ -229,7 +229,7 @@ test("queueChangeRequestChecks deduplicates per checkKey, hydrates R2 cache, and
     JSON.stringify({
       verdict: "addressed",
       summary: "Hydrated from R2 cache.",
-      items: [],
+      items: [{ point: "Test retries", status: "open", note: "No test." }],
       checkedAt: "2026-11-06T08:01:00Z",
       head: HEAD,
       checkKey: OTHER_KEY,
@@ -269,7 +269,7 @@ test("queueChangeRequestChecks deduplicates per checkKey, hydrates R2 cache, and
   expect(pr11?.status?.changeRequest?.check).toEqual({ status: "checking" });
   expect(pr12?.status?.changeRequest?.check).toEqual({
     status: "ready",
-    verdict: "addressed",
+    verdict: "not_addressed",
     summary: "Hydrated from R2 cache.",
     checkedAt: "2026-11-06T08:01:00Z",
   });
