@@ -3,6 +3,11 @@ import XCTest
 /// The PRKit UI plan runs this fixture on both iPhone and iPad. Use the actual edit menu and pasteboard.
 @MainActor
 final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
+    private var column: CGFloat {
+        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        return ("M" as NSString).size(withAttributes: [.font: font]).width
+    }
+
     func testIssue197PointerDragOnIPad() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
         copyAcrossRows(.light, pointer: true)
@@ -12,14 +17,21 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         openDiff(.light)
         let group = app.cells["diff-line-5"]
         let word = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
-        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        let column = ("M" as NSString).size(withAttributes: [.font: font]).width
         let line = word.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
         let height = group.frame.height
         let start = line.withOffset(CGVector(dx: 2 * column, dy: 0))
         start.withOffset(CGVector(dx: 2 * column, dy: 0)).press(forDuration: 0.8)
         let copy = app.menuItems["Copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        // Scroll the selection out of view and back. A misplaced handle would change what the next drag copies.
+        let table = app.tables.containing(.cell, identifier: group.identifier).firstMatch
+        table.swipeUp(velocity: .fast)
+        XCTAssertTrue(waitFor { !group.isHittable })
+        app.waitForStill(table)
+        table.swipeDown(velocity: .fast)
+        XCTAssertTrue(waitFor { group.isHittable })
+        app.waitForStill(group)
+        recordScreenshot("issue-197-returned")
         let left = start.withOffset(CGVector(dx: 0, dy: -height * 0.8))
         let before = left.withOffset(CGVector(dx: -3 * column, dy: -height))
         left.press(forDuration: 0.05, thenDragTo: before, withVelocity: .slow, thenHoldForDuration: 0.3)
@@ -145,8 +157,6 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         defer { clipboard.string = nil }
 
         // Measure from the code's leading edge so the hit points follow the gutter as numbers grow.
-        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        let column = ("M" as NSString).size(withAttributes: [.font: font]).width
         let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
         XCTAssertTrue(code.exists)
         XCTAssertEqual(code.label, "group  = \"deploy\"")
@@ -169,6 +179,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         recordScreenshot("issue-197-\(theme)")
         XCTAssertTrue(hasCopy, "Dragging from group through the closing brace offers Copy")
         XCTAssertFalse(app.menuItems["Cut"].exists || app.menuItems["Paste"].exists)
+        XCTAssertTrue(app.menuItems["Select All"].exists || app.buttons["Select All"].exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Selecting read-only code leaves the keyboard hidden")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         (menuItem.exists ? menuItem : button).tap()
