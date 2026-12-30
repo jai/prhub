@@ -6,6 +6,12 @@
 
     final class DiffLineCell: UITableViewCell {
         static let identifier = "line"
+        static var probeReuses = 0
+
+        override func prepareForReuse() {
+            super.prepareForReuse()
+            Self.probeReuses += 1
+        }
         let label = UILabel()
         let sign = UILabel()
         let oldNumber = UILabel()
