@@ -15,8 +15,13 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         try checkEdges(.dark)
     }
 
-    private func checkEdges(_ appearance: XCUIDevice.Appearance) throws {
-        openLongDiff(appearance)
+    func testIssue212LeftHandedIPadDiffReachesBothEdges() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad split view")
+        try checkEdges(.light, arguments: ["-PRHubHandedness", "left"])
+    }
+
+    private func checkEdges(_ appearance: XCUIDevice.Appearance, arguments: [String] = []) throws {
+        openLongDiff(appearance, arguments: arguments)
         let header = app.buttons["file-header-0"]
         let files = app.buttons["diff-files"]
         let table = app.tables.firstMatch
@@ -81,8 +86,8 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { review.exists && review.isHittable }, "back on the PR, not the list")
     }
 
-    private func openLongDiff(_ appearance: XCUIDevice.Appearance) {
-        app.launch(["-PRHubPaired", "-PRHubLongDiff"], appearance: appearance)
+    private func openLongDiff(_ appearance: XCUIDevice.Appearance, arguments: [String] = []) {
+        app.launch(["-PRHubPaired", "-PRHubLongDiff"] + arguments, appearance: appearance)
         let row = app.staticTexts["Give the deploy team access to staging"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
