@@ -38,9 +38,6 @@
         var onContent: (() -> Void)?
         var onContentSize: (() -> Void)?
         private var cachedText: DiffSelectableText?
-        var hasCodeIndex: Bool {
-            cachedText != nil
-        }
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
@@ -275,6 +272,10 @@
             let rect = firstRect(for: selection)
             let configuration = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY))
             menu.presentEditMenu(with: configuration)
+        }
+
+        var hasCodeIndex: Bool {
+            cachedText != nil
         }
 
         var code: DiffSelectableText? {
