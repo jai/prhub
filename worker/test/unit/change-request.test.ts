@@ -223,6 +223,7 @@ test("the retained points override contradictory model verdicts", () => {
     [[unclear, unclear], "not_addressed", "unclear"],
     [[unclear, open], "unclear", "not_addressed"],
     [[unclear, replied], "unclear", "not_addressed"],
+    [[...Array.from({ length: 8 }, () => unclear), open], "unclear", "not_addressed"],
     [[], "addressed", "unclear"],
   ] as const) {
     const answer = ChangeRequestCheckAnswerSchema.parse({ items, verdict, summary: "" });
@@ -750,6 +751,7 @@ test("runAiJob runs change_request_check via tool-equipped /check on user instan
   assert.deepEqual(notified[0], {
     status: "ready",
     verdict: "partly_fixed",
+    pointCount: 2,
     summary: saved.summary,
     checkedAt: saved.checkedAt,
   });

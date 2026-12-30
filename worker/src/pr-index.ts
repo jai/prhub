@@ -292,7 +292,100 @@ export class PrIndex extends DurableObject<Env> {
     ) {
       await this.syncAskChatsFromBucket(Date.now());
     }
-    return { prs: this.selectRows(`ORDER BY ${LIST_ORDER}`), synced_at: this.meta("synced_at") };
+    const prs = this.selectRows(`ORDER BY ${LIST_ORDER}`);
+    const legacy = prs.filter((row) => {
+      const check = row.status?.changeRequest?.check;
+      return check?.status === "ready" && check.pointCount === undefined;
+    });
+    if (legacy.length > 0) {
+      await this.refreshLegacyVerdicts(legacy);
+      // A recheck or a new head can land while the R2 reads are in flight.
+      const current = this.selectRows(`ORDER BY ${LIST_ORDER}`);
+      for (const row of current) {
+        const info = row.status?.changeRequest;
+        if (info?.check?.status === "ready" && info.check.pointCount === undefined) {
+          // A queued or unavailable result cannot establish that every point was fixed.
+          info.check = { status: "ready", verdict: "unclear", checkedAt: info.check.checkedAt };
+        }
+      }
+      return { prs: current, synced_at: this.meta("synced_at") };
+    }
+    return { prs, synced_at: this.meta("synced_at") };
+  }
+
+  /** One bounded pass over legacy summaries. Reuse the original evidence without starting another AI job. */
+  private async refreshLegacyVerdicts(rows: Row[]): Promise<void> {
+    const userId = this.meta("user_id");
+    if (!userId && this.env.HOSTED?.trim() === "on") return;
+    const scope = { SIGNED_IN_USER_ID: userId ? String(userId) : this.env.SIGNED_IN_USER_ID };
+    const choice = aiConfigOf(this.env).defaults.key_lines;
+    const repaired = await Promise.all(
+      rows.slice(0, CHANGE_REQUEST_CHECKS_PER_PASS).map(async (row) => {
+        const info = row.status?.changeRequest;
+        const ref = refOf(row);
+        const head = parseSha(row.head);
+        if (!ref || !head || !info?.checkKey || !info.check) return null;
+        const key = aiStoreKey(
+          {
+            kind: "change_request_check",
+            repo: ref.repo,
+            number: ref.number,
+            head,
+            checkKey: info.checkKey,
+            requestedChangesAt: info.requestedAt,
+            reRequestedAt: info.reRequestedAt,
+            choice,
+          },
+          scope,
+        );
+        try {
+          const object = await this.env.DIFFS.get(key);
+          const result = object ? readCachedChangeRequestCheck(await object.text()) : null;
+          if (result && result.checkedAt !== info.check.checkedAt) return null;
+          const summary = result
+            ? summaryOfCheckResult(result)
+            : {
+                status: "ready",
+                verdict: "unclear",
+                pointCount: 0,
+                checkedAt: info.check.checkedAt,
+              };
+          return {
+            id: ref.id,
+            head,
+            key: info.checkKey,
+            checkedAt: info.check.checkedAt,
+            state: JSON.stringify(summary),
+          };
+        } catch {
+          // A missing or unreadable result cannot establish that every point was fixed.
+          return null;
+        }
+      }),
+    );
+    const now = Date.now();
+    const updates = repaired.filter((result) => result !== null);
+    if (updates.length === 0) return;
+    const changed = this.sql
+      .exec(
+        `WITH repaired AS (
+        SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.head') AS head,
+          json_extract(value, '$.key') AS check_key, json_extract(value, '$.checkedAt') AS checked_at,
+          json_extract(value, '$.state') AS state
+        FROM json_each(?)
+      )
+      UPDATE pull_requests SET change_request_state = repaired.state, changed_at = ?
+      FROM repaired WHERE pull_requests.id = repaired.id AND pull_requests.head = repaired.head
+        AND change_request_key = repaired.check_key
+        AND json_extract(change_request_state, '$.status') = 'ready'
+        AND json_extract(change_request_state, '$.checkedAt') = repaired.checked_at
+        AND json_extract(change_request_state, '$.pointCount') IS NULL
+      RETURNING id`,
+        JSON.stringify(updates),
+        now,
+      )
+      .toArray();
+    if (changed.length > 0) this.setMeta("changed_at", now);
   }
 
   /** The rows of `GET /prs`, chosen and ordered by `rest`: one SELECT, so an alert's row is the list's row. */

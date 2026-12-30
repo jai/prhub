@@ -73,7 +73,7 @@ struct PRChangeRequestTests {
         ]
         for (statuses, title, count) in cases {
             let check = PRChangeRequestCheck(
-                verdict: .addressed, summary: "Updates", items: statuses.map {
+                summary: "Updates", items: statuses.map {
                     .init(point: "Test", status: $0, note: "")
                 }, checkedAt: Self.checkedAt, head: Self.head, checkKey: Self.checkKey
             )

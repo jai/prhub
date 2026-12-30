@@ -36,8 +36,8 @@ Each item has:
 
 - `addressed`: every distinct point in `items` is `fixed`.
 - `partly_fixed`: some points are `fixed` and others are `open`, `replied`, or `unclear`.
-- `not_addressed`: there are points to evaluate and none are `fixed`.
-- `unclear`: the original change request contains no concrete, identifiable points to evaluate.
+- `not_addressed`: no point is `fixed` and at least one is `open` or `replied`.
+- `unclear`: all points are `unclear` or there are no concrete points to evaluate.
 
 ### Summary (`summary`)
 

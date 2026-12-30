@@ -27,6 +27,8 @@ export interface ChangeRequestCheckItem {
 export interface ChangeRequestCheckSummary {
   status: "checking" | "ready" | "failed";
   verdict?: ChangeRequestVerdict;
+  /** Present when the summary was derived from the full set of retained points. */
+  pointCount?: number;
   summary?: string;
   checkedAt?: string;
   error?: string;
@@ -76,6 +78,7 @@ export type ChangeRequestCheckAnswer = z.infer<typeof ChangeRequestCheckAnswerSc
 export const ChangeRequestCheckSummarySchema = z.object({
   status: z.enum(["checking", "ready", "failed"]),
   verdict: z.enum(CHANGE_REQUEST_VERDICTS).optional(),
+  pointCount: z.number().int().nonnegative().optional(),
   summary: z.string().optional(),
   checkedAt: z.string().optional(),
   error: z.string().optional(),
@@ -325,18 +328,19 @@ export function parseStoredChangeRequestCheck(
 }
 
 export function summaryOfCheckResult(
-  result: Pick<ChangeRequestCheckResult, "verdict" | "summary" | "checkedAt">,
+  result: Pick<ChangeRequestCheckResult, "verdict" | "summary" | "checkedAt" | "items">,
 ): ChangeRequestCheckSummary {
   return {
     status: "ready",
     verdict: result.verdict,
+    pointCount: result.items.length,
     summary: result.summary,
     checkedAt: result.checkedAt,
   };
 }
 
 function verdictOf(items: ChangeRequestCheckItem[]): ChangeRequestVerdict {
-  if (items.length === 0) return "unclear";
+  if (items.every((item) => item.status === "unclear")) return "unclear";
   const fixed = items.filter((item) => item.status === "fixed").length;
   if (fixed === items.length) return "addressed";
   return fixed === 0 ? "not_addressed" : "partly_fixed";
@@ -379,10 +383,16 @@ export function normalizeChangeRequestAnswer(
     }))
     .filter((item) => item.point.length > 0);
   const items = points.slice(0, 8);
-  // Keep both outcomes when the first eight points agree but a later point changes the verdict.
-  if (points.length > items.length && verdictOf(items) !== "partly_fixed") {
-    const firstFixed = items[0].status === "fixed";
-    const different = points.find((point) => (point.status === "fixed") !== firstFixed);
+  // Preserve the verdict at the cap, including an open point after eight uncertain ones.
+  if (points.length > items.length && verdictOf(points) !== verdictOf(items)) {
+    const fixed = points.find((point) => point.status === "fixed");
+    const unresolved = points.find(
+      (point) => point.status === "open" || point.status === "replied",
+    );
+    const different =
+      items[0].status === "fixed"
+        ? points.find((point) => point.status !== "fixed")
+        : (fixed ?? unresolved);
     if (different) items[items.length - 1] = different;
   }
   const verdict = verdictOf(items);

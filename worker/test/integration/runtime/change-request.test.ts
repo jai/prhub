@@ -63,6 +63,7 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
   await index.changeRequestCheckFinished(id, CHECK_KEY, {
     status: "ready",
     verdict: "not_addressed",
+    pointCount: 2,
     summary: "Added retry cap and test.",
     checkedAt: "2026-11-06T08:02:00Z",
   });
@@ -70,6 +71,7 @@ test("PrIndex exposes checking/ready/failed change-request state for matching ch
   expect(listed.prs[0]?.status?.changeRequest?.check).toEqual({
     status: "ready",
     verdict: "not_addressed",
+    pointCount: 2,
     summary: "Added retry cap and test.",
     checkedAt: "2026-11-06T08:02:00Z",
   });
@@ -335,6 +337,7 @@ test("queueChangeRequestChecks deduplicates per checkKey, hydrates R2 cache, and
   expect(pr12?.status?.changeRequest?.check).toEqual({
     status: "ready",
     verdict: "not_addressed",
+    pointCount: 1,
     summary: "Hydrated from R2 cache.",
     checkedAt: "2026-11-06T08:01:00Z",
   });

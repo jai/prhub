@@ -138,11 +138,12 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
     public let reRequestedAt: String?
 
     public init(
-        verdict _: PRChangeRequestVerdict, summary: String, items: [Item], checkedAt: String,
+        summary: String, items: [Item], checkedAt: String,
         head: String, checkKey: String, requestedChangesAt: String? = nil, reRequestedAt: String? = nil
     ) {
-        verdict = Self.verdict(for: items)
-        self.summary = summary
+        let outcome = Self.verdict(for: items)
+        verdict = outcome
+        self.summary = Self.summary(summary, for: outcome)
         self.items = items
         self.checkedAt = checkedAt
         self.head = head
@@ -155,7 +156,6 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         try self.init(
-            verdict: values.decode(PRChangeRequestVerdict.self, forKey: .verdict),
             summary: values.decode(String.self, forKey: .summary),
             items: values.decode([Item].self, forKey: .items),
             checkedAt: values.decode(String.self, forKey: .checkedAt),
@@ -167,11 +167,22 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
     }
 
     private static func verdict(for items: [Item]) -> PRChangeRequestVerdict {
-        guard !items.isEmpty else { return .unclear }
+        guard !items.allSatisfy({ $0.status == .unclear }) else { return .unclear }
         if items.allSatisfy({ $0.status == .fixed }) {
             return .addressed
         }
         return items.contains { $0.status == .fixed } ? .partlyFixed : .notAddressed
+    }
+
+    /// Only replace the worker's stock text. A specific explanation may still be useful after a verdict changes.
+    private static func summary(_ text: String, for verdict: PRChangeRequestVerdict) -> String {
+        guard text == "All requested changes were addressed." else { return text }
+        switch verdict {
+        case .addressed: return text
+        case .partlyFixed: return "Some requested changes were addressed."
+        case .notAddressed: return "One or more requested changes remain unaddressed."
+        case .unclear: return "Could not determine whether the requested changes were addressed."
+        }
     }
 
     public var checkedDate: Date? {

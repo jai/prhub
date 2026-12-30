@@ -102,7 +102,7 @@ struct PRChangeRequestRenderingTests {
             "The review contained no specific requests."
         }
         return PRChangeRequestCheck(
-            verdict: verdict, summary: summary, items: items, checkedAt: checkedAt,
+            summary: summary, items: items, checkedAt: checkedAt,
             head: "504754b2bc3ce5db892dde980e4bc83b60ff7a68", checkKey: "0000000000000001",
             requestedChangesAt: requestedAt, reRequestedAt: reRequestedAt
         )
@@ -298,6 +298,20 @@ struct PRChangeRequestRenderingTests {
             ("partly-fixed", PRChangeRequestCard(
                 info: info.with(check: sampleCheck(.partlyFixed).summaryRow),
                 checkState: .ready(sampleCheck(.partlyFixed)),
+                offersCheck: true, now: now, onRecheck: {}
+            )),
+            ("not-addressed", PRChangeRequestCard(
+                info: info.with(check: sampleCheck(.notAddressed).summaryRow),
+                checkState: .ready(sampleCheck(.notAddressed)),
+                offersCheck: true, now: now, onRecheck: {}
+            )),
+            ("pending", PRChangeRequestCard(
+                info: info.with(check: .init(status: .checking)), checkState: .checking,
+                offersCheck: true, now: now, onRecheck: {}
+            )),
+            ("failed", PRChangeRequestCard(
+                info: info.with(check: .init(status: .failed, error: "The check timed out.")),
+                checkState: .failed("The check timed out. Tap Recheck to try again."),
                 offersCheck: true, now: now, onRecheck: {}
             )),
             ("no-rerequest", PRChangeRequestCard(
