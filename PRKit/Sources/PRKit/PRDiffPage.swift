@@ -157,24 +157,40 @@ struct PRDiffPage: View {
         #endif
     }
 
+    private var extendsBelowBars: Bool {
+        session.barsHidden && showsFloatingControls
+    }
+
     private var diffTable: some View {
         GeometryReader { proxy in
-            DiffTableView(
-                document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
-                composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
-                lineNumbers: diffLineNumbers, onContent: { session.timer.contentLaidOut() }, actions: actions
-            )
+            table(in: proxy)
             #if os(iOS)
-            // Code never runs under the clock: the bars' own background goes with them.
+            // The table runs behind the clock. Its inset keeps the pinned header below it.
             .overlay(alignment: .top) {
                 Rectangle()
-                    .fill(.background)
+                    .fill(.bar)
                     .frame(height: proxy.safeAreaInsets.top)
                     .allowsHitTesting(false)
             }
+            .ignoresSafeArea(.container, edges: extendsBelowBars ? .bottom : [])
             #endif
             .diffExtendsUnderBars()
         }
+    }
+
+    private func table(in proxy: GeometryProxy) -> DiffTableView {
+        let table = DiffTableView(
+            document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
+            composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
+            lineNumbers: diffLineNumbers, onContent: { session.timer.contentLaidOut() }, actions: actions
+        )
+        #if os(iOS)
+            var phoneTable = table
+            phoneTable.bottomInset = extendsBelowBars ? proxy.safeAreaInsets.bottom : 0
+            return phoneTable
+        #else
+            return table
+        #endif
     }
 
     private var bottomBar: some View {

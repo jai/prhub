@@ -472,6 +472,7 @@
         let jump: DiffJump?
         let composing: Int?
         let topInset: CGFloat
+        var bottomInset: CGFloat = 0
         let font: DiffFont
         var lineNumbers: DiffLineNumbers = .standard
         let onContent: () -> Void
@@ -493,6 +494,12 @@
             uiView.update(document: document, rows: rows)
             uiView.update(viewed: viewed)
             uiView.update(topInset: topInset)
+            // Only the table extends under the home indicator. The controls stay in the safe area.
+            let clearance = DiffStyle.controlsClearance + bottomInset
+            if uiView.table.contentInset.bottom != clearance {
+                uiView.table.contentInset.bottom = clearance
+                uiView.table.verticalScrollIndicatorInsets.bottom = bottomInset
+            }
             uiView.update(composing: composing)
             uiView.update(jump: jump)
         }
