@@ -83,6 +83,8 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         group.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.8)
         let copy = app.menuItems["Copy"].firstMatch
         XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.menuItems["Select All"].exists)
+        XCTAssertFalse(app.menuItems["Cut"].exists || app.menuItems["Paste"].exists)
         let other = app.cells["diff-line-14"]
         other.tap()
         XCTAssertTrue(waitFor { !copy.exists })
@@ -152,7 +154,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         checkClipboard("group ")
     }
 
-    func testIssue197ScrollingAndTappingACodeRow() throws {
+    func testIssue197ScrollingAndTappingACodeRow() {
         openDiff(.light)
         let first = app.cells["diff-line-4"]
         XCTAssertTrue(first.isHittable)
@@ -164,9 +166,8 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         XCTAssertFalse(app.menuItems["Copy"].exists || app.buttons["Copy"].exists, "A quick swipe does not select")
         // A fling can leave different rows visible on the two devices. Tap one in the middle of the viewport.
-        let later = try XCTUnwrap(middleCodeRow(in: table))
-        app.waitForStill(later)
-        later.tap()
+        app.waitForStill(table)
+        middleOfDiff(table).tap()
         XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "A tap opens the comment box")
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
@@ -204,17 +205,13 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
             start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         }
 
-        let menuItem = app.menuItems["Copy"].firstMatch
-        let button = app.buttons["Copy"].firstMatch
-        let hasCopy = waitFor { menuItem.exists || button.exists }
+        let copy = app.menuItems["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5), "Dragging through the closing brace offers Copy")
         let theme = pointer ? "pointer" : (appearance == .light ? "light" : "dark")
         recordScreenshot("issue-197-\(theme)")
-        XCTAssertTrue(hasCopy, "Dragging from group through the closing brace offers Copy")
-        XCTAssertFalse(app.menuItems["Cut"].exists || app.menuItems["Paste"].exists)
-        XCTAssertTrue(app.menuItems["Select All"].exists || app.buttons["Select All"].exists)
+        copy.tap()
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Selecting read-only code leaves the keyboard hidden")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
-        (menuItem.exists ? menuItem : button).tap()
         let prefix = pointer ? "oup" : "group"
         let expected = "\(prefix)  = \"deploy\"\n  member = \"member_1\"\n}"
         checkClipboard(expected)
@@ -223,16 +220,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
     /// The test runner is a separate app. Read back the system clipboard through Paste in an unsent draft.
     private func checkClipboard(_ expected: String, in table: XCUIElement? = nil) {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-        let row: XCUIElement
-        if let table {
-            guard let visible = middleCodeRow(in: table) else {
-                XCTFail("No visible code row after scrolling")
-                return
-            }
-            row = visible
-        } else {
-            row = app.cells["diff-line-4"]
-        }
+        let row = table.map(middleOfDiff) ?? app.cells["diff-line-4"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         row.tap()
         if !field.waitForExistence(timeout: 1) {
             // A tap can first dismiss the active selection.
@@ -247,12 +235,10 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { field.value as? String == expected }, "Pasted \(field.value ?? "nothing")")
     }
 
-    private func middleCodeRow(in table: XCUIElement) -> XCUIElement? {
-        let code = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diff-line-"))
+    private func middleOfDiff(_ table: XCUIElement) -> XCUICoordinate {
         let viewport = table.frame.intersection(app.windows.firstMatch.frame)
-        return code.allElementsBoundByIndex.first { row in
-            abs(row.frame.midY - viewport.midY) < viewport.height / 8 && row.isHittable
-        }
+        let top = table.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0))
+        return top.withOffset(CGVector(dx: viewport.midX - table.frame.minX, dy: viewport.midY - table.frame.minY))
     }
 
     private func openDiff(_ appearance: XCUIDevice.Appearance) {
