@@ -80,6 +80,8 @@
             if selection?.isEmpty == false {
                 let paths = indexPathsForVisibleRows
                 if firstVisible != paths?.first || lastVisible != paths?.last {
+                    let focus = window.flatMap { responder(in: $0) }
+                    NSLog("KEY197 visible first=%@ focus=%@ container=%d", String(describing: paths?.first), focus ?? "none", diff?.isFirstResponder == true ? 1 : 0)
                     firstVisible = paths?.first
                     lastVisible = paths?.last
                     display.setNeedsSelectionUpdate()
@@ -89,6 +91,14 @@
                 onContent?()
                 onContent = nil
             }
+        }
+
+        private func responder(in view: UIView) -> String? {
+            if view.isFirstResponder { return String(describing: type(of: view)) }
+            for subview in view.subviews {
+                if let found = responder(in: subview) { return found }
+            }
+            return nil
         }
 
         func installSelection(in container: DiffTableContainer) {
@@ -295,6 +305,7 @@
         }
 
         func resetSelection(rowsChanged: Bool = true) {
+            NSLog("KEY197 reset previous=%@", String(describing: selection?.bounds))
             stopEdgeScroll()
             cancelSelectAll()
             if selection != nil {
@@ -378,6 +389,7 @@
         }
 
         override func copy(_: Any?) {
+            NSLog("KEY197 copy previous=%@", String(describing: selection?.bounds))
             if selectingAll != nil {
                 copyWhenReady = true
                 return
@@ -387,6 +399,7 @@
         }
 
         override func selectAll(_: Any?) {
+            NSLog("KEY197 all previous=%@", String(describing: selection?.bounds))
             guard selectingAll == nil else { return }
             guard let diff, code?.isComplete == false else {
                 selectIndexedText()
@@ -420,6 +433,7 @@
         }
 
         private func setSelection(_ bounds: Range<Int>) {
+            NSLog("KEY197 set previous=%@", String(describing: selection?.bounds))
             cancelSelectAll()
             guard selection?.bounds != bounds else { return }
             selectedTextRange = DiffTextRange(bounds)

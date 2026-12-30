@@ -113,7 +113,17 @@
         }
 
         override var keyCommands: [UIKeyCommand]? {
-            table.selectionCommands
+            NSLog("KEY197 commands first=%d selection=%d", isFirstResponder ? 1 : 0, table.selectedTextRange == nil ? 0 : 1)
+            return table.selectionCommands
+        }
+
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            for press in presses {
+                if let key = press.key {
+                    NSLog("KEY197 down %@ flags=%lu first=%d", key.charactersIgnoringModifiers, key.modifierFlags.rawValue, isFirstResponder ? 1 : 0)
+                }
+            }
+            super.pressesBegan(presses, with: event)
         }
 
         @objc func extendSelection(_ command: UIKeyCommand) {
