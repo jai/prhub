@@ -414,7 +414,13 @@ export class PrIndex extends DurableObject<Env> {
           now,
         )
         .toArray();
-      if (changed.length > 0) this.setMeta("changed_at", now);
+      if (changed.length > 0) {
+        this.setMeta("changed_at", now);
+        console.info("change_request_repair_succeeded", {
+          rows_repaired: changed.length,
+          rows_skipped: batch.length - changed.length,
+        });
+      }
       return true;
     } catch (error) {
       // This repair is optional. A full or unavailable database may also reject the event.
