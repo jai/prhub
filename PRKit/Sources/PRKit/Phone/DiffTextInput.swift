@@ -32,7 +32,7 @@
     /// One read-only input for the whole diff. UIKit draws the selection and presents the edit menu.
     /// Its positions survive reuse because they refer to the source, never to a cell.
     final class DiffTextTable: UITableView, UITextSelectionDisplayInteractionDelegate,
-        @MainActor UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate
+        @MainActor UIEditMenuInteractionDelegate
     {
         weak var diff: DiffTableContainer?
         var onContent: (() -> Void)?
@@ -49,7 +49,7 @@
         private var handleOffset = CGPoint.zero
         private var pointerOrigin = CGPoint.zero
         private weak var pointerTouch: UITouch?
-        private var selectionGestures: [UIGestureRecognizer] = []
+        private lazy var selectionDelegate = DiffSelectionGestureDelegate(table: self)
 
         var handlesPointerClick: Bool {
             pointerTouch != nil
@@ -109,9 +109,8 @@
             handlePan.allowedScrollTypesMask = []
             handlePan.maximumNumberOfTouches = 1
             pointer.require(toFail: handlePan)
-            selectionGestures = [hold, pointer, handlePan, singleClick, doubleClick]
-            for gesture in selectionGestures {
-                gesture.delegate = self
+            for gesture in [hold, pointer, handlePan, singleClick, doubleClick] {
+                gesture.delegate = selectionDelegate
                 addGestureRecognizer(gesture)
             }
             for gesture in [hold, pointer, handlePan] {
@@ -121,18 +120,7 @@
             }
         }
 
-        /// The table's own tap recognizer can finish while a single click waits for the second click.
-        func gestureRecognizer(
-            _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
-        ) -> Bool {
-            guard selectionGestures.contains(gesture), let tap = gesture as? UITapGestureRecognizer,
-                  tap.numberOfTapsRequired == 1
-            else { return false }
-            return other is UITapGestureRecognizer || other is UILongPressGestureRecognizer
-        }
-
-        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-            guard selectionGestures.contains(gesture) else { return true }
+        fileprivate func receive(_ gesture: UIGestureRecognizer, touch: UITouch) -> Bool {
             if pointerTouch !== touch {
                 pointerTouch = nil
             }
@@ -330,9 +318,7 @@
             }
         }
 
-        override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
-            // UIScrollView is also the delegate of its own pan. Only gate the recognizers installed above.
-            guard selectionGestures.contains(gesture) else { return super.gestureRecognizerShouldBegin(gesture) }
+        fileprivate func shouldBeginSelection(_ gesture: UIGestureRecognizer) -> Bool {
             if gesture === handlePan {
                 return true
             }
@@ -411,7 +397,7 @@
             let rows = diff.rows
             selectingAll = Task { [weak self] in
                 let full = await DiffSelectableText.full(document: document, rows: rows, visibleSections: visible)
-                guard let self, !Task.isCancelled else { return }
+                guard let self, let full, !Task.isCancelled else { return }
                 let copyRequested = copyWhenReady
                 selectingAll = nil
                 cachedText = full
@@ -454,6 +440,32 @@
         var markedTextStyle: [NSAttributedString.Key: Any]?
         private var length: Int {
             code?.string.length ?? 0
+        }
+    }
+
+    /// UIKit owns the scroll view's pan delegate. Only the five selection gestures use this delegate.
+    @MainActor
+    private final class DiffSelectionGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+        private weak var table: DiffTextTable?
+
+        init(table: DiffTextTable) {
+            self.table = table
+        }
+
+        func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+            table?.shouldBeginSelection(gesture) == true
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            table?.receive(gesture, touch: touch) == true
+        }
+
+        /// The table's own tap recognizer can finish while a single click waits for the second click.
+        func gestureRecognizer(
+            _ gesture: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+        ) -> Bool {
+            guard let tap = gesture as? UITapGestureRecognizer, tap.numberOfTapsRequired == 1 else { return false }
+            return other is UITapGestureRecognizer || other is UILongPressGestureRecognizer
         }
     }
 
