@@ -11,18 +11,24 @@ capture() {
     cat "$prefix.ps"
     /usr/sbin/screencapture -x "$prefix.png" &
     /usr/bin/log show --last 60s --style compact --predicate 'process == "PRHub"' > "$prefix.log" &
-    for pid in $(pgrep -x PRHub); do
+    # Runner setup can block before the app exists. Sample only this build's two executables.
+    for pid in $(awk '/\/PRHub$|\/PRHubMacUITests-Runner$/ { print $1 }' "$prefix.ps"); do
         /usr/bin/sample "$pid" 2 5 -file "$prefix-$pid.sample" &
     done
     # A blocked WindowServer may prevent even screencapture from finishing.
-    sleep 6
+    for ((second = 0; second < 40; second++)); do
+        [[ -n $(jobs -pr) ]] || break
+        sleep 1
+    done
     for pid in $(jobs -pr); do kill "$pid" 2>/dev/null || true; done
     wait
     for trace in "$prefix"-*.sample; do
         if [[ -f "$trace" ]]; then
+            echo "Issue205 trace $trace"
             sed -n '/^Call graph:/,/^Total number in stack/p' "$trace" | head -100
         fi
     done
+    wc -c "$prefix.log" "$prefix.png" "$prefix"-*.sample
 }
 
 case_number=0
