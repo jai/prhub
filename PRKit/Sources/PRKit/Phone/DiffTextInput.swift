@@ -36,6 +36,7 @@
         var onContent: (() -> Void)?
         var onContentSize: (() -> Void)?
         private var cachedText: DiffSelectableText?
+        let interactionHost = UIView()
         private let interaction = UITextInteraction(for: .nonEditable)
         private var selection: DiffTextRange?
         private var keyboardAnchor: Int?
@@ -66,20 +67,34 @@
             diff = container
             interaction.textInput = self
             interaction.delegate = self
-            addInteraction(interaction)
+            interactionHost.addInteraction(interaction)
             NSLog("GESTURE197 install %@", String(describing: interaction.gesturesForFailureRequirements.map { type(of: $0) }))
             for gesture in interaction.gesturesForFailureRequirements {
                 gesture.addTarget(self, action: #selector(trace(_:)))
             }
             panGestureRecognizer.addTarget(self, action: #selector(trace(_:)))
+            let press = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+            press.delegate = self
+            if ProcessInfo.processInfo.arguments.contains("-Focus197") {
+                interactionHost.addGestureRecognizer(press)
+                panGestureRecognizer.require(toFail: press)
+                container.panGestureRecognizer.require(toFail: press)
+                container.sidewaysDrag.pan.require(toFail: press)
+            }
         }
 
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            guard window != nil, ProcessInfo.processInfo.arguments.contains("-Focus197") else { return }
-            selection = DiffTextRange(0 ..< 0)
-            let focused = becomeFirstResponder()
-            NSLog("GESTURE197 initial focus %ld", focused ? 1 : 0)
+        @objc private func held(_ press: UILongPressGestureRecognizer) {
+            let point = press.location(in: self)
+            NSLog("GESTURE197 held %ld %@", press.state.rawValue, NSCoder.string(for: point))
+            guard let position = closestPosition(to: point) as? DiffTextPosition else { return }
+            if press.state == .began {
+                guard let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: UITextStorageDirection.forward.rawValue) as? DiffTextRange else { return }
+                _ = becomeFirstResponder()
+                setSelection(word.bounds)
+                NSLog("GESTURE197 begin selection delegate %@ word %@", String(describing: inputDelegate), String(describing: word.bounds))
+            } else if press.state == .changed || press.state == .ended, let start = selection?.bounds.lowerBound {
+                setSelection(min(start, position.offset) ..< max(start, position.offset))
+            }
         }
 
         private var tracedHit = false
@@ -92,7 +107,7 @@
             }
             tracedHit = true
             NSLog("GESTURE197 hit %@ input %@ interaction %@",
-                  String(describing: type(of: hit)), String(interaction.textInput === self), String(interaction.view === self))
+                  String(describing: type(of: hit)), String(interaction.textInput === self), String(interaction.view === interactionHost))
             var current: UIView? = hit
             while let view = current {
                 let recognizers = view.gestureRecognizers ?? []
@@ -109,7 +124,7 @@
                     }
                     inspect(recognizers)
                 }
-                if view === self { break }
+                if view === interactionHost { break }
                 current = view.superview
             }
             inspect(interaction.gesturesForFailureRequirements)
@@ -163,7 +178,8 @@
             }
         }
 
-        func interactionShouldBegin(_: UITextInteraction, at point: CGPoint) -> Bool {
+        func interactionShouldBegin(_: UITextInteraction, at location: CGPoint) -> Bool {
+            let point = convert(location, from: interactionHost)
             NSLog("GESTURE197 should begin %@, origin %@", NSCoder.string(for: point), NSCoder.string(for: bounds.origin))
             guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
                   let cell = cellForRow(at: path) as? DiffLineCell,

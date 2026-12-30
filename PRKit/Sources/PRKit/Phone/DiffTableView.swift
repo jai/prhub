@@ -85,7 +85,8 @@
             let belowRows = UITapGestureRecognizer(target: self, action: #selector(tappedBelowRows))
             belowRows.cancelsTouchesInView = false
             table.addGestureRecognizer(belowRows)
-            addSubview(table)
+            addSubview(table.interactionHost)
+            table.interactionHost.addSubview(table)
             addGestureRecognizer(sidewaysDrag.pan)
             watchKeyboard()
             registerForTraitChanges([UITraitPreferredContentSizeCategory.self]) { (self: Self, _) in
@@ -273,7 +274,8 @@
             // Without animation: the tab bar leaving grows this view inside the bars' animation, and an animated frame
             // animates the table's bounds, its scroll position included. The rows then freeze under the finger.
             UIView.performWithoutAnimation {
-                table.frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
+                table.interactionHost.frame = CGRect(x: 0, y: 0, width: width, height: bounds.height)
+                table.frame = table.interactionHost.bounds
                 rewrap(to: width)
                 table.layoutIfNeeded()
             }

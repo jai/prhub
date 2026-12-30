@@ -106,7 +106,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
             .withOffset(CGVector(dx: codeX + 4.5 * column, dy: 0))
         let end = closingBrace.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: codeX + 1.5 * column, dy: 0))
-        start.press(forDuration: 1.3, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
 
         let menuItem = app.menuItems["Copy"].firstMatch
         let button = app.buttons["Copy"].firstMatch
