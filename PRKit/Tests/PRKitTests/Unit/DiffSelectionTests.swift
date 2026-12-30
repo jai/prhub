@@ -26,6 +26,22 @@ struct DiffSelectionTests {
             == "old 🐈\n  new 🐈\n ta")
     }
 
+    @Test func issue197LocalIndexPreservesTheSourceAtThePressedRow() throws {
+        let lines = (1 ... 500).map { "+line \($0)\n" }.joined()
+        let patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,500 @@\n" + lines
+        let document = DiffDocument(data: Data(patch.utf8))
+        let rows = DiffRows(document: document, threads: [])
+        let focus = IndexPath(item: 300, section: 0)
+        let local = DiffSelectableText(document: document, rows: rows, visibleSections: [0], around: focus)
+        let full = DiffSelectableText(document: document, rows: rows, visibleSections: [0])
+        let range = try #require(local.ranges[focus])
+        #expect(!local.isComplete)
+        #expect(local.paths.count <= 256)
+        #expect(local.string.substring(with: range) == "line 300")
+        let fullRange = try #require(full.ranges[focus])
+        #expect(full.string.substring(with: fullRange) == "line 300")
+    }
+
     @Test func issue197SkipsFoldedFilesAndJoinsPiecesWithoutNewlines() throws {
         let line = "    " + String(repeating: "word ", count: DiffDocument.wholeBytes / 5 + 1)
         let document = DiffDocument(data: Data("""
