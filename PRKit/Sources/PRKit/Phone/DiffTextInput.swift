@@ -466,6 +466,13 @@
 
         weak var inputDelegate: (any UITextInputDelegate)?
         lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+        var markedTextStyle: [NSAttributedString.Key: Any]?
+        private var length: Int {
+            code?.string.length ?? 0
+        }
+    }
+
+    extension DiffTextTable: UITextInput {
         var textInputView: UIView {
             self
         }
@@ -479,13 +486,6 @@
             nil
         }
 
-        var markedTextStyle: [NSAttributedString.Key: Any]?
-        private var length: Int {
-            code?.string.length ?? 0
-        }
-    }
-
-    extension DiffTextTable: UITextInput {
         var beginningOfDocument: UITextPosition {
             DiffTextPosition(0)
         }
