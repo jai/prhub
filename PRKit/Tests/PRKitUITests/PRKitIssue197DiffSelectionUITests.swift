@@ -8,6 +8,45 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         copyAcrossRows(.light, pointer: true)
     }
 
+    func testIssue197AdjustBothHandlesAndCopy() {
+        openDiff(.light)
+        let group = app.cells["diff-line-5"]
+        let word = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let font = UIFont.monospacedSystemFont(ofSize: 12, weight: .regular)
+        let column = ("M" as NSString).size(withAttributes: [.font: font]).width
+        let line = word.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        let height = group.frame.height
+        let start = line.withOffset(CGVector(dx: 2 * column, dy: 0))
+        start.withOffset(CGVector(dx: 2 * column, dy: 0)).press(forDuration: 0.8)
+        let copy = app.menuItems["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let left = start.withOffset(CGVector(dx: 0, dy: -height * 0.8))
+        left.press(forDuration: 0.05, thenDragTo: left.withOffset(CGVector(dx: -2 * column, dy: -height)))
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        recordScreenshot("issue-197-leading")
+        let right = start.withOffset(CGVector(dx: 5 * column, dy: height * 0.8))
+        right.press(forDuration: 0.05, thenDragTo: right.withOffset(CGVector(dx: 15 * column, dy: height)))
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        recordScreenshot("issue-197-trailing")
+        copy.tap()
+        checkClipboard("resource \"access_membership\" \"member_1\" {\n  group  = \"deploy\"\n  member = \"member_1\"")
+    }
+
+    func testIssue197TapDismissesSelectionAndMenu() {
+        openDiff(.light)
+        let group = app.cells["diff-line-5"]
+        group.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.8)
+        let copy = app.menuItems["Copy"].firstMatch
+        XCTAssertTrue(copy.waitForExistence(timeout: 5))
+        let other = app.cells["diff-line-14"]
+        other.tap()
+        XCTAssertTrue(waitFor { !copy.exists })
+        XCTAssertFalse(app.buttons["inline-composer-send"].exists)
+        recordScreenshot("issue-197-cleared")
+        other.tap()
+        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5))
+    }
+
     func testIssue197CopyAcrossRowsInLightMode() {
         copyAcrossRows(.light)
     }

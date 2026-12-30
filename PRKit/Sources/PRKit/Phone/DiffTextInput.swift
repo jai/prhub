@@ -39,6 +39,7 @@
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
+        private var handleOrigin = CGPoint.zero
         private var selection: DiffTextRange?
         private var keyboardAnchor: Int?
         private var selectionViewport = CGRect.null
@@ -87,7 +88,11 @@
 
             for handle in display.handleViews {
                 handle.isUserInteractionEnabled = true
-                handle.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:))))
+                let pan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
+                handle.addGestureRecognizer(pan)
+                panGestureRecognizer.require(toFail: pan)
+                container.panGestureRecognizer.require(toFail: pan)
+                container.sidewaysDrag.pan.require(toFail: pan)
             }
         }
 
@@ -119,10 +124,6 @@
                     setSelection(anchor.lowerBound ..< target)
                 } else {
                     setSelection(anchor)
-                // The enclosing scroll view accepts key commands without asking UIKit for an onscreen keyboard.
-                if traitCollection.userInterfaceIdiom == .pad {
-                    _ = diff?.becomeFirstResponder()
-                }
                 }
                 if gesture.state == .ended {
                     dragAnchor = nil
@@ -140,16 +141,17 @@
                 menu.dismissMenu()
                 let edge = gesture.view === display.handleViews.first ? selection.bounds.upperBound : selection.bounds.lowerBound
                 dragAnchor = edge ..< edge
+                let moving = gesture.view === display.handleViews.first ? selection.start : selection.end
+                let caret = caretRect(for: moving)
+                handleOrigin = CGPoint(x: caret.midX, y: caret.midY)
             }
             selectCodeForHandle(gesture)
         }
 
         private func selectCodeForHandle(_ gesture: UIPanGestureRecognizer) {
-            guard let anchor = dragAnchor?.lowerBound, let handle = gesture.view else { return }
-            let point = handle.convert(CGPoint(x: handle.bounds.midX, y: handle.bounds.midY), to: self)
+            guard let anchor = dragAnchor?.lowerBound else { return }
             let translation = gesture.translation(in: self)
-            let target = CGPoint(x: point.x + translation.x, y: point.y + translation.y)
-            gesture.setTranslation(.zero, in: self)
+            let target = CGPoint(x: handleOrigin.x + translation.x, y: handleOrigin.y + translation.y)
             if let position = closestPosition(to: target) as? DiffTextPosition, position.offset != anchor {
                 setSelection(min(anchor, position.offset) ..< max(anchor, position.offset))
             }
@@ -163,14 +165,25 @@
             _: UIEditMenuInteraction, menuFor _: UIEditMenuConfiguration, suggestedActions _: [UIMenuElement]
         ) -> UIMenu? {
             let copy = UIAction(title: "Copy") { [weak self] _ in self?.copy(nil) }
-            let all = UIAction(title: "Select All") { [weak self] _ in self?.selectAll(nil) }
+            let all = UIAction(title: "Select All", attributes: .keepsMenuPresented) { [weak self] _ in
+                self?.selectAll(nil)
+            }
             return UIMenu(children: [copy, all])
+        }
+
+        func editMenuInteraction(
+            _: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration
+        ) -> CGRect {
+            guard let selection else { return CGRect(origin: configuration.sourcePoint, size: .zero) }
+            let rect = selectionRects(for: selection).reduce(CGRect.null) { $0.union($1.rect) }
+            return rect.insetBy(dx: 0, dy: -12)
         }
 
         private func showMenu() {
             guard let selection, !selection.isEmpty else { return }
             let rect = firstRect(for: selection)
-            menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY)))
+            let configuration = UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: rect.midX, y: rect.minY))
+            menu.presentEditMenu(with: configuration)
         }
 
         var code: DiffSelectableText? {
