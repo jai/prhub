@@ -5,6 +5,11 @@
     /// The layout is allocated only for a row involved in a selection and belongs to its current configuration.
     @MainActor
     final class DiffTextGeometry {
+        static var hits = 0
+        static var rects = 0
+        static var allocations = 0
+        static var inputQueries = 0
+        static var codeBuilds = 0
         let view: UITextView
         let range: NSRange
         let indent: Int
@@ -14,6 +19,7 @@
 
         static func makeView() -> UITextView {
             let view = UITextView()
+            Self.allocations += 1
             view.isEditable = false
             view.isScrollEnabled = false
             view.textContainerInset = .zero
@@ -131,6 +137,7 @@
         }
 
         func closestPosition(to point: CGPoint) -> UITextPosition? {
+            DiffTextGeometry.hits += 1
             if let path = indexPathForRow(at: point), cellForRow(at: path) is DiffLineCell {
                 prepareCode(at: path)
                 if let row = geometry(at: path) {
@@ -192,6 +199,7 @@
         }
 
         func selectionRects(for range: UITextRange) -> [UITextSelectionRect] {
+            DiffTextGeometry.rects += 1
             guard let bounds = (range as? DiffTextRange)?.bounds else { return [] }
             return (indexPathsForVisibleRows ?? []).flatMap { path -> [UITextSelectionRect] in
                 guard let row = code?.ranges[path], row.location < bounds.upperBound,
