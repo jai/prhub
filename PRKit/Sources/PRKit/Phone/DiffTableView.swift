@@ -107,6 +107,27 @@
             fatalError("not used from a storyboard")
         }
 
+        /// The enclosing view can take hardware keys without bringing up an onscreen keyboard.
+        override var canBecomeFirstResponder: Bool {
+            table.selectedTextRange != nil
+        }
+
+        override var keyCommands: [UIKeyCommand]? {
+            table.selectionCommands
+        }
+
+        @objc func extendSelection(_ command: UIKeyCommand) {
+            table.extend(command)
+        }
+
+        override func copy(_ sender: Any?) {
+            table.copy(sender)
+        }
+
+        override func selectAll(_ sender: Any?) {
+            table.selectAll(sender)
+        }
+
         /// After a post or a sync: the new threads, or the new diff, fade in, with the scroll position kept.
         func update(document: DiffDocument, rows: DiffRows) {
             guard rows.stamp != self.rows.stamp else {
@@ -131,26 +152,6 @@
             }
             UIView.transition(with: table, duration: 0.25, options: .transitionCrossDissolve) {
                 self.table.reloadData()
-            }
-        }
-
-        /// The line being commented on, from the screen, which holds the box.
-        func update(composing next: Int?) {
-            guard next != composing else {
-                return
-            }
-            table.resetSelection(rowsChanged: false)
-            let wasComposing = composing != nil
-            composing = next
-            highlightLines()
-            guard let next, let path = path(ofLine: next) else {
-                return
-            }
-            let indexPath = IndexPath(row: path.row, section: path.section)
-            if wasComposing {
-                table.safeScroll(to: indexPath, at: .none, animated: true)
-            } else {
-                followKeyboard()
             }
         }
 
@@ -536,6 +537,26 @@
                 return
             }
             actions.compose(index == composing ? nil : index)
+        }
+
+        /// The line being commented on, from the screen, which holds the box.
+        func update(composing next: Int?) {
+            guard next != composing else {
+                return
+            }
+            table.resetSelection(rowsChanged: false)
+            let wasComposing = composing != nil
+            composing = next
+            highlightLines()
+            guard let next, let path = path(ofLine: next) else {
+                return
+            }
+            let indexPath = IndexPath(row: path.row, section: path.section)
+            if wasComposing {
+                table.safeScroll(to: indexPath, at: .none, animated: true)
+            } else {
+                followKeyboard()
+            }
         }
 
         /// Soon, not now: this can come while SwiftUI is updating the table, and the screen holds the box.
