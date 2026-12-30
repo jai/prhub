@@ -26,6 +26,22 @@ struct DiffSelectionTests {
             == "old 🐈\n  new 🐈\n ta")
     }
 
+    @Test func issue197CancelledIndexingDoesNotPublishADiff() async {
+        let lines = (1 ... 5000).map { "+line \($0)\n" }.joined()
+        let patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,5000 @@\n" + lines
+        let document = DiffDocument(data: Data(patch.utf8))
+        let rows = DiffRows(document: document, threads: [])
+        let indexing = Task {
+            let index: DiffSelectableText? = await DiffSelectableText.full(
+                document: document, rows: rows, visibleSections: [0]
+            )
+            return index?.paths.count
+        }
+        indexing.cancel()
+        let publishedRows = await indexing.value
+        #expect(publishedRows == nil)
+    }
+
     @Test func issue197LocalIndexPreservesTheSourceAtThePressedRow() throws {
         let lines = (1 ... 500).map { "+line \($0)\n" }.joined()
         let patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,500 @@\n" + lines
