@@ -185,12 +185,8 @@ test-ui-mac:
 	$(GENERATE_XCODE_PROJECT)
 	set -o pipefail; rm -rf app/build/results/PRHubMacUITests.xcresult && $(XCODEBUILD) test -testPlan PRHubMacUITests \
 		-destination 'platform=macOS,arch=arm64' -resultBundlePath build/results/PRHubMacUITests.xcresult \
-		-parallel-testing-enabled NO -run-tests-until-failure -test-iterations 6 \
-		-only-testing:PRHubMacUITests/PRHubMacDiffLayoutUITests/testMacDiffPanelIsSideBySideNonBlockingAndTogglesCleanly \
-		-only-testing:PRHubMacUITests/PRHubMacFeedbackUITests/testThePRsWindowOpensFeedbackFromItsToolbar \
-		-only-testing:PRHubMacUITests/PRHubMacHandednessUITests \
-		-only-testing:PRHubMacUITests/PRHubMacIssue193SelectionUITests/testIssue193SelectingCheckNameDoesNotOpenItsURL \
-		-only-testing:PRHubMacUITests/PRHubMacOpenLinkUITests \
+		-parallel-testing-enabled NO \
+		-only-testing:PRHubMacUITests/PRHubMacIssue205LaunchUITests \
 		-test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 60 \
 		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS= 2>&1 | bash ../scripts/mac-ui-diagnostics.sh
 

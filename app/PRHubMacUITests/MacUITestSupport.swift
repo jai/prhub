@@ -46,6 +46,11 @@ final class PRHubMacApplication: XCUIApplication {
             )
             return
         }
+        // The validation branch simulates an unresponsive startup without touching the app.
+        if launchArguments.contains("-PRHubIssue205Stall") {
+            let startup = XCTestExpectation(description: "fixture startup")
+            _ = XCTWaiter().wait(for: [startup], timeout: 180)
+        }
         super.launch()
     }
 
