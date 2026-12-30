@@ -506,6 +506,11 @@
             table.sectionHeaderHeight = metrics.fileHeaderHeight
         }
 
+        // A single pointer click reaches didSelectRowAt through the click recognizer after UIKit rules out a double click.
+        func tableView(_: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+            table.handlesPointerClick ? nil : indexPath
+        }
+
         func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
             tableView.deselectRow(at: indexPath, animated: false)
             if table.selectedTextRange?.isEmpty == false {
