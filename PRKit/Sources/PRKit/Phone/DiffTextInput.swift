@@ -1,6 +1,19 @@
 #if os(iOS)
     import UIKit
 
+    @MainActor
+    final class TapProbe: UIGestureRecognizer {
+        static var received = 0.0
+        static var kind = 0
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let touch = touches.first else { return }
+            Self.received = touch.timestamp
+            Self.kind = touch.type.rawValue
+            state = .failed
+        }
+    }
+
     final class DiffTextPosition: UITextPosition {
         let offset: Int
 
@@ -71,6 +84,9 @@
 
         func installSelection(in container: DiffTableContainer) {
             diff = container
+            let probe = TapProbe()
+            probe.cancelsTouchesInView = false
+            addGestureRecognizer(probe)
             let hold = UILongPressGestureRecognizer(target: self, action: #selector(selectCode(_:)))
             hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             // Motion before the hold fails the press, leaving the existing pans free to scroll.

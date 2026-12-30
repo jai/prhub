@@ -507,6 +507,8 @@
         }
 
         func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
+            let delay = (ProcessInfo.processInfo.systemUptime - TapProbe.received) * 1000
+            NSLog("GESTURE197 row selection touch %ld delay %.3f ms", TapProbe.kind, delay)
             tableView.deselectRow(at: indexPath, animated: false)
             if table.selectedTextRange?.isEmpty == false {
                 table.resetSelection(rowsChanged: false)

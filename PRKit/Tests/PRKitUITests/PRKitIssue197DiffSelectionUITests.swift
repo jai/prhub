@@ -29,6 +29,12 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         checkClipboard("group")
     }
 
+    func testIssue197DirectTapOpensTheComposer() {
+        openDiff(.light)
+        app.cells["diff-line-5"].coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).tap()
+        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5))
+    }
+
     func testIssue197SingleClickStillOpensTheComposer() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
         openDiff(.light)
