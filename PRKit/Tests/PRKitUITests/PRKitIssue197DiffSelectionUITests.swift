@@ -67,15 +67,17 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
         let finger = table.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.65))
         let end = finger.withOffset(CGVector(dx: 0, dy: -first.frame.height * 15))
-        finger.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        finger.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
         XCTAssertTrue(waitFor { !first.isHittable }, "Scrolling moves the first row off screen")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
+        XCTAssertFalse(app.menuItems["Copy"].exists || app.buttons["Copy"].exists, "A quick swipe does not select")
         // A fling can leave different rows visible on the two devices. Tap one in the middle of the viewport.
         let code = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diff-line-"))
         let viewport = table.frame.intersection(app.windows.firstMatch.frame)
         let later = try XCTUnwrap(code.allElementsBoundByIndex.first { row in
             abs(row.frame.midY - viewport.midY) < viewport.height / 8 && row.isHittable
         })
+        app.waitForStill(later)
         later.tap()
         XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "A tap opens the comment box")
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch

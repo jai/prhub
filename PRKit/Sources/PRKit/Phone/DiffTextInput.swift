@@ -67,6 +67,13 @@
             interaction.textInput = self
             interaction.delegate = self
             addInteraction(interaction)
+            // A held press belongs to text selection. A swipe moves past the press tolerance before the hold
+            // begins, so the scroll views can pan immediately. Keep single taps and the edge swipe independent.
+            for gesture in interaction.gesturesForFailureRequirements where gesture is UILongPressGestureRecognizer {
+                panGestureRecognizer.require(toFail: gesture)
+                container.panGestureRecognizer.require(toFail: gesture)
+                container.sidewaysDrag.pan.require(toFail: gesture)
+            }
         }
 
         var code: DiffSelectableText? {
