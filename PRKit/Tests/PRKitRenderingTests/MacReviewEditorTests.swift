@@ -192,6 +192,7 @@
                 #expect(!editor.isAutomaticDashSubstitutionEnabled)
                 #expect(!editor.isAutomaticTextReplacementEnabled)
                 #expect(!editor.isAutomaticSpellingCorrectionEnabled)
+                #expect(!editor.smartInsertDeleteEnabled)
                 var types = editor.enabledTextCheckingTypes
                 let options = editor.delegate?.textView?(
                     editor, willCheckTextIn: NSRange(location: 0, length: 0), options: [:], types: &types
