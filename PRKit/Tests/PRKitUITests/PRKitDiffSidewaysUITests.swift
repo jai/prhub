@@ -118,7 +118,7 @@ final class PRKitDiffSidewaysUITests: PRHubUITestCase {
             appearance: .light
         )
         app.openPR("Show a retry button when checkout fails")
-        let review = app.buttons["pr-review-changes"]
+        let review = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(app.reveal(review), "Review changes, under the PR's summary")
         review.tap()
         XCTAssertTrue(app.buttons["key-lines-context-100"].waitForExistence(timeout: 5))

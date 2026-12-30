@@ -69,23 +69,25 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         // 2.5 s on a slow Mac and stepped over the whole 2 s that it said Approved (run 45788013207).
         launch(["-PRHubSlowReview"])
         openCheckout()
-        app.buttons["pr-files-changed"].tap()
+        app.buttons["pr-files-changed"].firstMatch.tap()
         XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5))
         for action in ["pr-review-approve", "pr-review-request-changes", "pr-review-comment"] {
-            XCTAssertTrue(waitForHittable(app.buttons[action]), action)
+            XCTAssertTrue(waitForHittable(app.buttons[action].firstMatch), action)
         }
-        XCTAssertEqual(app.buttons["pr-review-request-changes"].label, "Request changes")
-        let widths = ["pr-review-approve", "pr-review-request-changes", "pr-review-comment"]
-            .map { app.buttons[$0].frame.width }
+        let request = app.buttons["pr-review-request-changes"].firstMatch
+        XCTAssertEqual(request.label, "Request changes")
+        let approve = app.buttons["pr-review-approve"].firstMatch
+        let approveFrame = approve.frame
+        let widths = [approveFrame.width, request.frame.width, app.buttons["pr-review-comment"].firstMatch.frame.width]
         XCTAssertEqual(try XCTUnwrap(widths.max()) - XCTUnwrap(widths.min()), 0, accuracy: 1, "one bar of equal buttons")
         try picture("nav-diff-review-bar")
-        let approve = app.buttons["pr-review-approve"]
-        let approveLeft = approve.frame.minX
+        let approveLeft = approveFrame.minX
         approve.tap()
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5))
-        XCTAssertEqual(send.frame.minX, approveLeft, accuracy: 1, "Approve stays on the left when its box opens")
-        XCTAssertLessThan(send.frame.maxX, app.buttons["Cancel"].frame.minX)
+        let sendFrame = send.frame
+        XCTAssertEqual(sendFrame.minX, approveLeft, accuracy: 1, "Approve stays on the left when its box opens")
+        XCTAssertLessThan(sendFrame.maxX, app.buttons["Cancel"].frame.minX)
         try picture("nav-diff-approve-open")
         XCTAssertFalse(app.buttons["pr-review-approve"].exists, "the box takes the bar's place")
         send.tap()
@@ -96,7 +98,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "the toast follows the review on the list")
         let bar = app.navigationBars.firstMatch
         XCTAssertGreaterThanOrEqual(toast.frame.minY, bar.frame.maxY - 1, "under the nav bar, never over Back")
-        let words = app.descendants(matching: .any)["pr-review-toast-words"]
+        let words = app.staticTexts["pr-review-toast-words"].firstMatch
         XCTAssertTrue(waitFor(timeout: 20) { words.label == "Approved" }, "and says it landed")
         try picture("nav-diff-review-sent-list")
     }
@@ -390,10 +392,10 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     }
 
     private func openCheckout() {
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5))
     }
 
     private func assertOnDiffWithKeyLinesOpen() {

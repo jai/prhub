@@ -27,7 +27,7 @@ final class PRKitFoldUITests: PRHubUITestCase {
         var tops: [CGFloat] = []
         let end = Date.now.addingTimeInterval(seconds)
         while Date.now < end {
-            tops.append(header.exists && header.isHittable ? header.frame.minY : -10000)
+            tops.append(header.isHittable ? header.frame.minY : -10000)
             RunLoop.current.run(until: min(end, Date.now.addingTimeInterval(0.05)))
         }
         return tops
