@@ -92,11 +92,6 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         _ = waitFor { send.frame.maxY <= keyboard.frame.minY && send.isHittable }
         app.waitForStill(send)
         XCTAssertGreaterThan(field.frame.height, initialHeight)
-        if inDiff {
-            XCTAssertGreaterThanOrEqual(field.frame.minY, heading.frame.maxY)
-            try checkScrolling(field: field, draft: draft, label: "diff-large")
-            return
-        }
         if pasteForty {
             let ends = try visibleEnds(in: field, named: "overflow-phone-forty-paste")
             print("Overflow 40 pasted", field.frame, send.frame, keyboard.frame, ends)
@@ -106,21 +101,22 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
             return
         }
         let before = field.frame
-        let label = largeText ? "large" : "regular"
-        try checkScrolling(field: field, draft: draft, label: label)
+        let label = inDiff ? "diff-large" : (largeText ? "large" : "regular")
+        // The diff hides the navigation bar when the keyboard comes up.
+        let top = inDiff ? heading.frame.maxY : app.navigationBars.firstMatch.frame.maxY
+        try checkScrolling(field: field, draft: draft, label: label, top: top)
         if UIDevice.current.userInterfaceIdiom == .phone {
             try checkFortyLines(field: field, draft: draft, cappedHeight: before.height)
         }
     }
 
-    private func checkScrolling(field: XCUIElement, draft: String, label: String) throws {
+    private func checkScrolling(field: XCUIElement, draft: String, label: String, top: CGFloat) throws {
         let send = app.buttons["inline-composer-send"]
         let cancel = app.buttons["Cancel"]
         let keyboard = app.keyboards.firstMatch
         let pasted = try visibleEnds(in: field, named: "overflow-\(label)-pasted")
         let before = field.frame
         let button = send.frame
-        let top = app.navigationBars.firstMatch.frame.maxY
         let bottom = keyboard.frame.minY
         let controlsVisible = send.isHittable && cancel.isHittable && button.maxY <= bottom && cancel.frame.maxY <= bottom
         print("Overflow \(label), controls visible \(controlsVisible), Cancel \(cancel.frame)")
@@ -130,7 +126,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         print("Overflow first \(first), last \(last), frame \(field.frame)")
         XCTAssertTrue(app.windows.firstMatch.frame.contains(before), "The editor extends beyond the window")
         XCTAssertTrue(controlsVisible && send.isHittable && cancel.isHittable, "Cancel and Submit must remain tappable")
-        XCTAssertGreaterThanOrEqual(before.minY, top - 1, "The editor fits above the keyboard")
+        XCTAssertGreaterThanOrEqual(before.minY, top - 1, "The editor clears the heading or navigation bar")
         assertStill(field.frame, before, "The page stayed still while scrolling to the last line")
         assertStill(send.frame, button, "Submit stayed in place")
         XCTAssertTrue(pasted.last && !pasted.first, "Paste keeps the insertion point visible")
