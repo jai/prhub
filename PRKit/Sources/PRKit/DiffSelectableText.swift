@@ -60,6 +60,13 @@ struct DiffSelectableText {
         self.paths = paths
     }
 
+    /// Select All may span many files. Return a fresh index to the main actor when the reader asks for it.
+    @concurrent static func full(
+        document: DiffDocument, rows: DiffRows, visibleSections: [Int]
+    ) async -> sending DiffSelectableText {
+        DiffSelectableText(document: document, rows: rows, visibleSections: visibleSections)
+    }
+
     /// Row starts are monotonic. Keyboard movement must not walk the entire file for each key repeat.
     func rowIndex(at offset: Int) -> Int? {
         var lower = 0

@@ -38,6 +38,8 @@
         var onContent: (() -> Void)?
         var onContentSize: (() -> Void)?
         private var cachedText: DiffSelectableText?
+        private var selectingAll: Task<Void, Never>?
+        private var copyWhenReady = false
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
@@ -56,6 +58,11 @@
         private var keyboardAnchor: Int?
         private var firstVisible: IndexPath?
         private var lastVisible: IndexPath?
+
+        // A secondary click must keep keyboard focus on the container, not summon a keyboard for this input.
+        override var canBecomeFirstResponder: Bool {
+            false
+        }
 
         override var contentSize: CGSize {
             didSet {
@@ -317,6 +324,7 @@
         }
 
         func resetSelection(rowsChanged: Bool = true) {
+            cancelSelectAll()
             if selection != nil {
                 menu.dismissMenu()
                 display.isActivated = false
@@ -368,10 +376,11 @@
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
-            return arrows + [
-                UIKeyCommand(input: "c", modifierFlags: .command, action: #selector(copy(_:))),
-                UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectAll(_:))),
-            ]
+            let copy = UIKeyCommand(input: "c", modifierFlags: .command, action: #selector(copy(_:)))
+            let all = UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectAll(_:)))
+            copy.wantsPriorityOverSystemBehavior = true
+            all.wantsPriorityOverSystemBehavior = true
+            return arrows + [copy, all]
         }
 
         func extend(_ command: UIKeyCommand) {
@@ -399,17 +408,49 @@
         }
 
         override func copy(_: Any?) {
+            if selectingAll != nil {
+                copyWhenReady = true
+                return
+            }
             guard let selection, !selection.isEmpty, let text = text(in: selection) else { return }
             UIPasteboard.general.string = text
         }
 
         override func selectAll(_: Any?) {
-            expandCode()
+            guard selectingAll == nil else { return }
+            guard let diff, code?.isComplete == false else {
+                selectIndexedText()
+                return
+            }
+            let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
+            let document = diff.document
+            let rows = diff.rows
+            selectingAll = Task { [weak self] in
+                let full = await DiffSelectableText.full(document: document, rows: rows, visibleSections: visible)
+                guard let self, !Task.isCancelled else { return }
+                let copyRequested = copyWhenReady
+                selectingAll = nil
+                cachedText = full
+                selectIndexedText()
+                if copyRequested {
+                    copy(nil)
+                }
+            }
+        }
+
+        private func selectIndexedText() {
             setSelection(0 ..< length)
             menu.reloadVisibleMenu()
         }
 
+        private func cancelSelectAll() {
+            selectingAll?.cancel()
+            selectingAll = nil
+            copyWhenReady = false
+        }
+
         private func setSelection(_ bounds: Range<Int>) {
+            cancelSelectAll()
             guard selection?.bounds != bounds else { return }
             selectedTextRange = DiffTextRange(bounds)
             display.setNeedsSelectionUpdate()
