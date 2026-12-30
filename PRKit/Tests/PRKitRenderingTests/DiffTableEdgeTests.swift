@@ -455,8 +455,6 @@ struct DiffTableEdgeTests {
 
         }
 
-        @MainActor
-    #if os(iOS)
         @Test func issue197ScrollMeasurement() async throws {
             let members = (1 ... 2000).map { index in
                 let group = ["deploy", "platform", "tools", "security", "support"][index % 5]
