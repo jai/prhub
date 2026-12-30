@@ -29,7 +29,15 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { !group.isHittable })
         app.waitForStill(table)
         table.swipeDown(velocity: .fast)
-        XCTAssertTrue(waitFor { group.isHittable })
+        let first = app.cells["diff-line-4"]
+        let header = app.buttons["file-header-0"]
+        app.waitForStill(table)
+        // A fast return can leave the first rows partly under the sticky header.
+        if first.frame.minY < header.frame.maxY - 1 {
+            table.swipeDown(velocity: .fast)
+            app.waitForStill(table)
+        }
+        XCTAssertTrue(waitFor { first.isHittable && first.frame.minY >= header.frame.maxY - 1 })
         app.waitForStill(group)
         recordScreenshot("issue-197-returned")
         let left = start.withOffset(CGVector(dx: 0, dy: -height * 0.8))
