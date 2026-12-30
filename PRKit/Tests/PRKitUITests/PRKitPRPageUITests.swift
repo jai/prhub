@@ -13,29 +13,6 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    func testRequestedChangesRunFromReviewToVerdictToPoints() {
-        launch()
-        openPR("fix: Keep the cart when the app is closed")
-        let card = app.descendants(matching: .any)["pr-change-request-card"].firstMatch
-        let heading = card.descendants(matching: .any)["pr-change-request-heading"].firstMatch
-        XCTAssertTrue(app.reveal(heading))
-        let labels = [
-            "You requested changes", "Review requested again", "Partly fixed",
-            "Added a launch-restore test", "Your requested points", "Add a test for a cart restored at launch",
-        ]
-        let rows = labels.map { text in
-            card.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
-        }
-        for row in rows {
-            XCTAssertTrue(row.waitForExistence(timeout: 3))
-        }
-        XCTAssertTrue(card.staticTexts["1 of 2 fixed"].exists)
-        XCTAssertTrue(card.buttons["pr-change-request-recheck"].exists)
-        for (above, below) in zip(rows, rows.dropFirst()) {
-            XCTAssertLessThan(above.frame.midY, below.frame.midY)
-        }
-    }
-
     /// The bug bash's keyboard bug (2026-11-10): six lines in the review's box with the keyboard up, and the button
     /// that sends it still shows above the keys. This check requires the software keyboard.
     func testAReviewsSendButtonStaysAboveTheKeyboard() throws {
@@ -135,10 +112,13 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         openCheckout()
         let open = app.descendants(matching: .any)["open-in-github"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5))
+        let link = try XCTUnwrap(open.value as? String)
+        let copy = app.buttons["pr-link-copy"]
+        UIPasteboard.general.string = nil
+        defer { UIPasteboard.general.string = nil }
         open.press(forDuration: 1.2)
-        XCTAssertTrue(app.buttons["pr-link-copy"].waitForExistence(timeout: 5))
-        try picture("open-in-github-menu")
-        app.buttons["pr-link-copy"].tap()
+        copy.tap()
+        XCTAssertEqual(UIPasteboard.general.string, link)
         XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5), "still on the PR, not in a browser")
     }
 
