@@ -69,15 +69,26 @@
             addInteraction(interaction)
             NSLog("GESTURE197 install %@", String(describing: interaction.gesturesForFailureRequirements.map { type(of: $0) }))
             for gesture in interaction.gesturesForFailureRequirements {
+                NSLog("GESTURE197 gesture %@ long %ld enabled %ld owned %ld", String(describing: type(of: gesture)),
+                      gesture is UILongPressGestureRecognizer ? 1 : 0, gesture.isEnabled ? 1 : 0, gesture.view === self ? 1 : 0)
                 gesture.addTarget(self, action: #selector(trace(_:)))
             }
             panGestureRecognizer.addTarget(self, action: #selector(trace(_:)))
             // A held press belongs to text selection. A swipe moves past the press tolerance before the hold
             // begins, so the scroll views can pan immediately. Keep single taps and the edge swipe independent.
-            for gesture in interaction.gesturesForFailureRequirements where gesture is UILongPressGestureRecognizer {
+            for gesture in interaction.gesturesForFailureRequirements {
                 panGestureRecognizer.require(toFail: gesture)
                 container.panGestureRecognizer.require(toFail: gesture)
                 container.sidewaysDrag.pan.require(toFail: gesture)
+            }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil, traitCollection.userInterfaceStyle == .light {
+                selection = DiffTextRange(0 ..< 0)
+                let focused = becomeFirstResponder()
+                NSLog("GESTURE197 initial focus %ld", focused ? 1 : 0)
             }
         }
 
