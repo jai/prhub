@@ -110,7 +110,7 @@
             let selection = selectedRange()
             // Keep the second space out of the input system's double-space shortcut.
             guard isEditable, event.characters == " ",
-                  event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty,
+                  event.modifierFlags.isDisjoint(with: [.command, .control, .option, .function]),
                   !hasMarkedText(), selection.length == 0, selection.location > 0, selection.location != NSNotFound,
                   (string as NSString).character(at: selection.location - 1) == 0x20
             else {

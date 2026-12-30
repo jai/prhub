@@ -203,15 +203,17 @@
 
         @Test func issue200SecondSpacePreservesTheCaretAndIntentionalPeriods() async throws {
             try await withEditor { editor, draft, window in
-                editor.insertText("a. b", replacementRange: NSRange(location: NSNotFound, length: 0))
-                editor.setSelectedRange(NSRange(location: 3, length: 0))
-                let space = try #require(NSEvent.keyEvent(
-                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                    windowNumber: window.window.windowNumber, context: nil, characters: " ",
-                    charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49
-                ))
-                editor.keyDown(with: space)
-                #expect(draft.words == "a.  b")
+                editor.insertText("ab. c", replacementRange: NSRange(location: NSNotFound, length: 0))
+                editor.setSelectedRange(NSRange(location: 1, length: 0))
+                for flags in [NSEvent.ModifierFlags(), .capsLock, .shift] {
+                    let space = try #require(NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                        windowNumber: window.window.windowNumber, context: nil, characters: " ",
+                        charactersIgnoringModifiers: " ", isARepeat: false, keyCode: 49
+                    ))
+                    editor.keyDown(with: space)
+                }
+                #expect(draft.words == "a   b. c")
                 #expect(editor.selectedRange() == NSRange(location: 4, length: 0))
             }
         }
