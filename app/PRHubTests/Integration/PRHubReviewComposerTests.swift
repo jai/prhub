@@ -45,6 +45,50 @@ struct PRHubReviewComposerTests {
         }
     }
 
+    @Test func issue200ReviewDraftKeepsDoubleSpace() throws {
+        try withReview { editor, draft in
+            for character in ["a", " ", " ", "b"] {
+                editor.insertText(character, replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            #expect(draft.wrappedValue == "a  b")
+        }
+    }
+
+    @Test func issue200ReviewDraftKeepsPasteAfterWord() throws {
+        try checkPaste("x", into: "a", expected: "ax")
+    }
+
+    @Test func issue200ReviewDraftKeepsPasteInsideWord() throws {
+        try checkPaste("foo(bar)", into: "ab", expected: "afoo(bar)b")
+    }
+
+    private func checkPaste(_ text: String, into initial: String, expected: String) throws {
+        try withReview { editor, draft in
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            let source = NSTextView(frame: .zero)
+            source.smartInsertDeleteEnabled = true
+            source.string = text
+            source.selectAll(nil)
+            source.selectionGranularity = .selectByWord
+            try #require(source.writeSelection(to: board, types: source.writablePasteboardTypes))
+            editor.insertText(initial, replacementRange: NSRange(location: NSNotFound, length: 0))
+            editor.setSelectedRange(NSRange(location: 1, length: 0))
+            try #require(editor.readSelection(from: board))
+            #expect(draft.wrappedValue == expected)
+        }
+    }
+
+    private func withReview(_ check: (NSTextView, Binding<String>) throws -> Void) throws {
+        let session = session()
+        let view = PRReviewComposer(session: session, action: .requestChanges, showsPending: false, heightLimit: 300) {}
+        let window = host(NSHostingController(rootView: view))
+        defer { close(window) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        let editor = try #require(window.firstResponder as? NSTextView)
+        try check(editor, session.text(for: .review(.requestChanges)))
+    }
+
     @Test func longReviewFitsTheWindowAndSurvivesSwitchingActions() {
         let session = session()
         let words = (1 ... 40).map { "Review line \($0)" }.joined(separator: "\n")

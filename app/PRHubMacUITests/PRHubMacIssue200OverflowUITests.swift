@@ -8,6 +8,7 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
             "-NSAutomaticQuoteSubstitutionEnabled", "YES",
             "-NSAutomaticDashSubstitutionEnabled", "YES",
             "-NSAutomaticCapitalizationEnabled", "YES",
+            "-NSAutomaticPeriodSubstitutionEnabled", "YES",
             "-NSAutomaticTextReplacementEnabled", "YES",
             "-NSAutomaticSpellingCorrectionEnabled", "YES",
         ] : []
@@ -38,6 +39,43 @@ final class PRHubMacIssue200OverflowUITests: PRHubMacUITestCase {
         let draft = field.value as? String
         print("Issue 200 Mac review: \(draft ?? "<missing>")")
         XCTAssertEqual(draft, "ab \"x\" -- ")
+    }
+
+    func testIssue200DoubleSpaceStaysLiteral() {
+        let field = openReview(substitutions: true)
+        app.typeText("a")
+        app.typeKey(" ", modifierFlags: [])
+        app.typeKey(" ", modifierFlags: [])
+        app.typeText("b")
+        XCTAssertEqual(field.value as? String, "a  b")
+    }
+
+    func testIssue200PasteAfterWord() {
+        let field = openReview(substitutions: true)
+        defer { NSPasteboard.general.clearContents() }
+        app.typeText("a")
+        paste("x", into: field)
+        XCTAssertEqual(field.value as? String, "ax")
+    }
+
+    func testIssue200PasteInsideWord() {
+        let field = openReview(substitutions: true)
+        defer { NSPasteboard.general.clearContents() }
+        app.typeText("ab")
+        field.typeKey(.leftArrow, modifierFlags: [])
+        paste("foo(bar)", into: field)
+        XCTAssertEqual(field.value as? String, "afoo(bar)b")
+    }
+
+    private func paste(_ text: String, into field: XCUIElement) {
+        // AppKit adds smart paste metadata only for a word selection.
+        let source = NSTextView(frame: .zero)
+        source.smartInsertDeleteEnabled = true
+        source.string = text
+        source.selectAll(nil)
+        source.selectionGranularity = .selectByWord
+        source.copy(nil)
+        field.typeKey("v", modifierFlags: [.command])
     }
 
     func testIssue200PasteAndScroll() throws {
