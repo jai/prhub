@@ -24,9 +24,9 @@ import {
 import { aiStoreKey } from "./ai-run";
 import {
   attachStoredChangeRequestCheck,
-  type ChangeRequestCheckResult,
   type ChangeRequestCheckSummary,
   parseStoredChangeRequestCheck,
+  readCachedChangeRequestCheck,
   summaryOfCheckResult,
 } from "./change-request";
 import { aiConfigOf } from "./config";
@@ -1595,27 +1595,21 @@ export class PrIndex extends DurableObject<Env> {
         const cached = await env.DIFFS.get(aiStoreKey(job, env));
         if (cached) {
           try {
-            const parsed = JSON.parse(await cached.text()) as Partial<ChangeRequestCheckResult>;
-            if (parsed.verdict && parsed.summary && parsed.checkedAt) {
-              const ready = summaryOfCheckResult({
-                verdict: parsed.verdict,
-                summary: parsed.summary,
-                checkedAt: parsed.checkedAt,
-              });
-              this.sql.exec(
-                `UPDATE pull_requests
-                SET change_request_key = ?, change_request_state = ?, change_request_tried_at = ?,
-                  change_request_attempts = 1, changed_at = ?
-                WHERE id = ?`,
-                cr.checkKey,
-                JSON.stringify(ready),
-                now,
-                now,
-                row.id,
-              );
-              changed = true;
-              continue;
-            }
+            const result = readCachedChangeRequestCheck(await cached.text());
+            const ready = summaryOfCheckResult(result);
+            this.sql.exec(
+              `UPDATE pull_requests
+              SET change_request_key = ?, change_request_state = ?, change_request_tried_at = ?,
+                change_request_attempts = 1, changed_at = ?
+              WHERE id = ?`,
+              cr.checkKey,
+              JSON.stringify(ready),
+              now,
+              now,
+              row.id,
+            );
+            changed = true;
+            continue;
           } catch {
             // Fall through to enqueue when stored JSON is not a ready result.
           }

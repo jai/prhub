@@ -13,7 +13,7 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    func testRequestedChangesRunFromReviewToVerdictToPoints() throws {
+    func testRequestedChangesRunFromReviewToVerdictToPoints() {
         launch()
         openPR("fix: Keep the cart when the app is closed")
         let card = app.descendants(matching: .any)["pr-change-request-card"].firstMatch

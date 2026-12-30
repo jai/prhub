@@ -3,6 +3,7 @@ import Foundation
 /// Outcome of the Worker's AI check on whether a PR's updates addressed the viewer's standing change request.
 public enum PRChangeRequestVerdict: String, Codable, Hashable, Sendable {
     case addressed
+    case partlyFixed = "partly_fixed"
     case notAddressed = "not_addressed"
     case unclear
 
@@ -15,6 +16,7 @@ public enum PRChangeRequestVerdict: String, Codable, Hashable, Sendable {
     public var label: String {
         switch self {
         case .addressed: "Changes addressed"
+        case .partlyFixed: "Partly fixed"
         case .notAddressed: "Not addressed"
         case .unclear: "Could not determine"
         }
@@ -136,10 +138,10 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
     public let reRequestedAt: String?
 
     public init(
-        verdict: PRChangeRequestVerdict, summary: String, items: [Item], checkedAt: String,
+        verdict _: PRChangeRequestVerdict, summary: String, items: [Item], checkedAt: String,
         head: String, checkKey: String, requestedChangesAt: String? = nil, reRequestedAt: String? = nil
     ) {
-        self.verdict = verdict
+        verdict = Self.verdict(for: items)
         self.summary = summary
         self.items = items
         self.checkedAt = checkedAt
@@ -147,6 +149,27 @@ public struct PRChangeRequestCheck: Codable, Hashable, Sendable {
         self.checkKey = checkKey
         self.requestedChangesAt = requestedChangesAt
         self.reRequestedAt = reRequestedAt
+    }
+
+    /// Full checks can predate point-based verdicts, including checks stored offline.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            verdict: values.decode(PRChangeRequestVerdict.self, forKey: .verdict),
+            summary: values.decode(String.self, forKey: .summary),
+            items: values.decode([Item].self, forKey: .items),
+            checkedAt: values.decode(String.self, forKey: .checkedAt),
+            head: values.decode(String.self, forKey: .head),
+            checkKey: values.decode(String.self, forKey: .checkKey),
+            requestedChangesAt: values.decodeIfPresent(String.self, forKey: .requestedChangesAt),
+            reRequestedAt: values.decodeIfPresent(String.self, forKey: .reRequestedAt)
+        )
+    }
+
+    private static func verdict(for items: [Item]) -> PRChangeRequestVerdict {
+        guard !items.isEmpty else { return .unclear }
+        if items.allSatisfy({ $0.status == .fixed }) { return .addressed }
+        return items.contains { $0.status == .fixed } ? .partlyFixed : .notAddressed
     }
 
     public var checkedDate: Date? {

@@ -21,7 +21,7 @@ struct PRChangeRequestTests {
          "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)"}
         """
         let check = try JSONDecoder().decode(PRChangeRequestCheck.self, from: Data(json.utf8))
-        #expect(check.verdict == .unclear)
+        #expect(check.verdict == .notAddressed)
         #expect(check.items.first?.status == .unclear)
 
         let summaryJson = #"{"status":"queued"}"#
@@ -126,6 +126,7 @@ struct PRChangeRequestTests {
 
     @Test(arguments: [
         (PRChangeRequestVerdict.addressed, "Changes addressed"),
+        (.partlyFixed, "Partly fixed"),
         (.notAddressed, "Not addressed"),
         (.unclear, "Could not determine"),
     ])
@@ -133,9 +134,15 @@ struct PRChangeRequestTests {
         verdict: PRChangeRequestVerdict, expectedLabel: String
     ) async throws {
         let requests = Mutex<[URL]>([])
+        let items = switch verdict {
+        case .addressed: #"[{"point":"Cap retries","status":"fixed","note":"Added retry cap."}]"#
+        case .partlyFixed: #"[{"point":"Cap retries","status":"fixed","note":"Added cap."},{"point":"Test","status":"open","note":""}]"#
+        case .notAddressed: #"[{"point":"Cap retries","status":"open","note":"Missing cap."}]"#
+        case .unclear: "[]"
+        }
         let payload = """
         {"verdict":"\(verdict.rawValue)","summary":"Summary for \(verdict.rawValue).",
-         "items":[{"point":"Cap retries","status":"fixed","note":"Added retry cap."}],
+         "items":\(items),
          "checkedAt":"\(Self.checkedAt)","head":"\(Self.head)","checkKey":"\(Self.checkKey)",
          "requestedChangesAt":"\(Self.requestedAt)","reRequestedAt":"\(Self.reRequestedAt)"}
         """
