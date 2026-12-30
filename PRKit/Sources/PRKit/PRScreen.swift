@@ -3,6 +3,12 @@ import PRKitDesign
 import QuartzCore
 import SwiftUI
 
+#if DEBUG && os(iOS)
+    @MainActor public enum Issue208DisplayLinks {
+        public static var active: Set<String> = []
+    }
+#endif
+
 /// Times one open of the diff: from the tap to the first screen tick after rows are laid out. That tick means the frame
 /// is committed and the main thread is free.
 @MainActor
@@ -29,6 +35,11 @@ final class DiffOpenTimer {
             let link = CADisplayLink(target: self, selector: #selector(tick))
             link.add(to: .main, forMode: .common)
             self.link = link
+            #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-PRHubTraceAnimations") {
+                    Issue208DisplayLinks.active.insert("DiffOpenTimer \(ObjectIdentifier(self))")
+                }
+            #endif
         #else
             // The Mac has no display link here; the next turn of the run loop is after the frame is drawn.
             DispatchQueue.main.async { self.milliseconds = (CACurrentMediaTime() - self.startedAt) * 1000 }
@@ -39,6 +50,9 @@ final class DiffOpenTimer {
         milliseconds = (CACurrentMediaTime() - startedAt) * 1000
         link?.invalidate()
         link = nil
+        #if DEBUG && os(iOS)
+            Issue208DisplayLinks.active.remove("DiffOpenTimer \(ObjectIdentifier(self))")
+        #endif
     }
 }
 

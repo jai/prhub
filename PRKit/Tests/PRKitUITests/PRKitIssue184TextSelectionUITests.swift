@@ -70,7 +70,7 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "Reported on iPad")
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch(
-            ["-PRHubPaired", "-prhubAlertsDeclined", "YES",
+            ["-PRHubPaired", "-prhubAlertsDeclined", "YES", "-PRHubTraceAnimations",
              "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityM"],
             appearance: .light
         )
@@ -101,16 +101,17 @@ final class PRKitIssue184TextSelectionUITests: PRHubUITestCase {
         recordScreenshot("issue-184-markdown-after-drag")
         let copy = editMenuItem("Copy")
         XCTAssertTrue(copy.waitForExistence(timeout: 5), "the selection menu returns after moving the handle")
-        copy.tap()
-
-        app.go(to: .search)
         let field = app.textFields["prhub-search-field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        field.press(forDuration: 0.8)
-        let paste = editMenuItem("Paste")
-        XCTAssertTrue(paste.waitForExistence(timeout: 5))
-        paste.tap()
+        traceIssue208("Markdown Copy and Paste") {
+            copy.tap()
+            app.go(to: .search)
+            XCTAssertTrue(field.waitForExistence(timeout: 5))
+            field.tap()
+            field.press(forDuration: 0.8)
+            let paste = editMenuItem("Paste")
+            XCTAssertTrue(paste.waitForExistence(timeout: 5))
+            paste.tap()
+        }
         let selected = try XCTUnwrap(field.value as? String)
         XCTAssertTrue(selected.hasPrefix("payment"), "the selection starts at the chosen word: \(selected)")
         XCTAssertTrue(selected.contains("Try again") && selected.contains("retryPayment"), "plain copy spans the Markdown runs")

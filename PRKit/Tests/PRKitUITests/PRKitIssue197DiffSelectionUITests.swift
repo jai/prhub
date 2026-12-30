@@ -32,8 +32,10 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "A secondary click leaves read-only code without a keyboard")
         recordScreenshot("issue-197-secondary-click")
         let copy = app.menuItems["Copy"].firstMatch
-        (copy.exists ? copy : app.buttons["Copy"]).tap()
-        checkClipboard("group")
+        traceIssue208("Double click Copy and Paste") {
+            (copy.exists ? copy : app.buttons["Copy"]).tap()
+            checkClipboard("group")
+        }
     }
 
     func testIssue197SingleClickStillOpensTheComposer() throws {
@@ -461,7 +463,7 @@ private extension PRKitIssue197DiffSelectionUITests {
     }
 
     func openDiff(_ appearance: XCUIDevice.Appearance, title: String = "Give the deploy team access to staging") {
-        app.launch(["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"], appearance: appearance)
+        app.launch(["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES", "-PRHubTraceAnimations"], appearance: appearance)
         let row = app.staticTexts[title]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()

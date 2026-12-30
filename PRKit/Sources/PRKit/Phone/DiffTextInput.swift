@@ -517,6 +517,11 @@
             let link = CADisplayLink(target: self, selector: #selector(scrollAtEdge(_:)))
             link.add(to: .main, forMode: .common)
             edgeLink = link
+            #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-PRHubTraceAnimations") {
+                    Issue208DisplayLinks.active.insert("DiffTextTable edge \(ObjectIdentifier(self))")
+                }
+            #endif
         }
 
         @objc private func scrollAtEdge(_ link: CADisplayLink) {
@@ -540,6 +545,9 @@
         private func stopEdgeScroll() {
             edgeLink?.invalidate()
             edgeLink = nil
+            #if DEBUG
+                Issue208DisplayLinks.active.remove("DiffTextTable edge \(ObjectIdentifier(self))")
+            #endif
         }
     }
 
