@@ -108,9 +108,9 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         recordScreenshot("issue-197-returned")
         let screenshot = XCUIScreen.main.screenshot().image
         let frame = word.frame
-        let x = frame.minX + 2 * column
-        let top = CGRect(x: x - column, y: frame.minY - height, width: 2 * column, height: height)
-        let middle = CGRect(x: x + column, y: frame.minY, width: 3 * column, height: height)
+        let leading = frame.minX + 2 * column
+        let top = CGRect(x: leading - column, y: frame.minY - height, width: 2 * column, height: height)
+        let middle = CGRect(x: leading + column, y: frame.minY, width: 3 * column, height: height)
         let bottom = top.offsetBy(dx: 5 * column, dy: 2 * height)
         for region in [top, middle, bottom] {
             XCTAssertTrue(hasSelectionTint(in: region, screenshot: screenshot), "Selection is visible above reused rows")
