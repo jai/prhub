@@ -56,6 +56,8 @@
         private var dragAnchor: Range<Int>?
         private var handleOffset = CGPoint.zero
         private var pointerOrigin = CGPoint.zero
+        private weak var pointerTouch: UITouch?
+        var handlesPointerClick: Bool { pointerTouch != nil }
         private lazy var handlePan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
         private var movingStart = false
         private var selection: DiffTextRange?
@@ -96,9 +98,13 @@
             let doubleClick = UITapGestureRecognizer(target: self, action: #selector(selectWord(_:)))
             doubleClick.numberOfTapsRequired = 2
             doubleClick.allowedTouchTypes = pointer.allowedTouchTypes
-            doubleClick.delaysTouchesEnded = true
-            doubleClick.delegate = self
-            addGestureRecognizer(doubleClick)
+            let singleClick = UITapGestureRecognizer(target: self, action: #selector(comment(_:)))
+            singleClick.allowedTouchTypes = pointer.allowedTouchTypes
+            singleClick.require(toFail: doubleClick)
+            for click in [singleClick, doubleClick] {
+                click.delegate = self
+                addGestureRecognizer(click)
+            }
 
             handlePan.allowedTouchTypes = hold.allowedTouchTypes
             for gesture in [hold, pointer, handlePan] {
@@ -113,6 +119,11 @@
         func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
             if gesture !== handlePan {
                 pointerOrigin = touch.location(in: self)
+                if gesture is UITapGestureRecognizer {
+                    // UITableView normally selects on the first click, before UIKit can recognise the second.
+                    guard canSelect(at: pointerOrigin) else { return false }
+                    pointerTouch = touch
+                }
                 return true
             }
             guard let selection, !selection.isEmpty else { return false }
@@ -160,6 +171,11 @@
                 resetSelection(rowsChanged: false)
             default: break
             }
+        }
+
+        @objc private func comment(_ gesture: UITapGestureRecognizer) {
+            guard let path = indexPathForRow(at: gesture.location(in: self)) else { return }
+            diff?.tableView(self, didSelectRowAt: path)
         }
 
         @objc private func selectWord(_ gesture: UITapGestureRecognizer) {
@@ -268,6 +284,10 @@
                 return true
             }
             let point = gesture is UIPanGestureRecognizer ? pointerOrigin : gesture.location(in: self)
+            return canSelect(at: point)
+        }
+
+        private func canSelect(at point: CGPoint) -> Bool {
             guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
                   let cell = cellForRow(at: path) as? DiffLineCell,
                   cell.label.convert(cell.label.bounds, to: self).contains(point),

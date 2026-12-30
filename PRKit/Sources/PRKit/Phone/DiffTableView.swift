@@ -506,6 +506,10 @@
             table.sectionHeaderHeight = metrics.fileHeaderHeight
         }
 
+        func tableView(_: UITableView, willSelectRowAt indexPath: IndexPath) -> IndexPath? {
+            table.handlesPointerClick ? nil : indexPath
+        }
+
         func tableView(_ tableView: UITableView, didSelectRowAt indexPath: IndexPath) {
             let delay = (ProcessInfo.processInfo.systemUptime - TapProbe.received) * 1000
             NSLog("GESTURE197 row selection touch %ld delay %.3f ms", TapProbe.kind, delay)
