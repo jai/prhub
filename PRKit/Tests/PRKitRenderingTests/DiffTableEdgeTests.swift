@@ -154,11 +154,13 @@ struct DiffTableEdgeTests {
             let rect = cell.label.convert(cell.label.bounds, to: table)
             let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
             let end = try #require(table.position(from: start, offset: 8))
+            let offset = table.contentOffset
             table.selectedTextRange = table.textRange(from: start, to: end)
             for _ in 0 ..< 50 where table.code?.isComplete == false {
                 try await Task.sleep(for: .milliseconds(20))
             }
             #expect(table.code?.isComplete == true)
+            #expect(table.contentOffset == offset, "Finishing the index must not scroll the table")
             table.scrollToRow(at: IndexPath(row: 450, section: 0), at: .middle, animated: false)
             table.layoutIfNeeded()
             let card = IndexPath(row: 451, section: 0)

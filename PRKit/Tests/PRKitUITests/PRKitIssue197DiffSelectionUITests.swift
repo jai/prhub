@@ -219,12 +219,18 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { !first.isHittable })
         app.waitForStill(table)
         let header = app.buttons["file-header-0"]
+        // The grip can move off screen during the drag. Track a row near the top by its stable identifier.
+        let top = header.frame.maxY
+        let rows = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'"))
+        let visible = try XCTUnwrap(rows.allElementsBoundByIndex.first { $0.frame.minY >= top && $0.isHittable })
+        let reference = app.cells[visible.identifier]
+        let before = reference.frame.minY
         let start = try visibleGroup(in: table)
         let origin = start.screenPoint
         let edge = start.withOffset(CGVector(dx: 0, dy: header.frame.maxY + 8 - origin.y))
         start.press(forDuration: 0.8, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 1.2)
         XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
-        XCTAssertTrue(first.isHittable || start.screenPoint.y > origin.y + 2 * header.frame.height,
+        XCTAssertTrue(first.isHittable || reference.frame.minY > before + 2 * header.frame.height,
                       "Holding at the edge scrolls up")
         recordScreenshot("issue-197-edge-drag")
     }
