@@ -177,7 +177,15 @@ struct DiffDocument: Sendable {
         guard line.kind == .added || line.kind == .removed || line.kind == .context else {
             return text(of: line, limit: limit)
         }
-        let count = min(line.length, limit ?? line.length)
+        var count = min(line.length, limit ?? line.length)
+        if count < line.length {
+            // The next byte may be a continuation of a scalar that started before the display limit.
+            let bytes = source(of: line)
+            let start = bytes.startIndex + line.start
+            while count > 0, bytes[start + count] & 0xC0 == 0x80 {
+                count -= 1
+            }
+        }
         if line.isOutsideDiff {
             return decodedRaw(line, from: 0, count: count)
         }

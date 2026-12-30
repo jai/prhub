@@ -9,21 +9,32 @@
         let range: NSRange
         let indent: Int
         let origin: CGPoint
+        private var lastSelection: Range<Int>?
+        private var lastRects: [UITextSelectionRect] = []
 
-        init(label: UILabel, table: UITableView, range: NSRange) {
-            self.range = range
-            let view = UITextView(frame: label.bounds)
+        static func makeView() -> UITextView {
+            let view = UITextView()
             view.isEditable = false
             view.isScrollEnabled = false
             view.textContainerInset = .zero
             view.textContainer.lineFragmentPadding = 0
+            return view
+        }
+
+        init(cell: DiffLineCell, table: UITableView, range: NSRange, wraps: Bool) {
+            self.range = range
+            let label = cell.label
+            let view = cell.selectionView
+            view.frame = label.bounds
             view.textContainer.maximumNumberOfLines = label.numberOfLines
             view.textContainer.lineBreakMode = label.lineBreakMode
             view.attributedText = label.attributedText
             view.layoutIfNeeded()
             self.view = view
             let displayed = view.attributedText.length
-            indent = max(0, range.length - displayed)
+            // Only wrapping moves leading whitespace into the paragraph style. An unwrapped line can
+            // instead lose its tail to the ellipsis, with a direct mapping up to the clipped edge.
+            indent = wraps ? max(0, range.length - displayed) : 0
             let box = label.convert(label.bounds, to: table)
             let height = view.sizeThatFits(CGSize(width: box.width, height: .greatestFiniteMagnitude)).height
             origin = CGPoint(x: box.minX, y: box.minY + max(0, (box.height - height) / 2))
@@ -54,15 +65,18 @@
         func rectangles(for bounds: Range<Int>) -> [UITextSelectionRect] {
             let lower = max(range.location, bounds.lowerBound)
             let upper = min(NSMaxRange(range), bounds.upperBound)
+            if bounds == lastSelection { return lastRects }
             guard lower < upper, let selected = view.textRange(from: position(at: lower), to: position(at: upper))
             else { return [] }
-            return view.selectionRects(for: selected).map { rect in
+            lastSelection = bounds
+            lastRects = view.selectionRects(for: selected).map { rect in
                 DiffSelectionRect(
                     rect: rect.rect.offsetBy(dx: origin.x, dy: origin.y),
                     start: rect.containsStart && lower == bounds.lowerBound,
                     end: rect.containsEnd && upper == bounds.upperBound
                 )
             }
+            return lastRects
         }
     }
 
@@ -100,21 +114,24 @@
 
     extension DiffTextTable {
         private func geometry(at path: IndexPath) -> DiffTextGeometry? {
-            guard let cell = cellForRow(at: path) as? DiffLineCell, let range = code?.ranges[path] else { return nil }
+            guard let cell = cellForRow(at: path) as? DiffLineCell, let range = code?.ranges[path],
+                  let diff
+            else { return nil }
             if let cached = cell.selectionGeometry, cached.view.bounds.size == cell.label.bounds.size,
                cached.range == range, cached.origin.x == cell.label.convert(cell.label.bounds, to: self).minX,
                cached.origin.y >= rectForRow(at: path).minY, cached.origin.y < rectForRow(at: path).maxY
             {
                 return cached
             }
-            let layout = DiffTextGeometry(label: cell.label, table: self, range: range)
+            let layout = DiffTextGeometry(cell: cell, table: self, range: range, wraps: diff.rows.wraps)
             cell.selectionGeometry = layout
             return layout
         }
 
         func closestPosition(to point: CGPoint) -> UITextPosition? {
-            if let path = indexPathForRow(at: point), let row = geometry(at: path) {
-                return DiffTextPosition(row.offset(at: point))
+            if let path = indexPathForRow(at: point), cellForRow(at: path) is DiffLineCell {
+                prepareCode(at: path)
+                if let row = geometry(at: path) { return DiffTextPosition(row.offset(at: point)) }
             }
             let paths = indexPathsForVisibleRows ?? []
             let path = paths.filter { code?.ranges[$0] != nil }.min {
@@ -148,7 +165,11 @@
                 return DiffTextPosition(line.offset(at: CGPoint(x: caret.minX, y: edge)))
             }
             guard let source = code.ranges[path], let destination = code.ranges[next] else { return nil }
-            return DiffTextPosition(destination.location + min(offset - source.location, destination.length))
+            let targetOffset = destination.location + min(offset - source.location, destination.length)
+            guard targetOffset < NSMaxRange(destination) else { return DiffTextPosition(targetOffset) }
+            let character = code.string.rangeOfComposedCharacterSequence(at: targetOffset)
+            guard targetOffset != character.location else { return DiffTextPosition(targetOffset) }
+            return DiffTextPosition(rows < 0 ? character.location : NSMaxRange(character))
         }
 
         func caretRect(for position: UITextPosition) -> CGRect {

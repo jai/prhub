@@ -133,8 +133,12 @@
             guard rows.stamp != self.rows.stamp else {
                 return
             }
-            table.resetSelection()
             let rewraps = rows.wraps != self.rows.wraps
+            // A comment update can replace the row model without changing any selectable text or row positions.
+            let changed = table.hasCodeIndex && (rewraps || self.document.data != document.data
+                || self.document.texts.mapValues(\.data) != document.texts.mapValues(\.data)
+                || self.rows.files.map(\.rows) != rows.files.map(\.rows))
+            table.resetSelection(rowsChanged: changed)
             self.document = document
             self.rows = rows
             wrapHeights.removeAll()

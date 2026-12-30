@@ -100,6 +100,68 @@ struct DiffTableEdgeTests {
             #expect(table.selectedTextRange == nil)
         }
 
+        @Test(arguments: ["x", "🐈"])
+        func issue197UnwrappedLongLineCopiesTheWordUnderTheFinger(atCut: String) throws {
+            let prefix = "first " + String(repeating: "x", count: DiffDocument.columns - 8)
+            let line = prefix + atCut + String(repeating: "y", count: 240)
+            let patch = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1 @@\n+\(line)\n"
+            let document = DiffDocument(data: Data(patch.utf8))
+            let rows = DiffRows(document: document, threads: [], longLines: .init(wraps: false))
+            let view = DiffTableContainer(
+                document: document, rows: rows, viewed: [], font: .standard, onContent: {}, actions: actions
+            )
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            let cell = try #require(table.cellForRow(at: IndexPath(row: 1, section: 0)) as? DiffLineCell)
+            let rect = cell.label.convert(cell.label.bounds, to: table)
+            let point = CGPoint(x: rect.minX + 2 * view.metrics.columnWidth, y: rect.midY)
+            let position = try #require(table.closestPosition(to: point))
+            let direction = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+            let word = try #require(table.tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: direction))
+            #expect(table.text(in: word) == "first")
+            #expect(cell.label.text == prefix + (atCut == "x" ? "x" : "") + "⋯")
+        }
+
+        @Test func issue197DownArrowCannotSplitAnEmojiOutsideTheViewport() throws {
+            let middle = String(repeating: "+ab\n", count: 29)
+            let source = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,31 @@\n+ab\n\(middle)+a🐈b\n"
+            let view = container(showing: DiffDocument(data: Data(source.utf8)))
+            view.frame = CGRect(x: 0, y: 0, width: 320, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            let start = try #require(table.position(from: table.beginningOfDocument, offset: 2))
+            #expect(table.cellForRow(at: IndexPath(row: 31, section: 0)) == nil)
+            let end = try #require(table.position(from: start, in: .down, offset: 30))
+            let range = try #require(table.textRange(from: start, to: end))
+            #expect(table.text(in: range) == "\n" + String(repeating: "ab\n", count: 29) + "a🐈")
+        }
+
+        @Test func issue197LargeSelectionExpandsFromTheMiddleWithoutLosingItsStart() throws {
+            let view = container(showing: diff(lines: 500))
+            view.frame = CGRect(x: 0, y: 0, width: 390, height: 360)
+            view.layoutIfNeeded()
+            let table = view.table
+            let row = IndexPath(row: 250, section: 0)
+            table.scrollToRow(at: row, at: .middle, animated: false)
+            table.layoutIfNeeded()
+            let cell = try #require(table.cellForRow(at: row) as? DiffLineCell)
+            let rect = cell.label.convert(cell.label.bounds, to: table)
+            let start = try #require(table.closestPosition(to: CGPoint(x: rect.minX, y: rect.midY)))
+            let end = try #require(table.position(from: start, offset: 8))
+            table.selectedTextRange = table.textRange(from: start, to: end)
+            table.scrollToRow(at: IndexPath(row: 450, section: 0), at: .middle, animated: false)
+            table.layoutIfNeeded()
+            let target = try #require(table.cellForRow(at: IndexPath(row: 450, section: 0)) as? DiffLineCell)
+            let next = target.label.convert(target.label.bounds, to: table)
+            _ = table.closestPosition(to: CGPoint(x: next.minX, y: next.midY))
+            let selection = try #require(table.selectedTextRange)
+            #expect(table.text(in: selection) == "line 250")
+            table.selectAll(nil)
+            let all = try #require(table.selectedTextRange)
+            #expect(table.text(in: all) == (1 ... 500).map { "line \($0)" }.joined(separator: "\n"))
+        }
+
         @Test func issue197HitNearTheTopOfAWrappedLineUsesThatLine() throws {
             let long = String(repeating: "word ", count: 100)
             let source = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -0,0 +1,2 @@\n+short\n+\(long)\n"
