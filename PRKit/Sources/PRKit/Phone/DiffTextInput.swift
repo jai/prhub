@@ -466,6 +466,7 @@
 
         weak var inputDelegate: (any UITextInputDelegate)?
         lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+        var selectionAffinity: UITextStorageDirection = .forward
         var markedTextStyle: [NSAttributedString.Key: Any]?
         private var length: Int {
             code?.string.length ?? 0
@@ -477,7 +478,6 @@
             self
         }
 
-        var selectionAffinity: UITextStorageDirection = .forward
         var hasText: Bool {
             length > 0
         }
