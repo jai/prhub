@@ -32,13 +32,18 @@ capture() {
 }
 
 case_number=0
+completed=0
 active=0
 reference=0
 while :; do
     if IFS= read -r -t 18 line; then
-        printf '%s\n' "$line"
+        # Preserve diagnostic lines and all XCTest output, even on a verbose build.
+        if [[ $case_number != 0 || $line == "Test Case "* || $line == *"error:"* || $line == *"warning:"* ]]; then
+            printf '%s\n' "$line"
+        fi
         case "$line" in
             "Test Case "*" started"*) ((case_number+=1)); active=1 ;;
+            "Test Case "*passed*) ((completed+=1)); active=0 ;;
             "Test Case "*) active=0 ;;
             *"Click "*)
                 if [[ $reference == 0 && $line == *"pr-review-changes"* ]]; then
@@ -56,3 +61,5 @@ while :; do
     fi
 done
 wait
+echo "Issue205 started=$case_number passed=$completed"
+[[ $completed == "$case_number" && $completed -gt 0 ]]
