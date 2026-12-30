@@ -116,6 +116,15 @@
             table.selectionCommands
         }
 
+        override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+            for press in presses {
+                if let key = press.key {
+                    NSLog("KEY197 down at %.6f %@ flags=%lu first=%d", Date().timeIntervalSince1970, key.charactersIgnoringModifiers, key.modifierFlags.rawValue, isFirstResponder ? 1 : 0)
+                }
+            }
+            super.pressesBegan(presses, with: event)
+        }
+
         @objc func extendSelection(_ command: UIKeyCommand) {
             table.extend(command)
         }

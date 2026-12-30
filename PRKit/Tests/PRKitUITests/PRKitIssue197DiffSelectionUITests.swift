@@ -175,7 +175,9 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Selection leaves the iPad keyboard hidden")
         recordScreenshot("issue-197-keyboard")
+        NSLog("KEY197 sending A at %.6f", Date().timeIntervalSince1970)
         window.typeKey("a", modifierFlags: [.command])
+        NSLog("KEY197 sent A at %.6f", Date().timeIntervalSince1970)
         let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
         table.swipeUp(velocity: .fast)
         XCTAssertTrue(waitFor { !first.isHittable }, "The first selected row has left the viewport")
@@ -184,6 +186,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let clipboard = UIPasteboard.general
         clipboard.string = "Before Copy"
         defer { clipboard.string = nil }
+        NSLog("KEY197 sending C at %.6f", Date().timeIntervalSince1970)
         window.typeKey("c", modifierFlags: [.command])
 
         checkClipboard(members, in: table)

@@ -81,6 +81,9 @@
             if selection?.isEmpty == false {
                 let paths = indexPathsForVisibleRows
                 if firstVisible != paths?.first || lastVisible != paths?.last {
+                    if firstVisible == nil || (paths?.first?.row ?? 0) > 5 && (firstVisible?.row ?? 0) <= 5 {
+                        NSLog("KEY197 visible at %.6f first=%d", Date().timeIntervalSince1970, diff?.isFirstResponder == true ? 1 : 0)
+                    }
                     firstVisible = paths?.first
                     lastVisible = paths?.last
                     display.setNeedsSelectionUpdate()
@@ -198,7 +201,9 @@
             setSelection(anchor)
             // The enclosing scroll view accepts key commands without asking UIKit for an onscreen keyboard.
             if traitCollection.userInterfaceIdiom == .pad {
-                _ = diff?.becomeFirstResponder()
+                NSLog("KEY197 acquiring at %.6f", Date().timeIntervalSince1970)
+                let result = diff?.becomeFirstResponder()
+                NSLog("KEY197 acquired at %.6f result=%d first=%d", Date().timeIntervalSince1970, result == true ? 1 : 0, diff?.isFirstResponder == true ? 1 : 0)
             }
         }
 
@@ -294,6 +299,7 @@
         }
 
         func resetSelection(rowsChanged: Bool = true) {
+            NSLog("KEY197 reset at %.6f first=%d range=%@", Date().timeIntervalSince1970, diff?.isFirstResponder == true ? 1 : 0, String(describing: selection?.bounds))
             stopEdgeScroll()
             indexing?.cancel()
             indexing = nil
@@ -379,6 +385,7 @@
         }
 
         override func copy(_: Any?) {
+            NSLog("KEY197 copy at %.6f first=%d range=%@", Date().timeIntervalSince1970, diff?.isFirstResponder == true ? 1 : 0, String(describing: selection?.bounds))
             if selectAllWhenReady {
                 copyWhenReady = true
                 return
@@ -388,6 +395,7 @@
         }
 
         override func selectAll(_: Any?) {
+            NSLog("KEY197 all at %.6f first=%d range=%@", Date().timeIntervalSince1970, diff?.isFirstResponder == true ? 1 : 0, String(describing: selection?.bounds))
             guard code?.isComplete == false else {
                 selectIndexedText()
                 return
