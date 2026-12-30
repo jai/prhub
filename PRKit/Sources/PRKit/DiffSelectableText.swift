@@ -19,7 +19,7 @@ struct DiffSelectableText {
         let total = visibleSections.reduce(0) { $0 + rows.files[$1].rows.count }
         let window = total > 256 ? focus : nil
         isComplete = window == nil
-        for section in visibleSections {
+        sections: for section in visibleSections {
             let file = rows.files[section].rows
             var indices = file.indices
             if let window {
@@ -27,6 +27,9 @@ struct DiffSelectableText {
                 indices = max(0, window.item - 128) ..< min(file.count, window.item + 128)
             }
             for index in indices {
+                if index.isMultiple(of: 256), Task.isCancelled {
+                    break sections
+                }
                 let row = file[index]
                 guard let line = row.codeLine else { continue }
                 let source = document.lines[line]
@@ -60,11 +63,13 @@ struct DiffSelectableText {
         self.paths = paths
     }
 
-    /// Select All may span many files. Return a fresh index to the main actor when the reader asks for it.
+    /// Only a complete, uncancelled snapshot may replace the active selection window.
     @concurrent static func full(
         document: DiffDocument, rows: DiffRows, visibleSections: [Int]
-    ) async -> sending DiffSelectableText {
-        DiffSelectableText(document: document, rows: rows, visibleSections: visibleSections)
+    ) async -> sending DiffSelectableText? {
+        guard !Task.isCancelled else { return nil }
+        let index = DiffSelectableText(document: document, rows: rows, visibleSections: visibleSections)
+        return Task.isCancelled ? nil : index
     }
 
     /// Row starts are monotonic. Keyboard movement must not walk the entire file for each key repeat.
