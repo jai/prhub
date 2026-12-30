@@ -65,7 +65,9 @@
         func rectangles(for bounds: Range<Int>) -> [UITextSelectionRect] {
             let lower = max(range.location, bounds.lowerBound)
             let upper = min(NSMaxRange(range), bounds.upperBound)
-            if bounds == lastSelection { return lastRects }
+            if bounds == lastSelection {
+                return lastRects
+            }
             guard lower < upper, let selected = view.textRange(from: position(at: lower), to: position(at: upper))
             else { return [] }
             lastSelection = bounds
@@ -131,7 +133,9 @@
         func closestPosition(to point: CGPoint) -> UITextPosition? {
             if let path = indexPathForRow(at: point), cellForRow(at: path) is DiffLineCell {
                 prepareCode(at: path)
-                if let row = geometry(at: path) { return DiffTextPosition(row.offset(at: point)) }
+                if let row = geometry(at: path) {
+                    return DiffTextPosition(row.offset(at: point))
+                }
             }
             let paths = indexPathsForVisibleRows ?? []
             let path = paths.filter { code?.ranges[$0] != nil }.min {

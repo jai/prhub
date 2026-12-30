@@ -38,7 +38,9 @@
         var onContent: (() -> Void)?
         var onContentSize: (() -> Void)?
         private var cachedText: DiffSelectableText?
-        var hasCodeIndex: Bool { cachedText != nil }
+        var hasCodeIndex: Bool {
+            cachedText != nil
+        }
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
@@ -276,7 +278,9 @@
         }
 
         var code: DiffSelectableText? {
-            if cachedText == nil { indexCode(around: nil) }
+            if cachedText == nil {
+                indexCode(around: nil)
+            }
             return cachedText
         }
 
@@ -306,7 +310,9 @@
             if let anchor = dragAnchor {
                 dragAnchor = (anchor.lowerBound + start) ..< (anchor.upperBound + start)
             }
-            if let keyboardAnchor { self.keyboardAnchor = keyboardAnchor + start }
+            if let keyboardAnchor {
+                self.keyboardAnchor = keyboardAnchor + start
+            }
         }
 
         func resetSelection(rowsChanged: Bool = true) {
