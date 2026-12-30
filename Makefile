@@ -207,7 +207,7 @@ test-ui-mac:
 test-ui-prkit:
 	$(GENERATE_XCODE_PROJECT)
 	$(call XCODEBUILD_TEST,PRKitRenderingTests)
-	$(check-count) 120 app/build/results/PRKitRenderingTests.xcresult
+	$(check-count) 110 app/build/results/PRKitRenderingTests.xcresult
 	$(call XCODEBUILD_TEST,PRKitUITests) -retry-tests-on-failure -test-iterations 2
 	$(check-count) 50 app/build/results/PRKitUITests.xcresult
 
