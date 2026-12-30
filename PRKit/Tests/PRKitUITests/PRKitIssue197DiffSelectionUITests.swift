@@ -81,7 +81,8 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         line.withOffset(CGVector(dx: 4 * column, dy: 0)).doubleClick()
         let copy = app.menuItems["Copy"].firstMatch
         let handle = line.withOffset(CGVector(dx: 7 * column, dy: row.frame.height * 0.8))
-        let end = line.withOffset(CGVector(dx: 19 * column, dy: 0))
+        // Keep the same grip height. Moving up by the handle offset would select the row above.
+        let end = handle.withOffset(CGVector(dx: 12 * column, dy: 0))
         handle.click(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
         XCTAssertTrue(waitFor { copy.exists || app.buttons["Copy"].exists })
         (copy.exists ? copy : app.buttons["Copy"]).tap()
