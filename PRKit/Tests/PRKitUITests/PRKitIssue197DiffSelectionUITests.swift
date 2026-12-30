@@ -3,6 +3,11 @@ import XCTest
 /// The PRKit UI plan runs this fixture on both iPhone and iPad. Use the actual edit menu and pasteboard.
 @MainActor
 final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
+    func testIssue197PointerDragOnIPad() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
+        copyAcrossRows(.light, pointer: true)
+    }
+
     func testIssue197CopyAcrossRowsInLightMode() {
         copyAcrossRows(.light)
     }
@@ -83,7 +88,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { field.value as? String == "Draft" })
     }
 
-    private func copyAcrossRows(_ appearance: XCUIDevice.Appearance) {
+    private func copyAcrossRows(_ appearance: XCUIDevice.Appearance, pointer: Bool = false) {
         openDiff(appearance)
         let group = app.cells["diff-line-5"]
         let closingBrace = app.cells["diff-line-7"]
@@ -97,19 +102,26 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let column = ("M" as NSString).size(withAttributes: [.font: font]).width
         let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
         XCTAssertTrue(code.exists)
+        XCTAssertEqual(code.label, "  group  = \"deploy\"")
+        XCTAssertTrue(group.staticTexts["Line 2"].exists, "The line number remains available to VoiceOver")
         let codeX = code.frame.minX - group.frame.minX
         let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: codeX + 4.5 * column, dy: 0))
         let end = closingBrace.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: codeX + 1.5 * column, dy: 0))
-        start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        if pointer {
+            start.click(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        } else {
+            start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        }
 
         let menuItem = app.menuItems["Copy"].firstMatch
         let button = app.buttons["Copy"].firstMatch
         let hasCopy = waitFor { menuItem.exists || button.exists }
-        let theme = appearance == .light ? "light" : "dark"
+        let theme = pointer ? "pointer" : (appearance == .light ? "light" : "dark")
         recordScreenshot("issue-197-\(theme)")
         XCTAssertTrue(hasCopy, "Dragging from group through the closing brace offers Copy")
+        XCTAssertFalse(app.menuItems["Cut"].exists || app.menuItems["Paste"].exists)
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Selecting read-only code leaves the keyboard hidden")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         (menuItem.exists ? menuItem : button).tap()

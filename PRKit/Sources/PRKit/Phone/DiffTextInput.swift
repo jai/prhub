@@ -194,6 +194,10 @@
             return kind == .added || kind == .removed || kind == .context
         }
 
+        // UITextInput participates in the keyboard responder chain, but diff code is read-only.
+        private let emptyInput = UIView()
+        override var inputView: UIView? { emptyInput }
+
         override var canBecomeFirstResponder: Bool {
             true
         }
