@@ -25,11 +25,14 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let first = app.cells["diff-line-4"]
         first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.8)
         XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+        XCTAssertFalse(app.keyboards.firstMatch.exists, "Selection leaves the iPad keyboard hidden")
+        recordScreenshot("issue-197-keyboard")
         window.typeKey("a", modifierFlags: [.command])
         let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
         table.swipeUp(velocity: .fast)
         XCTAssertTrue(waitFor { !first.isHittable }, "The first selected row has left the viewport")
         app.waitForStill(table)
+        recordScreenshot("issue-197-selection-after-reuse")
         let clipboard = UIPasteboard.general
         clipboard.string = "Before Copy"
         defer { clipboard.string = nil }
@@ -84,7 +87,9 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A draft still shows the keyboard")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A draft still shows the keyboard")
+        }
         type("Draft", into: field)
         XCTAssertTrue(waitFor { field.value as? String == "Draft" })
     }

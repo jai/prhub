@@ -106,6 +106,10 @@
                 menu.dismissMenu()
                 display.isActivated = true
                 setSelection(anchor)
+                // The enclosing scroll view accepts key commands without asking UIKit for an onscreen keyboard.
+                if traitCollection.userInterfaceIdiom == .pad {
+                    _ = diff?.becomeFirstResponder()
+                }
             case .changed, .ended:
                 guard let anchor = dragAnchor, let position = closestPosition(to: point) as? DiffTextPosition else { return }
                 let target = position.offset
@@ -115,6 +119,10 @@
                     setSelection(anchor.lowerBound ..< target)
                 } else {
                     setSelection(anchor)
+                // The enclosing scroll view accepts key commands without asking UIKit for an onscreen keyboard.
+                if traitCollection.userInterfaceIdiom == .pad {
+                    _ = diff?.becomeFirstResponder()
+                }
                 }
                 if gesture.state == .ended {
                     dragAnchor = nil
@@ -177,9 +185,9 @@
             menu.dismissMenu()
             display.isActivated = false
             dragAnchor = nil
-            if isFirstResponder {
+            if let diff, diff.isFirstResponder {
                 // apple-lint: allow raw-keyboard-dismissal: The read-only selection must relinquish focus before its rows change.
-                _ = resignFirstResponder()
+                _ = diff.resignFirstResponder()
             }
             selection = nil
             keyboardAnchor = nil
@@ -205,21 +213,21 @@
             return kind == .added || kind == .removed || kind == .context
         }
 
-        override var canBecomeFirstResponder: Bool {
-            true
-        }
-
-        override var keyCommands: [UIKeyCommand]? {
+        var selectionCommands: [UIKeyCommand]? {
             guard selection != nil else { return nil }
-            return [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
+            let arrows = [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
                     UIKeyCommand.inputUpArrow, UIKeyCommand.inputDownArrow].map {
-                let command = UIKeyCommand(input: $0, modifierFlags: .shift, action: #selector(extend(_:)))
+                let command = UIKeyCommand(input: $0, modifierFlags: .shift, action: #selector(DiffTableContainer.extendSelection(_:)))
                 command.wantsPriorityOverSystemBehavior = true
                 return command
             }
+            return arrows + [
+                UIKeyCommand(input: "c", modifierFlags: .command, action: #selector(copy(_:))),
+                UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectAll(_:)))
+            ]
         }
 
-        @objc private func extend(_ command: UIKeyCommand) {
+        func extend(_ command: UIKeyCommand) {
             guard let selection, let key = command.input else { return }
             let direction: UITextLayoutDirection
             switch key {
@@ -240,28 +248,6 @@
             if let code, let index = code.rowIndex(at: next.offset), cellForRow(at: code.paths[index]) == nil {
                 safeScroll(to: code.paths[index], at: .none, animated: false)
             }
-        }
-
-        // apple-lint: allow raw-keyboard-dismissal: UIKit calls this when focus leaves the noneditable diff.
-        override func resignFirstResponder() -> Bool {
-            // apple-lint: allow raw-keyboard-dismissal: UIKit decides whether the table can give up focus.
-            guard super.resignFirstResponder() else { return false }
-            menu.dismissMenu()
-            display.isActivated = false
-            dragAnchor = nil
-            selection = nil
-            keyboardAnchor = nil
-            return true
-        }
-
-        override func canPerformAction(_ action: Selector, withSender _: Any?) -> Bool {
-            if action == #selector(extend(_:)) {
-                return selection != nil
-            }
-            if action == #selector(copy(_:)) {
-                return selection?.isEmpty == false
-            }
-            return action == #selector(selectAll(_:)) && isFirstResponder
         }
 
         override func copy(_: Any?) {
