@@ -43,6 +43,9 @@
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
+        private var edgeLink: CADisplayLink?
+        private var edgeSpeed: CGFloat = 0
+        private var edgePoint = CGPoint.zero
         private var handleOffset = CGPoint.zero
         private var pointerOrigin = CGPoint.zero
         private weak var pointerTouch: UITouch?
@@ -171,19 +174,7 @@
                 dragAnchor = anchor
                 beginSelection(anchor)
             case .changed, .ended:
-                guard let position = closestPosition(to: point) as? DiffTextPosition, let anchor = dragAnchor else { return }
-                let target = position.offset
-                if target < anchor.lowerBound {
-                    setSelection(target ..< anchor.upperBound)
-                } else if target > anchor.upperBound {
-                    setSelection(anchor.lowerBound ..< target)
-                } else {
-                    setSelection(anchor)
-                }
-                if gesture.state == .ended {
-                    dragAnchor = nil
-                    showMenu()
-                }
+                updateDrag(at: point, ended: gesture.state == .ended)
             case .cancelled:
                 resetSelection(rowsChanged: false)
             default: break
@@ -237,15 +228,7 @@
             }
             let point = gesture.location(in: self)
             let target = CGPoint(x: point.x + handleOffset.x, y: point.y + handleOffset.y)
-            if let position = closestPosition(to: target) as? DiffTextPosition,
-               let anchor = dragAnchor?.lowerBound, position.offset != anchor
-            {
-                setSelection(min(anchor, position.offset) ..< max(anchor, position.offset))
-            }
-            if gesture.state == .ended || gesture.state == .cancelled {
-                dragAnchor = nil
-                showMenu()
-            }
+            updateDrag(at: target, ended: gesture.state == .ended || gesture.state == .cancelled)
         }
 
         func editMenuInteraction(
@@ -324,6 +307,7 @@
         }
 
         func resetSelection(rowsChanged: Bool = true) {
+            stopEdgeScroll()
             cancelSelectAll()
             if selection != nil {
                 menu.dismissMenu()
@@ -470,6 +454,68 @@
         var markedTextStyle: [NSAttributedString.Key: Any]?
         private var length: Int {
             code?.string.length ?? 0
+        }
+    }
+
+    extension DiffTextTable {
+        private func updateDrag(at point: CGPoint, ended: Bool) {
+            extendDrag(to: point)
+            if ended {
+                stopEdgeScroll()
+                dragAnchor = nil
+                showMenu()
+            } else {
+                updateEdgeScroll(at: point)
+            }
+        }
+
+        private func extendDrag(to point: CGPoint) {
+            guard let position = closestPosition(to: point) as? DiffTextPosition, let anchor = dragAnchor else { return }
+            let target = position.offset
+            setSelection(min(target, anchor.lowerBound) ..< max(target, anchor.upperBound))
+        }
+
+        /// Hold the grip in viewport coordinates while the rows move beneath it.
+        private func updateEdgeScroll(at point: CGPoint) {
+            let margin: CGFloat = 36
+            let top = adjustedContentInset.top + sectionHeaderHeight
+            let bottom = bounds.height - adjustedContentInset.bottom
+            edgePoint = CGPoint(x: point.x, y: point.y - bounds.minY)
+            let above = min(0, edgePoint.y - top - margin)
+            let below = max(0, edgePoint.y - bottom + margin)
+            let fraction = max(-1, min(1, (above + below) / margin))
+            edgeSpeed = fraction * 360
+            guard edgeSpeed != 0 else {
+                stopEdgeScroll()
+                return
+            }
+            guard edgeLink == nil else { return }
+            let link = CADisplayLink(target: self, selector: #selector(scrollAtEdge(_:)))
+            link.add(to: .main, forMode: .common)
+            edgeLink = link
+        }
+
+        @objc private func scrollAtEdge(_ link: CADisplayLink) {
+            guard window != nil, dragAnchor != nil else {
+                stopEdgeScroll()
+                return
+            }
+            let elapsed = CGFloat(link.targetTimestamp - link.timestamp)
+            let top = -adjustedContentInset.top
+            let bottom = max(top, contentSize.height + adjustedContentInset.bottom - bounds.height)
+            let next = max(top, min(bottom, contentOffset.y + edgeSpeed * elapsed))
+            guard next != contentOffset.y else {
+                stopEdgeScroll()
+                return
+            }
+            contentOffset.y = next
+            layoutIfNeeded()
+            extendDrag(to: CGPoint(x: edgePoint.x, y: edgePoint.y + bounds.minY))
+        }
+
+        private func stopEdgeScroll() {
+            edgeLink?.invalidate()
+            edgeLink = nil
         }
     }
 

@@ -199,14 +199,8 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         table.swipeUp(velocity: .fast)
         XCTAssertTrue(waitFor { !first.isHittable })
         app.waitForStill(table)
-        let groups = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group  ="))
-        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
-        let code = try XCTUnwrap(groups.allElementsBoundByIndex.first { group in
-            group.frame.midY > viewport.midY && group.frame.midY < viewport.maxY && group.isHittable
-        })
-        // A partly occluded top row can be hittable while the header covers the code.
-        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-        start.withOffset(CGVector(dx: 2 * code.frame.height, dy: 0)).press(forDuration: 0.8)
+        let group = try visibleGroup(in: table)
+        group.press(forDuration: 0.8)
         XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
         window.typeKey("a", modifierFlags: [.command])
         let clipboard = UIPasteboard.general
@@ -215,6 +209,53 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         window.typeKey("c", modifierFlags: [.command])
         let expected = Array(repeating: members, count: 3).joined(separator: "\n")
         checkClipboard(expected, in: table, checkEnds: true)
+    }
+
+    func testIssue197HeldDragScrollsPastTheTopOfTheViewport() throws {
+        openDiff(.light)
+        let first = app.cells["diff-line-4"]
+        let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
+        table.swipeUp(velocity: .fast)
+        XCTAssertTrue(waitFor { !first.isHittable })
+        app.waitForStill(table)
+        let header = app.buttons["file-header-0"]
+        let start = try visibleGroup(in: table)
+        let origin = start.screenPoint
+        let edge = start.withOffset(CGVector(dx: 0, dy: header.frame.maxY + 8 - origin.y))
+        start.press(forDuration: 0.8, thenDragTo: edge, withVelocity: .slow, thenHoldForDuration: 1.2)
+        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+        XCTAssertTrue(first.isHittable || start.screenPoint.y > origin.y + 2 * header.frame.height,
+                      "Holding at the edge scrolls up")
+        recordScreenshot("issue-197-edge-drag")
+    }
+
+    func testIssue197HoldingTheTrailingHandleScrollsDown() {
+        openDiff(.light)
+        let row = app.cells["diff-line-5"]
+        let table = app.tables.containing(.cell, identifier: row.identifier).firstMatch
+        let code = row.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let line = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        line.withOffset(CGVector(dx: 4 * column, dy: 0)).press(forDuration: 0.8)
+        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5))
+        let grip = line.withOffset(CGVector(dx: 7 * column, dy: row.frame.height * 0.8))
+        let controls = app.buttons["pr-review-approve"]
+        let edge = grip.withOffset(CGVector(dx: 0, dy: controls.frame.minY - grip.screenPoint.y - row.frame.height))
+        grip.press(forDuration: 0.05, thenDragTo: edge, withVelocity: .fast, thenHoldForDuration: 1.2)
+        XCTAssertTrue(waitFor { !row.isHittable }, "Dragging the handle beyond the last visible rows scrolls down")
+        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+        recordScreenshot("issue-197-edge-handle")
+        app.waitForStill(table)
+    }
+
+    private func visibleGroup(in table: XCUIElement) throws -> XCUICoordinate {
+        let groups = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group  ="))
+        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
+        let code = try XCTUnwrap(groups.allElementsBoundByIndex.first { group in
+            group.frame.midY > viewport.midY && group.frame.midY < viewport.maxY && group.isHittable
+        })
+        // A partly occluded top row can be hittable while the header covers the code.
+        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+        return start.withOffset(CGVector(dx: 2 * code.frame.height, dy: 0))
     }
 
     private var members: String {
