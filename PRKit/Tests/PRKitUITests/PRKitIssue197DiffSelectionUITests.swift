@@ -30,7 +30,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         defer { clipboard.string = nil }
         window.typeKey("c", modifierFlags: [.command])
 
-        let expected = (1 ... 30).map { member in
+        let expected = (1 ... 2000).map { member in
             """
             resource "access_membership" "member_\(member)" {
               group  = "deploy"
@@ -76,6 +76,17 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         field.tap()
         app.type("Draft", into: field)
         XCTAssertTrue(waitFor { field.value as? String == "Draft" })
+    }
+
+    func testIssue197ScrollSample() {
+        openDiff(.light)
+        let table = app.tables.containing(.cell, identifier: "diff-line-4").firstMatch
+        for _ in 0 ..< 6 {
+            table.swipeUp(velocity: .fast)
+            RunLoop.current.run(until: Date.now.addingTimeInterval(0.8))
+        }
+        XCTAssertFalse(app.cells["diff-line-4"].isHittable)
+        recordScreenshot("issue-197-scroll")
     }
 
     private func copyAcrossRows(_ appearance: XCUIDevice.Appearance) {
