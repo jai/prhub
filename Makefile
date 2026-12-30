@@ -144,12 +144,12 @@ SWIFT_JOBS ?= 4
 # Use fresh reports so a previous run cannot satisfy the floor. SwiftPM writes a
 # second file for Swift Testing when XCTest is also enabled.
 check-count = python3 -I scripts/check_test_count.py
-swift-tests = report=$(mktemp -d) && trap 'rm -rf "$report"' EXIT && \
-	swift test -j $(SWIFT_JOBS) --filter $(1) --xunit-output "$report/results.xml" && \
-	$(check-count) $(2) "$report"/*.xml
-vitest = report=$(mktemp -d) && trap 'rm -rf "$report"' EXIT && \
-	npm --prefix $(1) run test:$(2) -- --reporter=default --reporter=junit --outputFile.junit="$report/results.xml" && \
-	$(check-count) $(3) "$report/results.xml"
+swift-tests = report=$$(mktemp -d) && trap 'rm -rf "$$report"' EXIT && \
+	swift test -j $(SWIFT_JOBS) --filter $(1) --xunit-output "$$report/results.xml" && \
+	$(check-count) $(2) "$$report"/*.xml
+vitest = report=$$(mktemp -d) && trap 'rm -rf "$$report"' EXIT && \
+	npm --prefix $(1) run test:$(2) -- --reporter=default --reporter=junit --outputFile.junit="$$report/results.xml" && \
+	$(check-count) $(3) "$$report/results.xml"
 
 test-unit-ios:
 	$(call swift-tests,PRHubUnitTests,200)
