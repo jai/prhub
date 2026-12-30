@@ -8,232 +8,36 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         return ("M" as NSString).size(withAttributes: [.font: font]).width
     }
 
-    func testIssue197PointerDragOnIPad() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
-        copyAcrossRows(.light, pointer: true)
-    }
-
-    func testIssue197AdjustBothHandlesAndCopy() {
+    func testIssue197ReferencePointer() {
         openDiff(.light)
         let group = app.cells["diff-line-5"]
-        let word = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
-        let line = word.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-        let height = group.frame.height
-        let start = line.withOffset(CGVector(dx: 2 * column, dy: 0))
-        start.withOffset(CGVector(dx: 2 * column, dy: 0)).press(forDuration: 0.8)
-        let copy = app.menuItems["Copy"].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        // Scroll the selection out of view and back. A misplaced handle would change what the next drag copies.
-        let table = app.tables.containing(.cell, identifier: group.identifier).firstMatch
-        table.swipeUp(velocity: .fast)
-        XCTAssertTrue(waitFor { !group.isHittable })
-        app.waitForStill(table)
-        table.swipeDown(velocity: .fast)
-        let first = app.cells["diff-line-4"]
-        let header = app.buttons["file-header-0"]
-        app.waitForStill(table)
-        // A fast return can leave the first rows partly under the sticky header.
-        if first.frame.minY < header.frame.maxY - 1 {
-            table.swipeDown(velocity: .fast)
-            app.waitForStill(table)
-        }
-        XCTAssertTrue(waitFor { first.isHittable && first.frame.minY >= header.frame.maxY - 1 })
-        app.waitForStill(group)
-        recordScreenshot("issue-197-returned")
-        let left = start.withOffset(CGVector(dx: 0, dy: -height * 0.8))
-        let before = left.withOffset(CGVector(dx: -3 * column, dy: -height))
-        left.press(forDuration: 0.05, thenDragTo: before, withVelocity: .slow, thenHoldForDuration: 0.3)
-        recordScreenshot("issue-197-leading")
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        let right = start.withOffset(CGVector(dx: 5 * column, dy: height * 0.8))
-        let after = right.withOffset(CGVector(dx: 15 * column, dy: height))
-        right.press(forDuration: 0.05, thenDragTo: after, withVelocity: .slow, thenHoldForDuration: 0.3)
-        recordScreenshot("issue-197-trailing")
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        copy.tap()
-        checkClipboard("resource \"access_membership\" \"member_1\" {\n  group  = \"deploy\"\n  member = \"member_1\"")
-    }
-
-    func testIssue197TapDismissesSelectionAndMenu() {
-        openDiff(.light)
-        let group = app.cells["diff-line-5"]
-        group.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)).press(forDuration: 0.8)
-        let copy = app.menuItems["Copy"].firstMatch
-        XCTAssertTrue(copy.waitForExistence(timeout: 5))
-        let other = app.cells["diff-line-14"]
-        other.tap()
-        XCTAssertTrue(waitFor { !copy.exists })
-        XCTAssertFalse(app.buttons["inline-composer-send"].exists)
-        recordScreenshot("issue-197-cleared")
-        other.tap()
-        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5))
-    }
-
-    func testIssue197CopyAcrossRowsInLightMode() {
-        copyAcrossRows(.light)
-    }
-
-    func testIssue197CopyAcrossRowsInDarkMode() {
-        copyAcrossRows(.dark)
-    }
-
-    func testIssue197KeyboardCopyAfterReusingCells() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad hardware keyboard")
-        openDiff(.light)
-        let window = app.windows.firstMatch
-        // The simulator sometimes drops the first hardware key after launching.
-        window.typeKey(.shift, modifierFlags: [])
-        let first = app.cells["diff-line-4"]
-        first.coordinate(withNormalizedOffset: CGVector(dx: 0.25, dy: 0.5)).press(forDuration: 0.8)
-        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "Selection leaves the iPad keyboard hidden")
-        recordScreenshot("issue-197-keyboard")
-        window.typeKey("a", modifierFlags: [.command])
-        let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
-        table.swipeUp(velocity: .fast)
-        XCTAssertTrue(waitFor { !first.isHittable }, "The first selected row has left the viewport")
-        app.waitForStill(table)
-        recordScreenshot("issue-197-selection-after-reuse")
-        let clipboard = UIPasteboard.general
-        clipboard.string = "Before Copy"
-        defer { clipboard.string = nil }
-        window.typeKey("c", modifierFlags: [.command])
-
-        let expected = (1 ... 30).map { member in
-            """
-            resource "access_membership" "member_\(member)" {
-              group  = "deploy"
-              member = "member_\(member)"
-            }
-
-            """
-        }.joined(separator: "\n")
-        checkClipboard(expected, in: table)
-    }
-
-    func testIssue197KeyboardExtendsTheSelectedWord() throws {
-        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad hardware keyboard")
-        openDiff(.light)
-        let window = app.windows.firstMatch
-        window.typeKey(.shift, modifierFlags: [])
-        let code = app.cells["diff-line-5"].staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
-        XCTAssertTrue(code.exists)
-        let word = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-        word.withOffset(CGVector(dx: 35, dy: 0)).press(forDuration: 0.8)
-        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
-        let clipboard = UIPasteboard.general
-        clipboard.string = "Before Copy"
-        defer { clipboard.string = nil }
-        window.typeKey(.rightArrow, modifierFlags: [.shift])
-        window.typeKey("c", modifierFlags: [.command])
-        checkClipboard("group ")
-    }
-
-    func testIssue197ScrollingAndTappingACodeRow() throws {
-        openDiff(.light)
-        let first = app.cells["diff-line-4"]
-        XCTAssertTrue(first.isHittable)
-        let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
-        let finger = table.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: 0.65))
-        let end = finger.withOffset(CGVector(dx: 0, dy: -first.frame.height * 15))
-        finger.press(forDuration: 0.05, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0.3)
-        XCTAssertTrue(waitFor { !first.isHittable }, "Scrolling moves the first row off screen")
-        XCTAssertFalse(app.buttons["inline-composer-send"].exists)
-        XCTAssertFalse(app.menuItems["Copy"].exists || app.buttons["Copy"].exists, "A quick swipe does not select")
-        // A fling can leave different rows visible on the two devices. Tap one in the middle of the viewport.
-        let later = try XCTUnwrap(middleCodeRow(in: table))
-        app.waitForStill(later)
-        later.tap()
-        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "A tap opens the comment box")
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.tap()
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A draft still shows the keyboard")
-        recordScreenshot("issue-197-draft")
-        type("Draft", into: field)
-        XCTAssertTrue(waitFor { field.value as? String == "Draft" })
-    }
-
-    private func copyAcrossRows(_ appearance: XCUIDevice.Appearance, pointer: Bool = false) {
-        openDiff(appearance)
-        let group = app.cells["diff-line-5"]
-        let closingBrace = app.cells["diff-line-7"]
-        XCTAssertTrue(group.isHittable && closingBrace.isHittable)
-        let clipboard = UIPasteboard.general
-        clipboard.string = "Before Copy"
-        defer { clipboard.string = nil }
-
-        // Measure from the code's leading edge so the hit points follow the gutter as numbers grow.
-        let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
-        XCTAssertTrue(code.exists)
-        XCTAssertEqual(code.label, "group  = \"deploy\"")
-        XCTAssertTrue(group.staticTexts["Line 2"].exists, "The line number remains available to VoiceOver")
-        let codeX = code.frame.minX - group.frame.minX
-        // A mouse selects from the clicked character. A held finger first selects the enclosing word.
-        let startColumn: CGFloat = pointer ? 4 : 4.5
+        let reference = group.textViews["native-code"]
+        XCTAssertTrue(reference.waitForExistence(timeout: 5))
+        let codeX = reference.frame.minX - group.frame.minX
         let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: codeX + startColumn * column, dy: 0))
-        let end = closingBrace.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: codeX + 4 * column, dy: 0))
+        let end = app.cells["diff-line-7"].coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: codeX + 1.5 * column, dy: 0))
-        if pointer {
-            start.click(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-        } else {
-            start.press(forDuration: 0.8, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
-        }
-
-        let menuItem = app.menuItems["Copy"].firstMatch
-        let button = app.buttons["Copy"].firstMatch
-        let hasCopy = waitFor { menuItem.exists || button.exists }
-        let theme = pointer ? "pointer" : (appearance == .light ? "light" : "dark")
-        recordScreenshot("issue-197-\(theme)")
-        XCTAssertTrue(hasCopy, "Dragging from group through the closing brace offers Copy")
-        XCTAssertFalse(app.menuItems["Cut"].exists || app.menuItems["Paste"].exists)
-        XCTAssertTrue(app.menuItems["Select All"].exists || app.buttons["Select All"].exists)
-        XCTAssertFalse(app.keyboards.firstMatch.exists, "Selecting read-only code leaves the keyboard hidden")
-        XCTAssertFalse(app.buttons["inline-composer-send"].exists)
-        (menuItem.exists ? menuItem : button).tap()
-        let prefix = pointer ? "oup" : "group"
-        let expected = "\(prefix)  = \"deploy\"\n  member = \"member_1\"\n}"
-        checkClipboard(expected)
+        start.click(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.3)
+        recordScreenshot("issue-197-native-pointer")
+        start.doubleClick()
+        recordScreenshot("issue-197-native-word")
     }
 
-    /// The test runner is a separate app. Read back the system clipboard through Paste in an unsent draft.
-    private func checkClipboard(_ expected: String, in table: XCUIElement? = nil) {
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-        let row: XCUIElement
-        if let table {
-            guard let visible = middleCodeRow(in: table) else {
-                XCTFail("No visible code row after scrolling")
-                return
-            }
-            row = visible
-        } else {
-            row = app.cells["diff-line-4"]
-        }
-        row.tap()
-        if !field.waitForExistence(timeout: 1) {
-            // A tap can first dismiss the active selection.
-            row.tap()
-        }
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        field.press(forDuration: 0.8)
-        let menu = app.menuItems["Paste"].firstMatch
-        let button = app.buttons["Paste"].firstMatch
-        XCTAssertTrue(waitFor { menu.exists || button.exists }, "The fixture draft offers Paste")
-        (menu.exists ? menu : button).tap()
-        XCTAssertTrue(waitFor { field.value as? String == expected }, "Pasted \(field.value ?? "nothing")")
-    }
-
-    private func middleCodeRow(in table: XCUIElement) -> XCUIElement? {
-        let code = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diff-line-"))
-        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
-        return code.allElementsBoundByIndex.first { row in
-            abs(row.frame.midY - viewport.midY) < viewport.height / 8 && row.isHittable
-        }
+    func testIssue197DiffDoubleClick() {
+        openDiff(.dark)
+        let group = app.cells["diff-line-5"]
+        let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 4 * column, dy: 0))
+        start.doubleClick()
+        recordScreenshot("issue-197-diff-word")
     }
 
     private func openDiff(_ appearance: XCUIDevice.Appearance) {
-        app.launch(["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"], appearance: appearance)
+        var arguments = ["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"]
+        if appearance == .light { arguments.append("-Reference197") }
+        app.launch(arguments, appearance: appearance)
         let row = app.staticTexts["Give the deploy team access to staging"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()

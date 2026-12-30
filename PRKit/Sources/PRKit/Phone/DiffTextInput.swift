@@ -71,6 +71,7 @@
 
         func installSelection(in container: DiffTableContainer) {
             diff = container
+            if ProcessInfo.processInfo.arguments.contains("-Reference197") { return }
             let hold = UILongPressGestureRecognizer(target: self, action: #selector(selectCode(_:)))
             hold.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
             // Motion before the hold fails the press, leaving the existing pans free to scroll.
@@ -304,6 +305,7 @@
             get { selection }
             set {
                 selection = newValue as? DiffTextRange
+                NSLog("GESTURE197 diff range %@", String(describing: selection?.bounds))
                 keyboardAnchor = nil
             }
         }
