@@ -177,13 +177,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         window.typeKey("c", modifierFlags: [.command])
 
         let expected = (1 ... 30).map { member in
-            """
-            resource "access_membership" "member_\(member)" {
-              group  = "deploy"
-              member = "member_\(member)"
-            }
-
-            """
+            "resource \"access_membership\" \"member_\(member)\" {\n  group  = \"deploy\"\n  member = \"member_\(member)\"\n}\n"
         }.joined(separator: "\n")
         checkClipboard(expected, in: table)
     }
@@ -329,7 +323,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { field.value as? String == expected }, "Pasted \(field.value ?? "nothing")")
     }
 
-    // The fixture draws black code on pale green. Only the selection adds blue inside these three regions.
+    /// The fixture draws black code on pale green. Only the selection adds blue inside these three regions.
     private func hasSelectionTint(in region: CGRect, screenshot: UIImage) -> Bool {
         guard let image = screenshot.cgImage else { return false }
         let scale = CGFloat(image.width) / app.frame.width
