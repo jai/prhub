@@ -31,11 +31,13 @@
             let other = try #require(fields.first { $0.text == "Reply" })
             #expect(other.smartQuotesType == .default)
             #expect(other.smartDashesType == .default)
+            #expect(other.smartInsertDeleteType == .default)
             #expect(editor.becomeFirstResponder())
             #expect(editor.autocorrectionType == .no)
             #expect(editor.autocapitalizationType == .none)
             #expect(editor.smartQuotesType == .no)
             #expect(editor.smartDashesType == .no)
+            #expect(editor.smartInsertDeleteType == .no)
             #expect(editor.spellCheckingType == .yes)
         }
     }
