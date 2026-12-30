@@ -40,6 +40,8 @@
         private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
         private var handleOrigin = CGPoint.zero
+        private lazy var handlePan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
+        private var movingStart = false
         private var selection: DiffTextRange?
         private var keyboardAnchor: Int?
         private var selectionViewport = CGRect.null
@@ -86,14 +88,26 @@
             container.panGestureRecognizer.require(toFail: pointer)
             container.sidewaysDrag.pan.require(toFail: pointer)
 
-            for handle in display.handleViews {
-                handle.isUserInteractionEnabled = true
-                let pan = UIPanGestureRecognizer(target: self, action: #selector(moveHandle(_:)))
-                handle.addGestureRecognizer(pan)
-                panGestureRecognizer.require(toFail: pan)
-                container.panGestureRecognizer.require(toFail: pan)
-                container.sidewaysDrag.pan.require(toFail: pan)
-            }
+            handlePan.delegate = self
+            addGestureRecognizer(handlePan)
+            panGestureRecognizer.require(toFail: handlePan)
+            container.panGestureRecognizer.require(toFail: handlePan)
+            container.sidewaysDrag.pan.require(toFail: handlePan)
+        }
+
+        func gestureRecognizer(_ gesture: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard gesture === handlePan else { return true }
+            guard let selection, !selection.isEmpty else { return false }
+            let point = touch.location(in: self)
+            let first = caretRect(for: selection.start)
+            let last = caretRect(for: selection.end)
+            let leading = CGPoint(x: first.midX, y: first.minY - 5)
+            let trailing = CGPoint(x: last.midX, y: last.maxY + 5)
+            let left = first.isEmpty ? CGFloat.infinity : hypot(point.x - leading.x, point.y - leading.y)
+            let right = last.isEmpty ? CGFloat.infinity : hypot(point.x - trailing.x, point.y - trailing.y)
+            guard min(left, right) < 18 else { return false }
+            movingStart = left < right
+            return true
         }
 
         @objc private func selectCode(_ gesture: UIGestureRecognizer) {
@@ -139,9 +153,9 @@
             guard let selection else { return }
             if gesture.state == .began {
                 menu.dismissMenu()
-                let edge = gesture.view === display.handleViews.first ? selection.bounds.upperBound : selection.bounds.lowerBound
+                let edge = movingStart ? selection.bounds.upperBound : selection.bounds.lowerBound
                 dragAnchor = edge ..< edge
-                let moving = gesture.view === display.handleViews.first ? selection.start : selection.end
+                let moving = movingStart ? selection.start : selection.end
                 let caret = caretRect(for: moving)
                 handleOrigin = CGPoint(x: caret.midX, y: caret.midY)
             }
@@ -214,6 +228,7 @@
 
         override func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
             guard gesture.delegate === self else { return super.gestureRecognizerShouldBegin(gesture) }
+            if gesture === handlePan { return true }
             let point = gesture.location(in: self)
             guard let diff, diff.composing == nil, let path = indexPathForRow(at: point),
                   let cell = cellForRow(at: path) as? DiffLineCell,
