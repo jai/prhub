@@ -148,9 +148,8 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
-        if UIDevice.current.userInterfaceIdiom == .phone {
-            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A draft still shows the keyboard")
-        }
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A draft still shows the keyboard")
+        recordScreenshot("issue-197-draft")
         type("Draft", into: field)
         XCTAssertTrue(waitFor { field.value as? String == "Draft" })
     }
@@ -170,8 +169,10 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertEqual(code.label, "group  = \"deploy\"")
         XCTAssertTrue(group.staticTexts["Line 2"].exists, "The line number remains available to VoiceOver")
         let codeX = code.frame.minX - group.frame.minX
+        // A mouse selects from the clicked character. A held finger first selects the enclosing word.
+        let startColumn: CGFloat = pointer ? 4 : 4.5
         let start = group.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-            .withOffset(CGVector(dx: codeX + 4.5 * column, dy: 0))
+            .withOffset(CGVector(dx: codeX + startColumn * column, dy: 0))
         let end = closingBrace.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
             .withOffset(CGVector(dx: codeX + 1.5 * column, dy: 0))
         if pointer {
@@ -191,7 +192,8 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Selecting read-only code leaves the keyboard hidden")
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         (menuItem.exists ? menuItem : button).tap()
-        let expected = "group  = \"deploy\"\n  member = \"member_1\"\n}"
+        let prefix = pointer ? "oup" : "group"
+        let expected = "\(prefix)  = \"deploy\"\n  member = \"member_1\"\n}"
         checkClipboard(expected)
     }
 
