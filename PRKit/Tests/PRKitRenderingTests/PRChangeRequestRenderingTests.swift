@@ -17,11 +17,11 @@ struct PRChangeRequestRenderingTests {
     private static let checkedAt = "2026-11-06T08:45:00Z" // 15m ago
 
     private func render(
-        _ view: some View, in scheme: ColorScheme, size: DynamicTypeSize = .large
+        _ view: some View, in scheme: ColorScheme, size: DynamicTypeSize = .large, width: CGFloat = Self.width
     ) throws -> (image: CGImage, bitmap: Bitmap) {
         let renderer = ImageRenderer(
             content: view
-                .frame(width: Self.width)
+                .frame(width: width)
                 .environment(\.colorScheme, scheme)
                 .environment(\.dynamicTypeSize, size)
                 .environment(\.loadsAuthorAvatars, false)
@@ -56,17 +56,17 @@ struct PRChangeRequestRenderingTests {
         case .addressed:
             [
                 .init(
-                    point: "Add a launch-restore unit test",
+                    point: "Show all books when the search is empty",
                     status: .fixed,
-                    note: "Added cartRestoreOnLaunch covering persisted cart items on relaunch."
+                    note: "BookSearch returns the full catalog for a blank query."
                 ),
                 .init(
-                    point: "Save less often than every tap",
-                    status: .replied,
-                    note: "Author explained cart writes are small async JSON updates and debouncing risks losing the last tap."
+                    point: "Keep the selected sort order after clearing search",
+                    status: .fixed,
+                    note: "CatalogTests covers clearing a search while sorting by title."
                 ),
             ]
-        case .notAddressed:
+        case .partlyFixed:
             [
                 .init(
                     point: "Cap retry attempts at 3",
@@ -78,26 +78,31 @@ struct PRChangeRequestRenderingTests {
                     status: .fixed,
                     note: "Added structured retry_delay_ms field in src/retry.ts."
                 ),
+                .init(point: "Add a timeout", status: .replied, note: "The author deferred the timeout."),
             ]
-        case .unclear:
+        case .notAddressed:
             [
                 .init(
                     point: "Verify migration runs safely on existing rows",
-                    status: .unclear,
+                    status: .open,
                     note: "Author replied it was tested manually, but no migration script or test appears in the diff."
                 ),
+                .init(point: "Verify the rollout", status: .unclear, note: "Rollout status is unavailable."),
             ]
+        case .unclear: []
         }
         let summary = switch verdict {
         case .addressed:
-            "Added a launch-restore test and answered the write-frequency question."
-        case .notAddressed:
+            "Empty searches now show all books, and the list keeps its sort order."
+        case .partlyFixed:
             "Added backoff logging, but the retry loop is still uncapped."
+        case .notAddressed:
+            "The migration still lacks a test on existing rows."
         case .unclear:
-            "Could not verify the migration behavior from the diff alone."
+            "The review contained no specific requests."
         }
         return PRChangeRequestCheck(
-            verdict: verdict, summary: summary, items: items, checkedAt: checkedAt,
+            summary: summary, items: items, checkedAt: checkedAt,
             head: "504754b2bc3ce5db892dde980e4bc83b60ff7a68", checkKey: "0000000000000001",
             requestedChangesAt: requestedAt, reRequestedAt: reRequestedAt
         )
@@ -178,6 +183,7 @@ struct PRChangeRequestRenderingTests {
         let states: [PRChangeRequestCheckState] = [
             .checking,
             .ready(Self.sampleCheck(.addressed)),
+            .ready(Self.sampleCheck(.partlyFixed)),
             .ready(Self.sampleCheck(.notAddressed)),
             .ready(Self.sampleCheck(.unclear)),
             .failed("The check timed out. Tap Recheck to try again."),
@@ -230,8 +236,14 @@ struct PRChangeRequestRenderingTests {
         let listImage = try render(Self.proofListSheet(), in: scheme).image
         try listImage.png().write(to: dir.appendingPathComponent("pr-list-change-request-\(suffix).png"))
 
-        let detailImage = try render(Self.proofDetailSheet(), in: scheme).image
+        let width = ProcessInfo.processInfo.environment["PRHUB_CHANGE_REQUEST_SHOT_WIDTH"]
+            .flatMap(Double.init).map { CGFloat($0) } ?? Self.width
+        let detailImage = try render(Self.proofDetailSheet(), in: scheme, width: width).image
         try detailImage.png().write(to: dir.appendingPathComponent("pr-detail-change-request-\(suffix).png"))
+        for (name, card) in Self.proofCards {
+            let image = try render(card.padding(Space.lg).background(Color.groundPage), in: scheme, width: width).image
+            try image.png().write(to: dir.appendingPathComponent("\(name)-\(suffix).png"))
+        }
     }
 
     private static func proofListSheet() -> some View {
@@ -273,26 +285,47 @@ struct PRChangeRequestRenderingTests {
         .background(Color.groundList)
     }
 
-    private static func proofDetailSheet() -> some View {
+    private static var proofCards: [(String, PRChangeRequestCard)] {
         let info = PRChangeRequestInfo(
             requestedAt: requestedAt, reRequested: true, reRequestedAt: reRequestedAt,
             checkKey: "0000000000000001", check: sampleCheck(.addressed).summaryRow
         )
-        return VStack(spacing: Space.md) {
-            PRChangeRequestCard(
+        return [
+            ("addressed", PRChangeRequestCard(
                 info: info, checkState: .ready(sampleCheck(.addressed)),
                 offersCheck: true, now: now, onRecheck: {}
-            )
-            PRChangeRequestCard(
+            )),
+            ("partly-fixed", PRChangeRequestCard(
+                info: info.with(check: sampleCheck(.partlyFixed).summaryRow),
+                checkState: .ready(sampleCheck(.partlyFixed)),
+                offersCheck: true, now: now, onRecheck: {}
+            )),
+            ("not-addressed", PRChangeRequestCard(
                 info: info.with(check: sampleCheck(.notAddressed).summaryRow),
                 checkState: .ready(sampleCheck(.notAddressed)),
                 offersCheck: true, now: now, onRecheck: {}
-            )
-            PRChangeRequestCard(
-                info: info.with(check: sampleCheck(.unclear).summaryRow),
-                checkState: .ready(sampleCheck(.unclear)),
+            )),
+            ("pending", PRChangeRequestCard(
+                info: info.with(check: .init(status: .checking)), checkState: .checking,
                 offersCheck: true, now: now, onRecheck: {}
-            )
+            )),
+            ("failed", PRChangeRequestCard(
+                info: info.with(check: .init(status: .failed, error: "The check timed out.")),
+                checkState: .failed("The check timed out. Tap Recheck to try again."),
+                offersCheck: true, now: now, onRecheck: {}
+            )),
+            ("no-rerequest", PRChangeRequestCard(
+                info: PRChangeRequestInfo(requestedAt: requestedAt, reRequested: false),
+                checkState: .idle, offersCheck: true, now: now, onRecheck: {}
+            )),
+        ]
+    }
+
+    private static func proofDetailSheet() -> some View {
+        VStack(spacing: Space.md) {
+            ForEach(proofCards, id: \.0) { _, card in
+                card
+            }
         }
         .padding(Space.lg)
         .background(Color.groundPage)

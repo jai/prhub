@@ -25,6 +25,7 @@
       "check": {
         "status": "ready",
         "verdict": "addressed",
+        "pointCount": 2,
         "summary": "Retry cap and regression test were added in the latest commit.",
         "checkedAt": "2026-11-06T08:02:00Z"
       }

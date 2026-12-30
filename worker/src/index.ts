@@ -21,8 +21,8 @@ import { postAskLinear } from "./ask-linear";
 import { acceptAsk, askPr, withQueued } from "./ask-queue";
 import { bodyOf, parseAskInput, parseKeyLineMark } from "./boundary";
 import {
-  type ChangeRequestCheckResult,
   isChangeRequestCheckKey,
+  readCachedChangeRequestCheck,
   summaryOfCheckResult,
 } from "./change-request";
 import { eventRoute, registerRoute, unpairRoute } from "./devices";
@@ -571,18 +571,18 @@ async function changeRequestCheckRoute(
     const body = await stored.text();
     if (!isStaleFailure(body, stored.uploaded, Date.now())) {
       try {
-        const parsed = JSON.parse(body) as Partial<ChangeRequestCheckResult>;
-        if (parsed.verdict && parsed.summary && parsed.checkedAt) {
+        const result = readCachedChangeRequestCheck(body);
+        try {
           await prIndex(env).changeRequestCheckFinished(
             prId(repo, number),
             checkKey,
-            summaryOfCheckResult({
-              verdict: parsed.verdict,
-              summary: parsed.summary,
-              checkedAt: parsed.checkedAt,
-            }),
+            summaryOfCheckResult(result),
           );
+        } catch {
+          // The list can catch up on the next read. The detail response still has the corrected verdict.
+          console.warn("Could not update the change request summary in the PR index.");
         }
+        return Response.json(result);
       } catch {
         // Return the stored JSON as-is; failures carry `{ error }`.
       }

@@ -17,7 +17,6 @@ import {
   prepareDiffForCheck,
   prioritizeChangeRequestPaths,
   sanitizePromptData,
-  summaryOfCheckResult,
 } from "../../src/change-request.ts";
 import { executeReadOnlyGitHubApi } from "../../src/write.ts";
 import type { Env } from "../../src/env.ts";
@@ -201,6 +200,37 @@ test("pullRequest attaches changeRequest on row status and boundary parses it ro
   assert.equal(stale?.check, undefined, "stale check from a previous update is never attached");
 });
 
+test("the retained points override contradictory model verdicts", () => {
+  const fixed = { point: "Cap retries", status: "fixed", note: "Added a cap." } as const;
+  const open = { point: "Test exhaustion", status: "open", note: "No test." } as const;
+  const replied = { point: "Log attempts", status: "replied", note: "Deferred." };
+  const unclear = { point: "Check migration", status: "unclear", note: "Missing context." };
+  const inconsistent = normalizeChangeRequestAnswer({
+    items: [fixed, open],
+    verdict: "addressed",
+    summary: "All requested changes were addressed.",
+  });
+  assert.equal(inconsistent.summary, "Some requested changes were addressed.");
+  for (const [items, verdict, expected] of [
+    [[fixed], "not_addressed", "addressed"],
+    [[fixed, open], "addressed", "partly_fixed"],
+    [[fixed, replied], "unclear", "partly_fixed"],
+    [[fixed, unclear], "addressed", "partly_fixed"],
+    [[...Array.from({ length: 8 }, () => fixed), open], "addressed", "partly_fixed"],
+    [[...Array.from({ length: 8 }, () => open), fixed], "not_addressed", "partly_fixed"],
+    [[open, replied], "addressed", "not_addressed"],
+    [[unclear], "addressed", "unclear"],
+    [[unclear, unclear], "not_addressed", "unclear"],
+    [[unclear, open], "unclear", "not_addressed"],
+    [[unclear, replied], "unclear", "not_addressed"],
+    [[...Array.from({ length: 8 }, () => unclear), open], "unclear", "not_addressed"],
+    [[], "addressed", "unclear"],
+  ] as const) {
+    const answer = ChangeRequestCheckAnswerSchema.parse({ items, verdict, summary: "" });
+    assert.equal(normalizeChangeRequestAnswer(answer).verdict, expected);
+  }
+});
+
 test("normalizes verdicts, trims items, caps at 8, and supplies fallback summary", () => {
   const raw = ChangeRequestCheckAnswerSchema.parse({
     verdict: "not_addressed",
@@ -217,8 +247,8 @@ test("normalizes verdicts, trims items, caps at 8, and supplies fallback summary
     ],
   });
   const normalized = normalizeChangeRequestAnswer(raw);
-  assert.equal(normalized.verdict, "not_addressed");
-  assert.equal(normalized.summary, "One or more requested changes remain unaddressed.");
+  assert.equal(normalized.verdict, "partly_fixed");
+  assert.equal(normalized.summary, "Some requested changes were addressed.");
   assert.equal(normalized.items.length, 8);
   assert.deepEqual(normalized.items[0], {
     point: "Add nil guard",
@@ -715,17 +745,16 @@ test("runAiJob runs change_request_check via tool-equipped /check on user instan
     items: unknown[];
     checkedAt: string;
   };
-  assert.equal(saved.verdict, "not_addressed");
+  assert.equal(saved.verdict, "partly_fixed");
   assert.equal(saved.items.length, 2);
   assert.equal(notified.length, 1);
-  assert.deepEqual(
-    notified[0],
-    summaryOfCheckResult({
-      verdict: "not_addressed",
-      summary: saved.summary,
-      checkedAt: saved.checkedAt,
-    }),
-  );
+  assert.deepEqual(notified[0], {
+    status: "ready",
+    verdict: "partly_fixed",
+    pointCount: 2,
+    summary: saved.summary,
+    checkedAt: saved.checkedAt,
+  });
 });
 
 test("force-pushed/rebased PR on non-agent fallback falls back to prioritized PR diff and reads review-referenced HEAD files + companion tests", async () => {

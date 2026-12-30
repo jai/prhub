@@ -6,7 +6,12 @@ import { z } from "zod";
 import type { Sha } from "./ids.ts";
 import { isGenerated } from "./key-lines.ts";
 
-export const CHANGE_REQUEST_VERDICTS = ["addressed", "not_addressed", "unclear"] as const;
+export const CHANGE_REQUEST_VERDICTS = [
+  "addressed",
+  "partly_fixed",
+  "not_addressed",
+  "unclear",
+] as const;
 export type ChangeRequestVerdict = (typeof CHANGE_REQUEST_VERDICTS)[number];
 
 export const CHANGE_REQUEST_ITEM_STATUSES = ["fixed", "replied", "open", "unclear"] as const;
@@ -22,6 +27,8 @@ export interface ChangeRequestCheckItem {
 export interface ChangeRequestCheckSummary {
   status: "checking" | "ready" | "failed";
   verdict?: ChangeRequestVerdict;
+  /** Absent on legacy rows. Null if the full result was unavailable when the row was refreshed. */
+  pointCount?: number | null;
   summary?: string;
   checkedAt?: string;
   error?: string;
@@ -71,6 +78,7 @@ export type ChangeRequestCheckAnswer = z.infer<typeof ChangeRequestCheckAnswerSc
 export const ChangeRequestCheckSummarySchema = z.object({
   status: z.enum(["checking", "ready", "failed"]),
   verdict: z.enum(CHANGE_REQUEST_VERDICTS).optional(),
+  pointCount: z.number().int().nonnegative().nullish(),
   summary: z.string().optional(),
   checkedAt: z.string().optional(),
   error: z.string().optional(),
@@ -320,40 +328,75 @@ export function parseStoredChangeRequestCheck(
 }
 
 export function summaryOfCheckResult(
-  result: Pick<ChangeRequestCheckResult, "verdict" | "summary" | "checkedAt">,
+  result: Pick<ChangeRequestCheckResult, "verdict" | "summary" | "checkedAt" | "items">,
 ): ChangeRequestCheckSummary {
   return {
     status: "ready",
     verdict: result.verdict,
+    pointCount: result.items.length,
     summary: result.summary,
     checkedAt: result.checkedAt,
   };
 }
 
+function verdictOf(items: ChangeRequestCheckItem[]): ChangeRequestVerdict {
+  if (items.every((item) => item.status === "unclear")) return "unclear";
+  const fixed = items.filter((item) => item.status === "fixed").length;
+  if (fixed === items.length) return "addressed";
+  return fixed === 0 ? "not_addressed" : "partly_fixed";
+}
+
+// Older checks stored the model's verdict. Keep the evidence, metadata and check identity intact.
+const CachedChangeRequestCheckSchema = ChangeRequestCheckAnswerSchema.loose().extend({
+  checkedAt: z.string(),
+});
+
+export function readCachedChangeRequestCheck(body: string) {
+  const cached = CachedChangeRequestCheckSchema.parse(JSON.parse(body));
+  const verdict = verdictOf(cached.items);
+  return { ...cached, verdict, summary: summaryFor(cached.summary, verdict) };
+}
+
 const DEFAULT_SUMMARIES: Record<ChangeRequestVerdict, string> = {
   addressed: "All requested changes were addressed.",
+  partly_fixed: "Some requested changes were addressed.",
   not_addressed: "One or more requested changes remain unaddressed.",
   unclear: "Could not determine whether the requested changes were addressed.",
 };
+
+export function summaryFor(summary: string, verdict: ChangeRequestVerdict): string {
+  const text = summary.trim();
+  return !text || Object.values(DEFAULT_SUMMARIES).includes(text)
+    ? DEFAULT_SUMMARIES[verdict]
+    : text;
+}
 
 /** Cleans and bounds model output into a reliable structured verdict and per-point breakdown. */
 export function normalizeChangeRequestAnswer(
   answer: ChangeRequestCheckAnswer,
 ): Pick<ChangeRequestCheckResult, "verdict" | "summary" | "items"> {
-  const items: ChangeRequestCheckItem[] = answer.items
+  const points = answer.items
     .map((item) => ({
       point: item.point.trim(),
       status: item.status,
       note: item.note.trim(),
     }))
-    .filter((item) => item.point.length > 0)
-    .slice(0, 8);
-  const summary = answer.summary.trim() || DEFAULT_SUMMARIES[answer.verdict];
-  return {
-    verdict: answer.verdict,
-    summary,
-    items,
-  };
+    .filter((item) => item.point.length > 0);
+  const items = points.slice(0, 8);
+  // Preserve the verdict at the cap, including an open point after eight uncertain ones.
+  if (points.length > items.length && verdictOf(points) !== verdictOf(items)) {
+    const fixed = points.find((point) => point.status === "fixed");
+    const unresolved = points.find(
+      (point) => point.status === "open" || point.status === "replied",
+    );
+    const different =
+      items[0].status === "fixed"
+        ? points.find((point) => point.status !== "fixed")
+        : (fixed ?? unresolved);
+    if (different) items[items.length - 1] = different;
+  }
+  const verdict = verdictOf(items);
+  return { verdict, summary: summaryFor(answer.summary, verdict), items };
 }
 
 // --- Diff filtering, file prioritization, and REST thread reply merging ---------------------------------------------

@@ -24,9 +24,11 @@ import {
 import { aiStoreKey } from "./ai-run";
 import {
   attachStoredChangeRequestCheck,
-  type ChangeRequestCheckResult,
   type ChangeRequestCheckSummary,
+  type ChangeRequestInfo,
   parseStoredChangeRequestCheck,
+  readCachedChangeRequestCheck,
+  summaryFor,
   summaryOfCheckResult,
 } from "./change-request";
 import { aiConfigOf } from "./config";
@@ -198,6 +200,44 @@ function refOf(row: { repo: string; number: number }): PullRequestRef | null {
   return repo && { id: prId(repo, row.number), repo, number: row.number };
 }
 
+function legacySummary(
+  previous: ChangeRequestCheckSummary,
+  body: string | undefined,
+): ChangeRequestCheckSummary {
+  if (body) {
+    try {
+      return summaryOfCheckResult(readCachedChangeRequestCheck(body));
+    } catch {
+      // The cached body may be an error rather than a full result.
+    }
+  }
+  const verdict = previous.verdict === "not_addressed" ? "not_addressed" : "unclear";
+  return {
+    ...previous,
+    verdict,
+    pointCount: null,
+    summary: previous.summary ? summaryFor(previous.summary, verdict) : undefined,
+  };
+}
+
+function changeRequestJob(
+  ref: PullRequestRef,
+  head: Sha,
+  info: ChangeRequestInfo & { checkKey: string },
+  env: Env,
+) {
+  return {
+    kind: "change_request_check" as const,
+    repo: ref.repo,
+    number: ref.number,
+    head,
+    checkKey: info.checkKey,
+    requestedChangesAt: info.requestedAt,
+    reRequestedAt: info.reRequestedAt,
+    choice: aiConfigOf(env).defaults.key_lines,
+  };
+}
+
 /** A PR read with a list to go on. */
 type Listed = PullRequest & { status: OpenRowStatus };
 
@@ -231,6 +271,7 @@ export interface Row {
  */
 export class PrIndex extends DurableObject<Env> {
   private readonly sql = this.ctx.storage.sql;
+  private nextLegacyRow = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -292,7 +333,98 @@ export class PrIndex extends DurableObject<Env> {
     ) {
       await this.syncAskChatsFromBucket(Date.now());
     }
-    return { prs: this.selectRows(`ORDER BY ${LIST_ORDER}`), synced_at: this.meta("synced_at") };
+    const prs = this.selectRows(`ORDER BY ${LIST_ORDER}`);
+    const legacy = prs.filter((row) => {
+      const check = row.status?.changeRequest?.check;
+      return check?.status === "ready" && check.pointCount === undefined;
+    });
+    if (legacy.length > 0) {
+      const changed = await this.refreshLegacyVerdicts(legacy);
+      // A recheck or a new head can land while the R2 reads are in flight.
+      const current = changed ? this.selectRows(`ORDER BY ${LIST_ORDER}`) : prs;
+      for (const row of current) {
+        const info = row.status?.changeRequest;
+        if (info?.check?.status === "ready" && info.check.pointCount === undefined) {
+          // A queued or unavailable result cannot establish that every point was fixed.
+          info.check = legacySummary(info.check, undefined);
+        }
+      }
+      return { prs: current, synced_at: this.meta("synced_at") };
+    }
+    return { prs, synced_at: this.meta("synced_at") };
+  }
+
+  /** One bounded pass over legacy summaries. Reuse the original evidence without starting another AI job. */
+  private async refreshLegacyVerdicts(rows: Row[]): Promise<boolean> {
+    const userId = this.meta("user_id");
+    if (!userId && this.env.HOSTED?.trim() === "on") return false;
+    const scope = { SIGNED_IN_USER_ID: userId ? String(userId) : this.env.SIGNED_IN_USER_ID };
+    // Rotate past a transient storage failure so later results still get a turn.
+    const start = this.nextLegacyRow % rows.length;
+    const batch = rows
+      .slice(start)
+      .concat(rows.slice(0, start))
+      .slice(0, CHANGE_REQUEST_CHECKS_PER_PASS);
+    this.nextLegacyRow = start + batch.length;
+    const repaired = await Promise.all(
+      batch.map(async (row) => {
+        const info = row.status?.changeRequest;
+        const ref = refOf(row);
+        const head = parseSha(row.head);
+        if (!ref || !head || !info?.checkKey || !info.check) return null;
+        const job = changeRequestJob(ref, head, { ...info, checkKey: info.checkKey }, this.env);
+        const key = aiStoreKey(job, scope);
+        try {
+          const object = await this.env.DIFFS.get(key);
+          const body = await object?.text();
+          const summary = legacySummary(info.check, body);
+          return {
+            id: ref.id,
+            head,
+            key: info.checkKey,
+            checkedAt: info.check.checkedAt,
+            state: JSON.stringify(summary),
+          };
+        } catch {
+          // Retry a transient storage error on a later read, without writing over the old evidence.
+          return null;
+        }
+      }),
+    );
+    const now = Date.now();
+    const updates = repaired.filter((result) => result !== null);
+    if (updates.length === 0) return false;
+    try {
+      const changed = this.sql
+        .exec(
+          `WITH repaired AS (
+          SELECT json_extract(value, '$.id') AS id, json_extract(value, '$.head') AS head,
+            json_extract(value, '$.key') AS check_key, json_extract(value, '$.checkedAt') AS checked_at,
+            json_extract(value, '$.state') AS state
+          FROM json_each(?)
+        )
+        UPDATE pull_requests SET change_request_state = repaired.state, changed_at = ?
+        FROM repaired WHERE pull_requests.id = repaired.id AND pull_requests.head = repaired.head
+          AND change_request_key = repaired.check_key
+          AND json_extract(change_request_state, '$.status') = 'ready'
+          AND json_extract(change_request_state, '$.checkedAt') IS repaired.checked_at
+          AND json_type(change_request_state, '$.pointCount') IS NULL
+        RETURNING id`,
+          JSON.stringify(updates),
+          now,
+        )
+        .toArray();
+      if (changed.length > 0) this.setMeta("changed_at", now);
+      return true;
+    } catch (error) {
+      // This repair is optional. A full or unavailable database may also reject the event.
+      try {
+        this.addEvent("change_request_repair_failed", { error: String(error) });
+      } catch {
+        console.warn("Could not record the change request repair failure.");
+      }
+      return false;
+    }
   }
 
   /** The rows of `GET /prs`, chosen and ordered by `rest`: one SELECT, so an alert's row is the list's row. */
@@ -1581,41 +1713,26 @@ export class PrIndex extends DurableObject<Env> {
           continue;
         }
       }
-      const job = {
-        kind: "change_request_check" as const,
-        repo: ref.repo,
-        number: ref.number,
-        head,
-        checkKey: cr.checkKey,
-        requestedChangesAt: cr.requestedAt,
-        reRequestedAt: cr.reRequestedAt,
-        choice: aiConfigOf(env).defaults.key_lines,
-      };
+      const job = changeRequestJob(ref, head, { ...cr, checkKey: cr.checkKey }, env);
       if (isNewKey) {
         const cached = await env.DIFFS.get(aiStoreKey(job, env));
         if (cached) {
           try {
-            const parsed = JSON.parse(await cached.text()) as Partial<ChangeRequestCheckResult>;
-            if (parsed.verdict && parsed.summary && parsed.checkedAt) {
-              const ready = summaryOfCheckResult({
-                verdict: parsed.verdict,
-                summary: parsed.summary,
-                checkedAt: parsed.checkedAt,
-              });
-              this.sql.exec(
-                `UPDATE pull_requests
-                SET change_request_key = ?, change_request_state = ?, change_request_tried_at = ?,
-                  change_request_attempts = 1, changed_at = ?
-                WHERE id = ?`,
-                cr.checkKey,
-                JSON.stringify(ready),
-                now,
-                now,
-                row.id,
-              );
-              changed = true;
-              continue;
-            }
+            const result = readCachedChangeRequestCheck(await cached.text());
+            const ready = summaryOfCheckResult(result);
+            this.sql.exec(
+              `UPDATE pull_requests
+              SET change_request_key = ?, change_request_state = ?, change_request_tried_at = ?,
+                change_request_attempts = 1, changed_at = ?
+              WHERE id = ?`,
+              cr.checkKey,
+              JSON.stringify(ready),
+              now,
+              now,
+              row.id,
+            );
+            changed = true;
+            continue;
           } catch {
             // Fall through to enqueue when stored JSON is not a ready result.
           }
