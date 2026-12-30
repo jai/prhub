@@ -201,7 +201,16 @@
             beginSelection(word)
         }
 
+        func measurePress(at point: CGPoint) throws {
+            guard let position = closestPosition(to: point) as? DiffTextPosition else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            beginSelection(word(at: position))
+            layoutIfNeeded()
+        }
+
         private func beginSelection(_ anchor: Range<Int>) {
+
             if display.view == nil {
                 addInteraction(display)
                 addInteraction(menu)
@@ -276,6 +285,7 @@
         }
 
         var code: DiffSelectableText? {
+            DiffTextGeometry.inputQueries += 1
             if cachedText == nil { indexCode(around: nil) }
             return cachedText
         }
@@ -290,6 +300,7 @@
         }
 
         private func indexCode(around focus: IndexPath?) {
+                DiffTextGeometry.codeBuilds += 1
             guard let diff else { return }
             let visible = diff.rows.files.indices.filter { diff.tableView(self, numberOfRowsInSection: $0) > 0 }
             cachedText = DiffSelectableText(document: diff.document, rows: diff.rows, visibleSections: visible, around: focus)

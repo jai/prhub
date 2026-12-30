@@ -339,6 +339,237 @@ struct DiffTableEdgeTests {
         }
     #endif
 
+    #if os(iOS)
+        @Test func issue197FirstPressLarge() async throws {
+            let members = (1 ... 10000).map { index in
+                let group = ["deploy", "platform", "tools", "security", "support"][index % 5]
+                let name = index.isMultiple(of: 9) ? "regional_\(group)_on_call_rotation_\(index)" : "member_\(index)"
+                let comment = index.isMultiple(of: 4)
+                    ? "# Allow the \(group) group to deploy to staging after a second reviewer confirms the change and the release window opens."
+                    : ""
+                let reasons = ["", " # previous owner", " # inherited from the staging role"]
+                let suffix = reasons[index % reasons.count]
+                let indent = String(repeating: " ", count: 2 + index % 3 * 2)
+                return "+resource \"access_membership\" \"\(name)\" {\n+\(indent)group  = \"\(group)\"\n+\(indent)member = \"\(name)\"\(suffix)\n+}\n+\(comment)\n"
+            }.joined()
+            let patch = """
+            diff --git a/zero-trust/cloudflare/access/deploy_memberships.tf b/zero-trust/cloudflare/access/deploy_memberships.tf
+            --- /dev/null
+            +++ b/zero-trust/cloudflare/access/deploy_memberships.tf
+            @@ -0,0 +1,50000 @@
+
+            """ + members
+            let document = DiffDocument(data: Data(patch.utf8))
+            let view = container(showing: document)
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let controller = UIViewController()
+            controller.view = view
+            window.rootViewController = controller
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            window.layoutIfNeeded()
+            view.layoutIfNeeded()
+            let table = view.table
+            #expect(table.numberOfRows(inSection: 0) == 50001)
+            let row = try #require(table.cellForRow(at: IndexPath(row: 2, section: 0)) as? DiffLineCell)
+            let rect = row.label.convert(row.label.bounds, to: table)
+            let point = CGPoint(x: rect.minX + 4 * view.metrics.columnWidth, y: rect.midY)
+            let time = CACurrentMediaTime()
+            try table.measurePress(at: point)
+            let elapsed = (CACurrentMediaTime() - time) * 1000
+            print("PRESS197 rows=\(table.numberOfRows(inSection: 0)) ms=\(elapsed)")
+            #expect(table.selectedTextRange?.isEmpty == false)
+        }
+    #endif
+
+    #if os(iOS)
+        @Test func issue197PlainScroll() async throws {
+            let members = (1 ... 2000).map { index in
+                let group = ["deploy", "platform", "tools", "security", "support"][index % 5]
+                let name = index.isMultiple(of: 9) ? "regional_\(group)_on_call_rotation_\(index)" : "member_\(index)"
+                let comment = index.isMultiple(of: 4)
+                    ? "# Allow the \(group) group to deploy to staging after a second reviewer confirms the change and the release window opens."
+                    : ""
+                let reasons = ["", " # previous owner", " # inherited from the staging role"]
+                let suffix = reasons[index % reasons.count]
+                let indent = String(repeating: " ", count: 2 + index % 3 * 2)
+                return "+resource \"access_membership\" \"\(name)\" {\n+\(indent)group  = \"\(group)\"\n+\(indent)member = \"\(name)\"\(suffix)\n+}\n+\(comment)\n"
+            }.joined()
+            let patch = """
+            diff --git a/zero-trust/cloudflare/access/deploy_memberships.tf b/zero-trust/cloudflare/access/deploy_memberships.tf
+            --- /dev/null
+            +++ b/zero-trust/cloudflare/access/deploy_memberships.tf
+            @@ -0,0 +1,10000 @@
+
+            """ + members
+            let document = DiffDocument(data: Data(patch.utf8))
+            let view = container(showing: document)
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let controller = UIViewController()
+            controller.view = view
+            window.rootViewController = controller
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            window.layoutIfNeeded()
+            view.layoutIfNeeded()
+            let table = view.table
+            #expect(table.numberOfRows(inSection: 0) == 10001)
+            let probe = ScrollProbe(table: table)
+            let display = CADisplayLink(target: probe, selector: #selector(ScrollProbe.frame(_:)))
+            display.add(to: .main, forMode: .common)
+            defer { display.invalidate() }
+            try await Task.sleep(for: .seconds(1))
+            for step in 1 ... 7 {
+                probe.step = step
+                probe.frameNumber = 0
+                probe.last = nil
+                probe.lastReuseCount = DiffLineCell.probeReuses
+                DiffTextGeometry.hits = 0
+                DiffTextGeometry.rects = 0
+                DiffTextGeometry.allocations = 0
+                DiffTextGeometry.inputQueries = 0
+                DiffTextGeometry.codeBuilds = 0
+                table.setContentOffset(CGPoint(x: 0, y: CGFloat(step) * 900), animated: true)
+                try await Task.sleep(for: .seconds(1))
+                probe.trace.append("PLAINCALLS197 scroll=\(step) hits=\(DiffTextGeometry.hits) rects=\(DiffTextGeometry.rects) views=\(DiffTextGeometry.allocations) code=\(DiffTextGeometry.inputQueries) builds=\(DiffTextGeometry.codeBuilds)")
+            }
+            #expect(table.contentOffset.y > 6000)
+            #expect(probe.intervals.count > 30)
+            let sorted = probe.intervals.sorted()
+            guard !sorted.isEmpty else { return }
+            let slow = sorted.filter { $0 > 33 }.count
+            let result = "PLAIN197 \(sorted.count) intervals, median \(sorted[sorted.count / 2]) ms, p95 \(sorted[sorted.count * 95 / 100]) ms, max \(sorted.last ?? 0) ms, over 33 ms \(slow)"
+            for entry in probe.trace {
+                print(entry)
+            }
+            print(result)
+            NSLog("%@", result)
+
+        }
+
+        @MainActor
+    #if os(iOS)
+        @Test func issue197ScrollMeasurement() async throws {
+            let members = (1 ... 2000).map { index in
+                let group = ["deploy", "platform", "tools", "security", "support"][index % 5]
+                let name = index.isMultiple(of: 9) ? "regional_\(group)_on_call_rotation_\(index)" : "member_\(index)"
+                let comment = index.isMultiple(of: 4)
+                    ? "# Allow the \(group) group to deploy to staging after a second reviewer confirms the change and the release window opens."
+                    : ""
+                let reasons = ["", " # previous owner", " # inherited from the staging role"]
+                let suffix = reasons[index % reasons.count]
+                let indent = String(repeating: " ", count: 2 + index % 3 * 2)
+                return "+resource \"access_membership\" \"\(name)\" {\n+\(indent)group  = \"\(group)\"\n+\(indent)member = \"\(name)\"\(suffix)\n+}\n+\(comment)\n"
+            }.joined()
+            let patch = """
+            diff --git a/zero-trust/cloudflare/access/deploy_memberships.tf b/zero-trust/cloudflare/access/deploy_memberships.tf
+            --- /dev/null
+            +++ b/zero-trust/cloudflare/access/deploy_memberships.tf
+            @@ -0,0 +1,10000 @@
+
+            """ + members
+            let document = DiffDocument(data: Data(patch.utf8))
+            let view = container(showing: document)
+            let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+            let window = UIWindow(windowScene: scene)
+            let controller = UIViewController()
+            controller.view = view
+            window.rootViewController = controller
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            window.layoutIfNeeded()
+            view.layoutIfNeeded()
+            let table = view.table
+            #expect(table.numberOfRows(inSection: 0) == 10001)
+            let probe = ScrollProbe(table: table)
+            let row = try #require(table.cellForRow(at: IndexPath(row: 2, section: 0)) as? DiffLineCell)
+            let rect = row.label.convert(row.label.bounds, to: table)
+            let point = CGPoint(x: rect.minX + 4 * view.metrics.columnWidth, y: rect.midY)
+            let time = CACurrentMediaTime()
+            try table.measurePress(at: point)
+            let elapsed = (CACurrentMediaTime() - time) * 1000
+            print("PRESS197 rows=\(table.numberOfRows(inSection: 0)) ms=\(elapsed)")
+            #expect(table.selectedTextRange?.isEmpty == false)
+            table.selectAll(nil)
+            try await Task.sleep(for: .milliseconds(300))
+            let display = CADisplayLink(target: probe, selector: #selector(ScrollProbe.frame(_:)))
+            display.add(to: .main, forMode: .common)
+            defer { display.invalidate() }
+            try await Task.sleep(for: .seconds(1))
+            for step in 1 ... 7 {
+                probe.step = step
+                probe.frameNumber = 0
+                probe.last = nil
+                probe.lastReuseCount = DiffLineCell.probeReuses
+                DiffTextGeometry.hits = 0
+                DiffTextGeometry.rects = 0
+                DiffTextGeometry.allocations = 0
+                DiffTextGeometry.inputQueries = 0
+                DiffTextGeometry.codeBuilds = 0
+                table.setContentOffset(CGPoint(x: 0, y: CGFloat(step) * 900), animated: true)
+                try await Task.sleep(for: .seconds(1))
+                probe.trace.append("CALLS197 scroll=\(step) hits=\(DiffTextGeometry.hits) rects=\(DiffTextGeometry.rects) views=\(DiffTextGeometry.allocations) code=\(DiffTextGeometry.inputQueries) builds=\(DiffTextGeometry.codeBuilds)")
+            }
+            #expect(table.contentOffset.y > 6000)
+            #expect(probe.intervals.count > 30)
+            let sorted = probe.intervals.sorted()
+            guard !sorted.isEmpty else { return }
+            let slow = sorted.filter { $0 > 33 }.count
+            let result = "SCROLL197 \(sorted.count) intervals, median \(sorted[sorted.count / 2]) ms, p95 \(sorted[sorted.count * 95 / 100]) ms, max \(sorted.last ?? 0) ms, over 33 ms \(slow)"
+            for entry in probe.trace {
+                print(entry)
+            }
+            print(result)
+            NSLog("%@", result)
+
+        }
+
+        @MainActor
+        private final class ScrollProbe: NSObject {
+            let table: UITableView
+            var last: CFTimeInterval?
+            var previousOffset: CGFloat = 0
+            var intervals: [Double] = []
+            var trace: [String] = []
+            var frameNumber = 0
+            var step = 0
+            var lastReuseCount = 0
+
+            init(table: UITableView) {
+                self.table = table
+            }
+
+            @objc func frame(_ display: CADisplayLink) {
+                let current = table.contentOffset.y
+                guard current != previousOffset else {
+                    last = nil
+                    return
+                }
+                frameNumber += 1
+                let reuses = DiffLineCell.probeReuses - lastReuseCount
+                if let last, current > 900 {
+                    let duration = (display.timestamp - last) * 1000
+                    intervals.append(duration)
+                    trace.append("FRAME197 scroll=\(step) frame=\(frameNumber) from=\(previousOffset) to=\(current) reuse=\(reuses) hits=\(DiffTextGeometry.hits) rects=\(DiffTextGeometry.rects) views=\(DiffTextGeometry.allocations) ms=\(duration)")
+                }
+                lastReuseCount = DiffLineCell.probeReuses
+                previousOffset = current
+                last = display.timestamp
+            }
+        }
+    #endif
+
     private var actions: DiffActions {
         DiffActions(
             folds: FoldSet(), setViewed: { _, _ in }, openURL: OpenURLAction { _ in .handled },
