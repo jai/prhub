@@ -120,6 +120,7 @@
             if gesture !== handlePan {
                 pointerOrigin = touch.location(in: self)
                 if gesture is UITapGestureRecognizer {
+                    NSLog("GESTURE197 receive %@ point %@", String(describing: type(of: gesture)), NSCoder.string(for: pointerOrigin))
                     // UITableView normally selects on the first click, before UIKit can recognise the second.
                     guard canSelect(at: pointerOrigin) else { return false }
                     pointerTouch = touch
@@ -174,7 +175,8 @@
         }
 
         @objc private func comment(_ gesture: UITapGestureRecognizer) {
-            guard let path = indexPathForRow(at: gesture.location(in: self)) else { return }
+            NSLog("GESTURE197 click action %@ origin %@", NSCoder.string(for: gesture.location(in: self)), NSCoder.string(for: pointerOrigin))
+            guard let path = indexPathForRow(at: pointerOrigin) else { return }
             diff?.tableView(self, didSelectRowAt: path)
         }
 
@@ -283,7 +285,8 @@
             if gesture === handlePan {
                 return true
             }
-            let point = gesture is UIPanGestureRecognizer ? pointerOrigin : gesture.location(in: self)
+            let point = gesture is UILongPressGestureRecognizer ? gesture.location(in: self) : pointerOrigin
+            NSLog("GESTURE197 should begin %@ point %@ result %@", String(describing: type(of: gesture)), NSCoder.string(for: point), String(canSelect(at: point)))
             return canSelect(at: point)
         }
 
