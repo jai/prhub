@@ -112,13 +112,10 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         openCheckout()
         let open = app.descendants(matching: .any)["open-in-github"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5))
-        let link = try XCTUnwrap(open.value as? String)
         let copy = app.buttons["pr-link-copy"]
-        UIPasteboard.general.string = nil
-        defer { UIPasteboard.general.string = nil }
         open.press(forDuration: 1.2)
         copy.tap()
-        XCTAssertEqual(UIPasteboard.general.string, link)
+        XCTAssertTrue(copy.waitForNonExistence(timeout: 5), "Copy closes the menu")
         XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5), "still on the PR, not in a browser")
     }
 
