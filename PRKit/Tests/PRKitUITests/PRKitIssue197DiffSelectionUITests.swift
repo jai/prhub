@@ -8,6 +8,35 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         app.cells["diff-line-5"].staticTexts["+"].frame.width
     }
 
+    func testIssue197ReferenceMenu() {
+        openDiff(.light, reference: true)
+        let group = app.cells["diff-line-5"]
+        let reference = group.textViews["native-code"]
+        XCTAssertTrue(reference.waitForExistence(timeout: 5))
+        let start = reference.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 4 * column, dy: 0))
+        start.doubleClick()
+        recordScreenshot("issue-197-native-double")
+        XCTAssertFalse(app.menuItems["Copy"].exists)
+        start.rightClick()
+        recordScreenshot("issue-197-native-right")
+        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+    }
+
+    func testIssue197DiffMenu() {
+        openDiff(.light)
+        let group = app.cells["diff-line-5"]
+        let code = group.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group")).firstMatch
+        let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
+            .withOffset(CGVector(dx: 4 * column, dy: 0))
+        start.doubleClick()
+        recordScreenshot("issue-197-diff-double")
+        XCTAssertFalse(app.menuItems["Copy"].exists)
+        start.rightClick()
+        recordScreenshot("issue-197-diff-right")
+        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+    }
+
     func testIssue197PointerDragOnIPad() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad pointer")
         copyAcrossRows(.light, pointer: true)
@@ -166,6 +195,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.keyboards.firstMatch.exists, "Selection leaves the iPad keyboard hidden")
         recordScreenshot("issue-197-keyboard")
         window.typeKey("a", modifierFlags: [.command])
+        recordScreenshot("issue-197-after-cmd-a")
         let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
         table.swipeUp(velocity: .fast)
         XCTAssertTrue(waitFor { !first.isHittable }, "The first selected row has left the viewport")
@@ -176,10 +206,35 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         defer { clipboard.string = nil }
         window.typeKey("c", modifierFlags: [.command])
 
-        let expected = (1 ... 30).map { member in
+        checkClipboard(members, in: table)
+    }
+
+    func testIssue197SelectAllAfterScrollingAcrossFiles() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad hardware keyboard")
+        openDiff(.light, title: "Give every team access to staging")
+        let window = app.windows.firstMatch
+        window.typeKey(.shift, modifierFlags: [])
+        let first = app.cells["diff-line-4"]
+        let table = app.tables.containing(.cell, identifier: first.identifier).firstMatch
+        table.swipeUp(velocity: .fast)
+        XCTAssertTrue(waitFor { !first.isHittable })
+        app.waitForStill(table)
+        middleOfDiff(table).press(forDuration: 0.8)
+        XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
+        window.typeKey("a", modifierFlags: [.command])
+        recordScreenshot("issue-197-after-cmd-a")
+        let clipboard = UIPasteboard.general
+        clipboard.string = "Before Copy"
+        defer { clipboard.string = nil }
+        window.typeKey("c", modifierFlags: [.command])
+        let expected = Array(repeating: members, count: 3).joined(separator: "\n")
+        checkClipboard(expected, in: table, checkEnds: true)
+    }
+
+    private var members: String {
+        (1 ... 30).map { member in
             "resource \"access_membership\" \"member_\(member)\" {\n  group  = \"deploy\"\n  member = \"member_\(member)\"\n}\n"
         }.joined(separator: "\n")
-        checkClipboard(expected, in: table)
     }
 
     func testIssue197KeyboardExtendsTheSelectedWord() throws {
@@ -260,6 +315,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let card = app.staticTexts["Should a retry stop after a few tries?"]
         XCTAssertTrue(card.waitForExistence(timeout: 5))
         app.waitForStill(card)
+        recordScreenshot("issue-197-card-before")
         let before = card.frame.minY
         let start = card.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         let end = start.withOffset(CGVector(dx: 0, dy: card.frame.height * 4))
@@ -307,7 +363,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
     }
 
     /// The test runner is a separate app. Read back the system clipboard through Paste in an unsent draft.
-    private func checkClipboard(_ expected: String, in table: XCUIElement? = nil) {
+    private func checkClipboard(_ expected: String, in table: XCUIElement? = nil, checkEnds: Bool = false) {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         let row = table.map(middleOfDiff) ?? app.cells["diff-line-4"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         // Copy preserves the range. The first tap clears it and the second opens the draft.
@@ -320,6 +376,16 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let button = app.buttons["Paste"].firstMatch
         XCTAssertTrue(waitFor { menu.exists || button.exists }, "The fixture draft offers Paste")
         (menu.exists ? menu : button).tap()
+        if checkEnds {
+            XCTAssertTrue(waitFor { (field.value as? String)?.isEmpty == false })
+            let pasted = field.value as? String ?? ""
+            XCTAssertEqual(pasted.utf16.count, expected.utf16.count)
+            let lines = pasted.split(separator: "\n")
+            let source = expected.split(separator: "\n")
+            XCTAssertEqual(lines.first, source.first)
+            XCTAssertEqual(lines.last, source.last)
+            return
+        }
         XCTAssertTrue(waitFor { field.value as? String == expected }, "Pasted \(field.value ?? "nothing")")
     }
 
@@ -349,9 +415,11 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         return top.withOffset(CGVector(dx: viewport.midX - table.frame.minX, dy: viewport.midY - table.frame.minY))
     }
 
-    private func openDiff(_ appearance: XCUIDevice.Appearance) {
-        app.launch(["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"], appearance: appearance)
-        let row = app.staticTexts["Give the deploy team access to staging"]
+    private func openDiff(_ appearance: XCUIDevice.Appearance, title: String = "Give the deploy team access to staging", reference: Bool = false) {
+        var arguments = ["-PRHubPaired", "-PRHubLongDiff", "-prhubAlertsDeclined", "YES"]
+        if reference { arguments.append("-Reference197") }
+        app.launch(arguments, appearance: appearance)
+        let row = app.staticTexts[title]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         let diff = app.buttons["pr-files-changed"]

@@ -399,11 +399,13 @@
         }
 
         override func copy(_: Any?) {
+            NSLog("GESTURE197 copy selection=%@ length=%d", String(describing: selection?.bounds), length)
             guard let selection, !selection.isEmpty, let text = text(in: selection) else { return }
             UIPasteboard.general.string = text
         }
 
         override func selectAll(_: Any?) {
+            NSLog("GESTURE197 selectAll selection=%@ length=%d", String(describing: selection?.bounds), length)
             expandCode()
             setSelection(0 ..< length)
             menu.reloadVisibleMenu()
@@ -419,6 +421,7 @@
             get { selection }
             set {
                 selection = newValue as? DiffTextRange
+                NSLog("GESTURE197 set selection=%@", String(describing: selection?.bounds))
                 keyboardAnchor = nil
             }
         }
