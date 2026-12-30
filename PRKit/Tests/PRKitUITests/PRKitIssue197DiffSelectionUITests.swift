@@ -200,10 +200,13 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { !first.isHittable })
         app.waitForStill(table)
         let groups = table.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "group  ="))
-        let code = try XCTUnwrap(groups.allElementsBoundByIndex.first { $0.isHittable })
+        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
+        let code = try XCTUnwrap(groups.allElementsBoundByIndex.first { group in
+            group.frame.midY > viewport.midY && group.frame.midY < viewport.maxY && group.isHittable
+        })
+        // A partly occluded top row can be hittable while the header covers the code.
         let start = code.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5))
-        let width = code.frame.minX - table.frame.minX
-        start.withOffset(CGVector(dx: width / 2, dy: 0)).press(forDuration: 0.8)
+        start.withOffset(CGVector(dx: 2 * code.frame.height, dy: 0)).press(forDuration: 0.8)
         XCTAssertTrue(waitFor { app.menuItems["Copy"].exists || app.buttons["Copy"].exists })
         window.typeKey("a", modifierFlags: [.command])
         let clipboard = UIPasteboard.general
