@@ -33,7 +33,7 @@ struct DiffSelectableText {
                     code = document.codeText(of: source)
                 }
                 let length = code.utf16.count
-                ranges[IndexPath(row: index, section: section)] = NSRange(location: offset, length: length)
+                ranges[IndexPath(item: index, section: section)] = NSRange(location: offset, length: length)
                 text.append(code)
                 offset += length
                 previous = line

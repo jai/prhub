@@ -16,9 +16,17 @@
             self.bounds = bounds
         }
 
-        override var start: UITextPosition { DiffTextPosition(bounds.lowerBound) }
-        override var end: UITextPosition { DiffTextPosition(bounds.upperBound) }
-        override var isEmpty: Bool { bounds.isEmpty }
+        override var start: UITextPosition {
+            DiffTextPosition(bounds.lowerBound)
+        }
+
+        override var end: UITextPosition {
+            DiffTextPosition(bounds.upperBound)
+        }
+
+        override var isEmpty: Bool {
+            bounds.isEmpty
+        }
     }
 
     /// One read-only input for the whole diff. UIKit owns selection gestures, handles and the edit menu.
@@ -86,7 +94,10 @@
             becomeFirstResponder()
         }
 
-        override var canBecomeFirstResponder: Bool { true }
+        override var canBecomeFirstResponder: Bool {
+            true
+        }
+
         override var keyCommands: [UIKeyCommand]? {
             guard selection != nil else { return nil }
             return [UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow,
@@ -156,14 +167,31 @@
 
         weak var inputDelegate: (any UITextInputDelegate)?
         lazy var tokenizer: any UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
-        var textInputView: UIView { self }
+        var textInputView: UIView {
+            self
+        }
+
         var selectionAffinity: UITextStorageDirection = .forward
-        var hasText: Bool { length > 0 }
-        var markedTextRange: UITextRange? { nil }
+        var hasText: Bool {
+            length > 0
+        }
+
+        var markedTextRange: UITextRange? {
+            nil
+        }
+
         var markedTextStyle: [NSAttributedString.Key: Any]?
-        private var length: Int { code?.string.length ?? 0 }
-        var beginningOfDocument: UITextPosition { DiffTextPosition(0) }
-        var endOfDocument: UITextPosition { DiffTextPosition(length) }
+        private var length: Int {
+            code?.string.length ?? 0
+        }
+
+        var beginningOfDocument: UITextPosition {
+            DiffTextPosition(0)
+        }
+
+        var endOfDocument: UITextPosition {
+            DiffTextPosition(length)
+        }
 
         // UITextInput also requires the editing operations for noneditable interactions.
         func insertText(_: String) {}
@@ -209,7 +237,9 @@
 
         func compare(_ position: UITextPosition, to other: UITextPosition) -> ComparisonResult {
             let distance = offset(from: position, to: other)
-            if distance == 0 { return .orderedSame }
+            if distance == 0 {
+                return .orderedSame
+            }
             return distance > 0 ? .orderedAscending : .orderedDescending
         }
 

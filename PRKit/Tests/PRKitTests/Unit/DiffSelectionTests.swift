@@ -15,8 +15,8 @@ struct DiffSelectionTests {
         """.utf8))
         let rows = DiffRows(document: document, threads: [])
         let code = DiffSelectableText(document: document, rows: rows, visibleSections: [0])
-        let old = try #require(code.ranges[IndexPath(row: 1, section: 0)])
-        let tail = try #require(code.ranges[IndexPath(row: 3, section: 0)])
+        let old = try #require(code.ranges[IndexPath(item: 1, section: 0)])
+        let tail = try #require(code.ranges[IndexPath(item: 3, section: 0)])
         #expect(code.string as String == "  old 🐈\n  new 🐈\n tail")
         let start = old.location + 2
         #expect(code.string.substring(with: NSRange(location: start, length: tail.location + 3 - start))

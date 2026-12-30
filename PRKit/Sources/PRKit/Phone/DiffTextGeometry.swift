@@ -33,8 +33,12 @@
             let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
             guard let position = view.closestPosition(to: local) else { return range.location }
             let offset = view.offset(from: view.beginningOfDocument, to: position)
-            if offset == 0, local.x <= 0 { return range.location }
-            if offset == view.attributedText.length { return NSMaxRange(range) }
+            if offset == 0, local.x <= 0 {
+                return range.location
+            }
+            if offset == view.attributedText.length {
+                return NSMaxRange(range)
+            }
             return range.location + indent + offset
         }
 
@@ -73,11 +77,25 @@
             self.end = end
         }
 
-        override var rect: CGRect { frame }
-        override var containsStart: Bool { start }
-        override var containsEnd: Bool { end }
-        override var writingDirection: NSWritingDirection { .leftToRight }
-        override var isVertical: Bool { false }
+        override var rect: CGRect {
+            frame
+        }
+
+        override var containsStart: Bool {
+            start
+        }
+
+        override var containsEnd: Bool {
+            end
+        }
+
+        override var writingDirection: NSWritingDirection {
+            .leftToRight
+        }
+
+        override var isVertical: Bool {
+            false
+        }
     }
 
     extension DiffTextTable {
