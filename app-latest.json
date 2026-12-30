@@ -4,8 +4,8 @@
     "build": "372"
   },
   "public": {
-    "version": "0.61.7",
-    "build": "370"
+    "version": "0.61.8",
+    "build": "371"
   },
   "publicPending": {
     "version": "0.61.9",
