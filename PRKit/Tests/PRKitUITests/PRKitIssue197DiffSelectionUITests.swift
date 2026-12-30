@@ -39,7 +39,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
 
             """
         }.joined(separator: "\n")
-        XCTAssertTrue(waitFor { clipboard.string == expected }, "Copy includes the entire file after scrolling")
+        checkClipboard(expected, in: table)
     }
 
     func testIssue197KeyboardExtendsTheSelectedWord() throws {
@@ -57,7 +57,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         defer { clipboard.string = nil }
         window.typeKey(.rightArrow, modifierFlags: [.shift])
         window.typeKey("c", modifierFlags: [.command])
-        XCTAssertTrue(waitFor { clipboard.string == "group " }, "Shift-right includes the first space after the word")
+        checkClipboard("group ")
     }
 
     func testIssue197ScrollingAndTappingACodeRow() throws {
@@ -72,11 +72,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         XCTAssertFalse(app.menuItems["Copy"].exists || app.buttons["Copy"].exists, "A quick swipe does not select")
         // A fling can leave different rows visible on the two devices. Tap one in the middle of the viewport.
-        let code = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diff-line-"))
-        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
-        let later = try XCTUnwrap(code.allElementsBoundByIndex.first { row in
-            abs(row.frame.midY - viewport.midY) < viewport.height / 8 && row.isHittable
-        })
+        let later = try XCTUnwrap(middleCodeRow(in: table))
         app.waitForStill(later)
         later.tap()
         XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "A tap opens the comment box")
@@ -118,7 +114,42 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         XCTAssertFalse(app.buttons["inline-composer-send"].exists)
         (menuItem.exists ? menuItem : button).tap()
         let expected = "group  = \"deploy\"\n  member = \"member_1\"\n}"
-        XCTAssertTrue(waitFor { clipboard.string == expected }, "Copied \(clipboard.string ?? "nothing")")
+        checkClipboard(expected)
+    }
+
+    /// The test runner is a separate app. Read back the system clipboard through Paste in an unsent draft.
+    private func checkClipboard(_ expected: String, in table: XCUIElement? = nil) {
+        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let row: XCUIElement
+        if let table {
+            guard let visible = middleCodeRow(in: table) else {
+                XCTFail("No visible code row after scrolling")
+                return
+            }
+            row = visible
+        } else {
+            row = app.cells["diff-line-4"]
+        }
+        row.tap()
+        if !field.waitForExistence(timeout: 1) {
+            // A tap can first dismiss the active selection.
+            row.tap()
+        }
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        field.press(forDuration: 0.8)
+        let menu = app.menuItems["Paste"].firstMatch
+        let button = app.buttons["Paste"].firstMatch
+        XCTAssertTrue(waitFor { menu.exists || button.exists }, "The fixture draft offers Paste")
+        (menu.exists ? menu : button).tap()
+        XCTAssertTrue(waitFor { field.value as? String == expected }, "Pasted \(field.value ?? "nothing")")
+    }
+
+    private func middleCodeRow(in table: XCUIElement) -> XCUIElement? {
+        let code = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", "diff-line-"))
+        let viewport = table.frame.intersection(app.windows.firstMatch.frame)
+        return code.allElementsBoundByIndex.first { row in
+            abs(row.frame.midY - viewport.midY) < viewport.height / 8 && row.isHittable
+        }
     }
 
     private func openDiff(_ appearance: XCUIDevice.Appearance) {
