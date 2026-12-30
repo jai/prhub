@@ -84,6 +84,7 @@ final class PRKitIssue197DiffSelectionUITests: PRHubUITestCase {
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5), "A draft still shows the keyboard")
         type("Draft", into: field)
         XCTAssertTrue(waitFor { field.value as? String == "Draft" })
     }

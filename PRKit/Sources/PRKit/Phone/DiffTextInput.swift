@@ -31,13 +31,13 @@
 
     /// One read-only input for the whole diff. UIKit draws the selection and presents the edit menu.
     /// Its positions survive reuse because they refer to the source, never to a cell.
-    final class DiffTextTable: UITableView, UITextInput, UITextSelectionDisplayInteractionDelegate, UIGestureRecognizerDelegate {
+    final class DiffTextTable: UITableView, UITextInput, UITextSelectionDisplayInteractionDelegate, UIEditMenuInteractionDelegate, UIGestureRecognizerDelegate {
         weak var diff: DiffTableContainer?
         var onContent: (() -> Void)?
         var onContentSize: (() -> Void)?
         private var cachedText: DiffSelectableText?
         private lazy var display = UITextSelectionDisplayInteraction(textInput: self, delegate: self)
-        private let menu = UIEditMenuInteraction(delegate: nil)
+        private lazy var menu = UIEditMenuInteraction(delegate: self)
         private var dragAnchor: Range<Int>?
         private var selection: DiffTextRange?
         private var keyboardAnchor: Int?
@@ -97,7 +97,7 @@
             case .began:
                 let translation = (gesture as? UIPanGestureRecognizer)?.translation(in: self) ?? .zero
                 let origin = CGPoint(x: point.x - translation.x, y: point.y - translation.y)
-                guard let position = closestPosition(to: origin) as? DiffTextPosition, becomeFirstResponder() else { return }
+                guard let position = closestPosition(to: origin) as? DiffTextPosition else { return }
                 let direction = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
                 let word = tokenizer.rangeEnclosingPosition(position, with: .word, inDirection: direction) as? DiffTextRange
                 let start = gesture is UIPanGestureRecognizer ? nil : word
@@ -151,6 +151,14 @@
             }
         }
 
+        func editMenuInteraction(
+            _: UIEditMenuInteraction, menuFor _: UIEditMenuConfiguration, suggestedActions _: [UIMenuElement]
+        ) -> UIMenu? {
+            let copy = UIAction(title: "Copy") { [weak self] _ in self?.copy(nil) }
+            let all = UIAction(title: "Select All") { [weak self] _ in self?.selectAll(nil) }
+            return UIMenu(children: [copy, all])
+        }
+
         private func showMenu() {
             guard let selection, !selection.isEmpty else { return }
             let rect = firstRect(for: selection)
@@ -166,6 +174,9 @@
         }
 
         func resetSelection(rowsChanged: Bool = true) {
+            menu.dismissMenu()
+            display.isActivated = false
+            dragAnchor = nil
             if isFirstResponder {
                 // apple-lint: allow raw-keyboard-dismissal: The read-only selection must relinquish focus before its rows change.
                 _ = resignFirstResponder()
@@ -193,10 +204,6 @@
             let kind = diff.document.lines[line].kind
             return kind == .added || kind == .removed || kind == .context
         }
-
-        // UITextInput participates in the keyboard responder chain, but diff code is read-only.
-        private let emptyInput = UIView()
-        override var inputView: UIView? { emptyInput }
 
         override var canBecomeFirstResponder: Bool {
             true
