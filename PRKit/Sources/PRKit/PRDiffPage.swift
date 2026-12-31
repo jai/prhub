@@ -157,24 +157,38 @@ struct PRDiffPage: View {
         #endif
     }
 
+    private var extendsBelowBars: Bool {
+        session.barsHidden && showsFloatingControls
+    }
+
     private var diffTable: some View {
         GeometryReader { proxy in
-            DiffTableView(
-                document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
-                composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
-                lineNumbers: diffLineNumbers, onContent: { session.timer.contentLaidOut() }, actions: actions
-            )
-            #if os(iOS)
-            // Code never runs under the clock: the bars' own background goes with them.
-            .overlay(alignment: .top) {
-                Rectangle()
-                    .fill(.background)
-                    .frame(height: proxy.safeAreaInsets.top)
-                    .allowsHitTesting(false)
-            }
-            #endif
-            .diffExtendsUnderBars()
+            table(in: proxy)
         }
+    }
+
+    private func table(in proxy: GeometryProxy) -> some View {
+        let table = DiffTableView(
+            document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
+            composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
+            lineNumbers: diffLineNumbers, onContent: { session.timer.contentLaidOut() }, actions: actions
+        )
+        #if os(iOS)
+            var phoneTable = table
+            phoneTable.bottomInset = extendsBelowBars ? proxy.safeAreaInsets.bottom : 0
+            return phoneTable
+                .overlay(alignment: .top) {
+                    // The table runs behind the clock. Its inset keeps the pinned header below it.
+                    Rectangle()
+                        .fill(.bar)
+                        .frame(height: proxy.safeAreaInsets.top)
+                        .allowsHitTesting(false)
+                }
+                .ignoresSafeArea(.container, edges: extendsBelowBars ? .bottom : [])
+                .diffExtendsUnderBars()
+        #else
+            return table
+        #endif
     }
 
     private var bottomBar: some View {

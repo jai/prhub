@@ -127,6 +127,8 @@
                 detailPane(queueToggle: .none)
             }
             .navigationSplitViewStyle(.balanced)
+            // Keep the table's origin fixed while the diff's own inset follows the bars.
+            .ignoresSafeArea(.container, edges: navigation.showsDiff ? .top : [])
         }
 
         private var trailingQueueSplit: some View {
@@ -152,7 +154,7 @@
                 }
                 // Physically shift both NavigationStacks below the floating iPadOS/Duo top TabView pill so the left
                 // detail pane's title and toolbar never collide with PRs | Search | Settings.
-                .padding(.top, PRStyle.rowHeight + Space.sm)
+                .safeAreaPadding(.top, navigation.diffOnShow?.barsHidden == true ? 0 : PRStyle.rowHeight + Space.sm)
                 .background(Color.groundPage.ignoresSafeArea())
             }
         }
