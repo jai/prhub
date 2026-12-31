@@ -185,6 +185,8 @@ struct PRDiffPage: View {
                         .allowsHitTesting(false)
                 }
                 .ignoresSafeArea(.container, edges: extendsBelowBars ? .bottom : [])
+                // A line comment can remove the bottom extension just as UIKit raises the keyboard.
+                .transaction(value: extendsBelowBars) { @Sendable transaction in transaction.animation = nil }
                 .diffExtendsUnderBars()
         #else
             return table

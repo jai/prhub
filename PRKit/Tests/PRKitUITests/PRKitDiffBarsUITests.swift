@@ -62,11 +62,11 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         let below = try greenTint(in: image, band: bottom.applying(transform))
         let viewport = table.frame
         let bar = CGRect(x: viewport.minX - screen.minX, y: 0, width: viewport.width, height: headerTop)
-        let change = try barChange(afterScrolling: table, from: image, band: bar.applying(transform))
+        let (change, first, next) = try barChange(afterScrolling: table, from: image, band: bar.applying(transform))
         let attachment = XCTAttachment(screenshot: shot)
         let mode = appearance == .dark ? "dark" : "light"
         let delta = String(format: "%.3f", change)
-        attachment.name = "issue-212-\(mode)-top-\(above)-code-\(reference)-bottom-\(below)-change-\(delta)"
+        attachment.name = "issue-212-\(mode)-top-\(above)-code-\(reference)-bottom-\(below)-change-\(delta)-lines-\(first)-\(next)"
         attachment.lifetime = .keepAlways
         add(attachment)
         continueAfterFailure = true
@@ -111,7 +111,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         }, "The diff table and its first code row must settle before sampling")
     }
 
-    private func firstVisibleLineID(in table: XCUIElement) throws -> String {
+    private func firstVisibleLineIndex(in table: XCUIElement) throws -> Int {
         let top = app.buttons["file-header-0"].frame.maxY
         let bottom = table.frame.maxY
         let lines = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'"))
@@ -119,20 +119,25 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
             let frame = line.frame
             return frame.maxY > top && frame.minY < bottom
         }
-        return try XCTUnwrap(first, "A code line is visible below the pinned header").identifier
+        let id = try XCTUnwrap(first, "A code line is visible below the pinned header").identifier
+        // A cell can also have a suffix, such as diff-line-40-rest.
+        let index = id.dropFirst("diff-line-".count).prefix(while: \.isNumber)
+        return try XCTUnwrap(Int(index), "Expected a line index in \(id)")
     }
 
-    private func barChange(afterScrolling table: XCUIElement, from image: CGImage, band: CGRect) throws -> Double {
-        let first = try firstVisibleLineID(in: table)
-        // The fixture repeats every five lines. A short drag avoids a whole-screen swipe landing on the same pattern.
+    private func barChange(
+        afterScrolling table: XCUIElement, from image: CGImage, band: CGRect
+    ) throws -> (change: Double, first: Int, next: Int) {
+        let first = try firstVisibleLineIndex(in: table)
         let start = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
         let end = start.withOffset(CGVector(dx: 0, dy: -42))
         start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         waitForTableToSettle(table)
         waitForBars(shown: false, "the bars stay hidden while scrolling down")
-        let nextLine = try firstVisibleLineID(in: table)
-        XCTAssertNotEqual(first, nextLine, "The first visible line must change before comparing the bar")
-        print("Issue 212 first visible line:", first, "to", nextLine)
+        let nextLine = try firstVisibleLineIndex(in: table)
+        // The fixture repeats every five lines. A whole repeat can look identical through the bar.
+        let linesPerMember = 5
+        XCTAssertNotEqual((nextLine - first) % linesPerMember, 0, "The drag must reveal a different part of the fixture")
         let shot = XCUIScreen.main.screenshot()
         let next = try screenImage(shot)
         let before = try barPixels(in: image, band: band)
@@ -144,7 +149,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
                 total += abs(Int(before[channel]) - Int(after[channel]))
             }
         }
-        return Double(total) / Double(before.count / 4 * 3)
+        return (Double(total) / Double(before.count / 4 * 3), first, nextLine)
     }
 
     private func barPixels(in image: CGImage, band: CGRect) throws -> [UInt8] {
@@ -174,6 +179,27 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
             let channels = buffer.bindMemory(to: UInt8.self)
             return Int(channels[1]) - Int(channels[0])
         }
+    }
+
+    func testIssue212LineComposerSettlesWithBarsHidden() {
+        openLongDiff(.light)
+        hideBars()
+        let table = app.tables.firstMatch
+        waitForTableToSettle(table)
+        let line = table.cells["diff-line-40"]
+        XCTAssertTrue(line.isHittable)
+        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let start = ProcessInfo.processInfo.systemUptime
+        line.tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+        type("One suggestion.", into: field)
+        XCTAssertEqual(field.value as? String, "One suggestion.")
+        let elapsed = ProcessInfo.processInfo.systemUptime - start
+        XCTAssertLessThan(elapsed, 30, "The table and keyboard must settle after opening a line comment")
+        recordScreenshot("issue-212-hidden-bars-composer")
+        app.buttons["Cancel"].tap()
+        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
     }
 
     func testTheStatusBarBringsTheBarsBack() {
