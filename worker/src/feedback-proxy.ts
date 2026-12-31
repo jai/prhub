@@ -27,15 +27,15 @@ export async function featureKitRoute(
     });
     if (!(answer.headers.get("Content-Type") ?? "").includes("json")) {
       // Not FeedbackKit's answer (a Cloudflare error page): say so, never as the app's own 404.
-      console.error("featurekit answered", answer.status, (await answer.text()).slice(0, 200));
+      console.error("featurekit answered", answer.status);
       return Response.json({ error: "Feedback can't be reached. Try again." }, { status: 502 });
     }
     return new Response(answer.body, {
       status: answer.status,
       headers: { "Content-Type": "application/json" },
     });
-  } catch (error) {
-    console.error("featurekit unreachable", error);
+  } catch {
+    console.error("featurekit unreachable");
     return Response.json({ error: "Feedback can't be reached. Try again." }, { status: 502 });
   }
 }

@@ -225,7 +225,7 @@ test("issue213 logs the response status for accepted and rejected approvals only
   }
 });
 
-test("hosted app requests from an account without a key get setup guidance without enqueuing AI", async () => {
+test("issue213 missing keys give setup guidance without logging the PR or enqueuing AI", async () => {
   const { userId, requestEnv, getJob, getAgent } = hostedFixture();
   const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   for (const [feature, method] of [
@@ -250,11 +250,8 @@ test("hosted app requests from an account without a key get setup guidance witho
     ["key_lines", "rewrite", "ask"].map((feature) => [
       "ai_problem",
       {
-        repo: "example/project",
-        number: 1,
         feature,
         code: "anthropic_key_required",
-        error: "Add your Anthropic API key in Settings > AI.",
       },
     ]),
   );

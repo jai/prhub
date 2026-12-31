@@ -207,19 +207,13 @@ function notConfigured(what: string): Response {
   return Response.json({ error: `${what} is not set up on this Worker.` }, { status: 404 });
 }
 
-function aiNotConfigured(
-  feature: AiJob["kind"] | "ask",
-  env: Env,
-  repo: RepoFullName,
-  number: number,
-  getAsk = false,
-): Response {
+function aiNotConfigured(feature: AiJob["kind"] | "ask", env: Env, getAsk = false): Response {
   const setup = hostedAiSetupProblem(env);
   const problem = setup ?? {
     code: "not_configured",
     error: "PR Hub hasn't configured this AI feature. Contact PR Hub support.",
   };
-  logAiProblem(problem, feature, { repo, number });
+  logAiProblem(problem.code, feature);
   return getAsk && setup
     ? Response.json(
         { ...chatOf([], null), problem: problem.error },
@@ -268,9 +262,7 @@ async function searchRoute(
     const skipBackfill = searchParams.get("sync") === "0";
     if (!skipBackfill) {
       context.waitUntil(
-        backfillSearchIndex(env).catch((error: unknown) =>
-          console.error("search backfill failed", error),
-        ),
+        backfillSearchIndex(env).catch(() => console.error("search backfill failed")),
       );
       result = { ...result, syncing: true };
     }
@@ -294,8 +286,8 @@ async function receiveWebhook(request: Request, env: Env): Promise<Response> {
   if (mark) {
     await prIndex(env).mark(mark.repo, mark.number, mark.involved);
     if (env.SEARCH_DB && mark.searchItem) {
-      await upsertSearchItems(env.SEARCH_DB, searchUserKey(env), [mark.searchItem]).catch(
-        (error: unknown) => console.error("search webhook upsert failed", error),
+      await upsertSearchItems(env.SEARCH_DB, searchUserKey(env), [mark.searchItem]).catch(() =>
+        console.error("search webhook upsert failed"),
       );
     }
   }
@@ -484,11 +476,7 @@ async function aiAnswer(job: AiJob, isRetry: boolean, env: Env): Promise<Respons
   }
   const limited = await personLimitAnswer(env, [LimitName.AiJobsPerHour], key);
   if (limited) {
-    logAiProblem(
-      { code: "ai_job_limit", error: "Your PR Hub AI job limit was reached. Wait and try again." },
-      job.kind,
-      job,
-    );
+    logAiProblem("ai_job_limit", job.kind);
     return limited;
   }
   try {
@@ -498,7 +486,7 @@ async function aiAnswer(job: AiJob, isRetry: boolean, env: Env): Promise<Respons
       code: "ai_queue_unavailable",
       error: "PR Hub couldn't start this AI job. Wait a minute and reopen the PR.",
     };
-    logAiProblem(problem, job.kind, job);
+    logAiProblem(problem.code, job.kind);
     return Response.json(problem, { status: 503 });
   }
   return Response.json({ status: "working" }, { status: 202 });
@@ -573,14 +561,14 @@ async function keyLinesStatus(
   }
   if (!configured) {
     const problem = hostedAiSetupProblem(env) ?? AI_NOT_CONFIGURED;
-    logAiProblem(problem, job.kind, job);
+    logAiProblem(problem.code, job.kind);
     return Response.json({ ...AI_NOT_CONFIGURED, error: problem.error }, { status: 412, headers });
   }
   if (queued) {
     return Response.json({ status: "working" }, { status: 202, headers });
   }
   if (isSet(env.SIGNED_IN_USER_ID) && !onSubscription(env)) {
-    console.info("key_lines_on_demand", { repo, number });
+    console.info("key_lines_on_demand");
   }
   return new Response(null, { status: 204, headers });
 }
@@ -764,7 +752,7 @@ async function askRoute(
         code: "ask_chat_unavailable",
         error: "PR Hub couldn't read this Ask conversation. Try again in a minute.",
       };
-      logAiProblem(problem, "ask", { repo, number });
+      logAiProblem(problem.code, "ask");
       return Response.json(problem, { status: 502 });
     }
   }
@@ -775,7 +763,7 @@ async function askRoute(
       code: "ask_question_invalid",
       error: "PR Hub couldn't read this question. Reopen the PR and try again.",
     };
-    logAiProblem(problem, "ask", { repo, number });
+    logAiProblem(problem.code, "ask");
     return Response.json(problem, { status: 400 });
   }
   const { model, effort } = (body ?? {}) as { model?: unknown; effort?: unknown };
@@ -806,10 +794,9 @@ async function askRoute(
         if (stored) {
           await prIndex(env)
             .markAskChat(prId(repo, number), stored.at)
-            .catch((error: unknown) => console.error("mark ask chat failed", error));
+            .catch(() => console.error("mark ask chat failed"));
         }
         askEvent(stored ? "queued" : "received", question.id, {
-          pr,
           user_id: userId,
           repeat: stored === null,
         });
@@ -832,8 +819,8 @@ async function summaryRoute(repo: RepoFullName, number: number, env: Env): Promi
   try {
     const summary = await pullRequestSummary(repo, number, env);
     return summary ? Response.json(summary) : errorAnswer(404, "not_found", "no such pull request");
-  } catch (error) {
-    console.error("summary failed", error);
+  } catch {
+    console.error("summary failed");
     return errorAnswer(502, "github_unavailable", "GitHub could not be asked");
   }
 }
@@ -871,8 +858,8 @@ async function reposRoute(
     }
     try {
       current = await refreshRepoIndex(env, now);
-    } catch (error) {
-      console.error("repo index failed", error);
+    } catch {
+      console.error("repo index failed");
       if (!current) {
         return errorAnswer(502, "github_unavailable", "GitHub could not be asked for the repos");
       }
@@ -881,9 +868,7 @@ async function reposRoute(
     now - Date.parse(current.updatedAt) >= REPOS_STALE_MS &&
     (await index.claimRepoRefresh(now, REPOS_RETRY_GAP_MS))
   ) {
-    context.waitUntil(
-      refreshRepoIndex(env, now).catch((error) => console.error("repo index failed", error)),
-    );
+    context.waitUntil(refreshRepoIndex(env, now).catch(() => console.error("repo index failed")));
   }
   const listed = new Map(Object.entries(await index.listedCounts()));
   return Response.json(rankRepos(current, listed), { headers: { "Cache-Control": "no-store" } });
@@ -954,7 +939,7 @@ function pullRequestRead(
   if (kind === "ask") {
     return askConfigured(env)
       ? askRoute(repo, pr, request, env, context)
-      : Promise.resolve(aiNotConfigured("ask", env, repo, pr, request.method === "GET"));
+      : Promise.resolve(aiNotConfigured("ask", env, request.method === "GET"));
   }
   if (kind === "key-lines-reviewed") {
     return reviewedRoute(repo, pr, params, request, env);
@@ -967,13 +952,13 @@ function pullRequestRead(
   if (kind === "key-lines" || kind === "rewrite") {
     const feature = kind === "rewrite" ? "rewrite" : "key_lines";
     if (!makesAnswers(env)) {
-      return Promise.resolve(aiNotConfigured(feature, env, repo, pr));
+      return Promise.resolve(aiNotConfigured(feature, env));
     }
     return aiRoute(feature, repo, pr, params, env, context);
   }
   if (kind === "change-request-check") {
     if (!makesAnswers(env)) {
-      return Promise.resolve(aiNotConfigured("change_request_check", env, repo, pr));
+      return Promise.resolve(aiNotConfigured("change_request_check", env));
     }
     return changeRequestCheckRoute(repo, pr, params, env, context);
   }

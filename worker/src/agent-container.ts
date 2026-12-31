@@ -97,7 +97,6 @@ export async function askContainer<Answer extends { error?: string }>(
       account,
       of: accounts,
       path,
-      reason: scrubbed(answer.error),
     });
     currentAccount = account + 1;
   }
@@ -312,7 +311,6 @@ export async function runOnSubscription(
     console.error("agent_container_failed", {
       path: "/run",
       model: choice.model,
-      reason: scrubbed(answer.error),
     });
     throw new Error(`The AI container failed: ${answer.error}`);
   }
@@ -387,7 +385,6 @@ export async function checkOnSubscription(
     console.error("agent_container_failed", {
       path: "/check",
       model: choice.model,
-      reason: scrubbed(answer.error, [request.token]),
     });
     throw new Error(`The AI container failed: ${scrubbed(answer.error, [request.token])}`);
   }
