@@ -59,7 +59,7 @@ export async function runAiJob(
             code: "ai_job_failed",
             error: "PR Hub couldn't finish this AI job. Try again from the diff.",
           });
-    logAiProblem(problem, job.kind, job);
+    logAiProblem(problem.code, job.kind);
     await store.put(key, JSON.stringify({ ...problem, ...(moved ? { moved: true } : {}) }));
     if (job.kind === "change_request_check" && !moved) {
       await onChangeRequestCheck?.({ status: "failed", error: problem.error });

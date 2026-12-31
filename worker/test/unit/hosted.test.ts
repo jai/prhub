@@ -206,6 +206,7 @@ test("callback errors go back to the app by name, with its state when the Worker
     "sign_in_expired",
   );
 
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
   const refused = await startSignIn(world);
   world.github.challenge = "someone else's";
   assert.equal(
@@ -215,6 +216,11 @@ test("callback errors go back to the app by name, with its state when the Worker
     "github_refused",
     "GitHub refuses a verifier that does not match",
   );
+  assert.deepEqual(log.mock.calls, [["sign-in: code exchange failed", "bad_verification_code"]]);
+  const unexpected = await startSignIn(world);
+  world.github.refusal = "bad code for acme/app";
+  await callback(world, { code: "gh-code", state: unexpected.searchParams.get("state") ?? "" });
+  assert.deepEqual(log.mock.calls.at(-1), ["sign-in: code exchange failed", "other"]);
 });
 
 test("the pending sign-in and the one-time code live as long as their limits say", async () => {

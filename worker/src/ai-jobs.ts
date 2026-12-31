@@ -19,7 +19,7 @@ import { actingEnvFor } from "./hosted";
 import { parseAiJob } from "./boundary";
 import { prId } from "./ids";
 import { makesAnswers } from "./agent-container";
-import { askEvent, errorWords, failedLine, scrubbed, sideOf } from "./ask-trace";
+import { askEvent, failedLine, scrubbed, sideOf } from "./ask-trace";
 import { type Env, prIndex } from "./env";
 import { type AiJob, aiKey } from "./models";
 import { type CarriedAskState, readCarriedAskState, writeCarriedAskState } from "./carry";
@@ -140,22 +140,12 @@ export class AiJobs extends DurableObject<Env> {
         if (parsed) {
           try {
             await this.run(parsed);
-          } catch (failure) {
-            logAiProblem(
-              {
-                code: "ai_job_storage_failed",
-                error: "PR Hub couldn't read or save the AI job. Reopen the PR to try again.",
-              },
-              parsed.kind,
-              parsed,
-            );
-            throw failure; // The alarm can retry a storage failure.
+          } catch {
+            logAiProblem("ai_job_storage_failed", parsed.kind);
+            throw new Error("AI job storage failed."); // The alarm can retry a storage failure.
           }
         } else {
-          logAiProblem(
-            { code: "ai_job_unreadable", error: "PR Hub couldn't read the queued AI job." },
-            "job_queue",
-          );
+          logAiProblem("ai_job_unreadable", "job_queue");
         }
         this.sql.exec("DELETE FROM jobs WHERE key = ?", key);
       }),
@@ -173,7 +163,7 @@ export class AiJobs extends DurableObject<Env> {
         code: "ask_github_session_unavailable",
         error: "PR Hub couldn't use your GitHub session. Sign in again to ask.",
       };
-      logAiProblem(problem, "ask", question);
+      logAiProblem(problem.code, "ask");
       return problem.error;
     }
     try {
@@ -194,9 +184,8 @@ export class AiJobs extends DurableObject<Env> {
     } catch (error) {
       const problem = error instanceof AiRefusal ? error.problem : anthropicRunProblem(error);
       if (problem) {
-        logAiProblem(problem, "ask", question);
+        logAiProblem(problem.code, "ask");
         askEvent("failed", question.id, {
-          pr: `${question.repo}#${question.number}`,
           code: problem.code,
         });
         return problem.error;
@@ -209,19 +198,13 @@ export class AiJobs extends DurableObject<Env> {
       ];
       if (error instanceof AskRefused) {
         const message = scrubbed(error.message, known);
-        logAiProblem({ code: "ask_refused", error: message }, "ask", question);
+        logAiProblem("ask_refused", "ask");
         return message;
       }
       const line = failedLine(error, question.id, known);
-      logAiProblem(
-        { code: `ask_${sideOf(error)}_failed`, error: `${line}. Try asking again.` },
-        "ask",
-        question,
-      );
+      logAiProblem(`ask_${sideOf(error)}_failed`, "ask");
       askEvent("failed", question.id, {
-        pr: `${question.repo}#${question.number}`,
         side: sideOf(error),
-        reason: errorWords(error, known),
       });
       return `${line}. Try asking again.`;
     }
@@ -246,7 +229,7 @@ export class AiJobs extends DurableObject<Env> {
               "PR Hub couldn't use your GitHub session for this AI job. Sign in again and reopen the PR.",
           };
       const { error } = problem;
-      logAiProblem(problem, job.kind, job);
+      logAiProblem(problem.code, job.kind);
       await this.env.DIFFS.put(
         aiStoreKey(job, { SIGNED_IN_USER_ID: userId }),
         JSON.stringify(problem),

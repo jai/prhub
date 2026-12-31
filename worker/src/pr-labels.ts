@@ -78,8 +78,8 @@ export async function labelsRoute(repo: RepoFullName, number: number, env: Env):
   let read: [RepoLabel[] | Response, boolean | null];
   try {
     read = await Promise.all([repoLabels(repo, env), canLabel(repo, number, env)]);
-  } catch (error) {
-    console.error("labels failed", error);
+  } catch {
+    console.error("labels failed");
     return errorAnswer(502, "github_unavailable", "GitHub could not be asked");
   }
   const [labels, canEdit] = read;

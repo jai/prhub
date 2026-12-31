@@ -88,6 +88,13 @@ Your pr-worker runs in your Cloudflare account, and only you control it.
 - It keeps copies of your PRs in your Cloudflare storage: their descriptions, diffs, comments, checks and review state.
 - It sends data to GitHub. It also sends data to Anthropic, if you give it an Anthropic API key.
 
+The setup enables Cloudflare Workers Logs. Cloudflare can record request methods, URLs, headers and response
+statuses. URLs can include private repository owners and names, PR numbers, commit IDs, file paths and search
+terms. Headers can include your IP address. Cloudflare redacts sensitive values such as authorization headers.
+It also records uncaught exceptions, which can include error messages and stack traces.
+The Worker logs operational details such as error codes, counts and timings. AI logs can include the feature,
+model, tools, token counts, estimated cost and Ask turn ID.
+
 With an Anthropic API key, the AI features send PR diffs, PR descriptions and your questions to Anthropic's API.
 Anthropic bills these calls to your key, and Anthropic's terms cover that data.
 

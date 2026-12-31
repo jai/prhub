@@ -290,7 +290,7 @@ function refusalOf(error: unknown): Response {
       { status: GRAPHQL_STATUS[error.type ?? ""] ?? 422 },
     );
   }
-  console.error("write: GitHub GraphQL failed", error);
+  console.error("write: GitHub GraphQL failed");
   return Response.json({ error: refusalWords(502) }, { status: 502 });
 }
 
@@ -754,8 +754,8 @@ async function writeWithResult(
             response: Response.json({ error: "GitHub can't find that." }, { status: 404 }),
             url: null,
           };
-    } catch (error) {
-      console.error("write: GitHub GraphQL failed", error);
+    } catch {
+      console.error("write: GitHub GraphQL failed");
       return { response: Response.json({ error: refusalWords(502) }, { status: 502 }), url: null };
     }
   }
