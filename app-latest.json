@@ -10,6 +10,6 @@
   "publicPending": {
     "version": "0.61.9",
     "build": "372",
-    "state": "WAITING_FOR_BETA_REVIEW"
+    "state": "IN_BETA_REVIEW"
   }
 }
