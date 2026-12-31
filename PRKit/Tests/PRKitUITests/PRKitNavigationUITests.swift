@@ -22,7 +22,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     func testReviewChangesPushesTheDiffWithKeyLinesOpenAndBackReturnsToThePR() throws {
         launch()
         openCheckout()
-        app.buttons["pr-review-changes"].tap()
+        app.buttons["pr-review-changes"].firstMatch.tap()
         assertOnDiffWithKeyLinesOpen()
         try picture("nav-review-changes-panel")
 
@@ -69,34 +69,36 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         // 2.5 s on a slow Mac and stepped over the whole 2 s that it said Approved (run 45788013207).
         launch(["-PRHubSlowReview"])
         openCheckout()
-        app.buttons["pr-files-changed"].tap()
+        app.buttons["pr-files-changed"].firstMatch.tap()
         XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5))
         for action in ["pr-review-approve", "pr-review-request-changes", "pr-review-comment"] {
-            XCTAssertTrue(waitForHittable(app.buttons[action]), action)
+            XCTAssertTrue(waitForHittable(app.buttons[action].firstMatch), action)
         }
-        XCTAssertEqual(app.buttons["pr-review-request-changes"].label, "Request changes")
-        let widths = ["pr-review-approve", "pr-review-request-changes", "pr-review-comment"]
-            .map { app.buttons[$0].frame.width }
+        let request = app.buttons["pr-review-request-changes"].firstMatch
+        XCTAssertEqual(request.label, "Request changes")
+        let approve = app.buttons["pr-review-approve"].firstMatch
+        let approveFrame = approve.frame
+        let widths = [approveFrame.width, request.frame.width, app.buttons["pr-review-comment"].firstMatch.frame.width]
         XCTAssertEqual(try XCTUnwrap(widths.max()) - XCTUnwrap(widths.min()), 0, accuracy: 1, "one bar of equal buttons")
         try picture("nav-diff-review-bar")
-        let approve = app.buttons["pr-review-approve"]
-        let approveLeft = approve.frame.minX
+        let approveLeft = approveFrame.minX
         approve.tap()
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5))
-        XCTAssertEqual(send.frame.minX, approveLeft, accuracy: 1, "Approve stays on the left when its box opens")
-        XCTAssertLessThan(send.frame.maxX, app.buttons["Cancel"].frame.minX)
+        let sendFrame = send.frame
+        XCTAssertEqual(sendFrame.minX, approveLeft, accuracy: 1, "Approve stays on the left when its box opens")
+        XCTAssertLessThan(sendFrame.maxX, app.buttons["Cancel"].frame.minX)
         try picture("nav-diff-approve-open")
-        XCTAssertFalse(app.buttons["pr-review-approve"].exists, "the box takes the bar's place")
+        XCTAssertFalse(app.buttons["pr-review-approve"].firstMatch.exists, "the box takes the bar's place")
         send.tap()
         XCTAssertTrue(waitFor { !app.buttons["diff-files"].exists }, "the review leaves the diff")
-        XCTAssertTrue(app.staticTexts[checkout].waitForExistence(timeout: 5), "for the list")
-        XCTAssertFalse(app.buttons["pr-review-changes"].exists, "not the PR")
-        let toast = app.descendants(matching: .any)["pr-review-toast"]
+        XCTAssertTrue(app.staticTexts[checkout].firstMatch.waitForExistence(timeout: 5), "for the list")
+        XCTAssertFalse(app.buttons["pr-review-changes"].firstMatch.exists, "not the PR")
+        let toast = app.descendants(matching: .any)["pr-review-toast"].firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "the toast follows the review on the list")
         let bar = app.navigationBars.firstMatch
         XCTAssertGreaterThanOrEqual(toast.frame.minY, bar.frame.maxY - 1, "under the nav bar, never over Back")
-        let words = app.descendants(matching: .any)["pr-review-toast-words"]
+        let words = toast.staticTexts["pr-review-toast-words"].firstMatch
         XCTAssertTrue(waitFor(timeout: 20) { words.label == "Approved" }, "and says it landed")
         try picture("nav-diff-review-sent-list")
     }
@@ -104,14 +106,14 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     func testIssue135TheGapDoesNotOpenRequestChangesAndTheComposerNamesItsAction() throws {
         launch()
         openCheckout()
-        app.buttons["pr-files-changed"].tap()
+        app.buttons["pr-files-changed"].firstMatch.tap()
         let requestChanges = app.buttons["pr-review-request-changes"].firstMatch
         let comment = app.buttons["pr-review-comment"].firstMatch
         XCTAssertTrue(waitForHittable(requestChanges))
         XCTAssertTrue(waitForHittable(comment))
 
         let heading = app.staticTexts["pr-request-changes-heading"]
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         tapGap(between: requestChanges, and: comment)
         XCTAssertFalse(send.waitForExistence(timeout: 1), "the gap opens neither composer")
 
@@ -121,7 +123,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertTrue(send.exists)
         XCTAssertEqual(send.label, "Request changes")
 
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
         // XCTest can spend a full minute waiting for animations on either side of an action.
         // Measure the actions themselves so the test catches a stall even when the draft is correct.
         let typing = ProcessInfo.processInfo.systemUptime
@@ -160,15 +162,15 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     func testReviewToastFollowsNavigationBackToListAndIntoPR() {
         launchWithHeldReview()
         openCheckout()
-        let approve = app.buttons["pr-review-approve"]
+        let approve = app.buttons["pr-review-approve"].firstMatch
         XCTAssertTrue(waitForHittable(approve), "Approve button on PR page")
         approve.tap()
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5), "composer send button")
         send.tap()
 
-        let toast = app.descendants(matching: .any)["pr-review-toast"]
-        let words = app.descendants(matching: .any)["pr-review-toast-words"]
+        let toast = app.descendants(matching: .any)["pr-review-toast"].firstMatch
+        let words = toast.staticTexts["pr-review-toast-words"].firstMatch
         XCTAssertTrue(toast.waitForExistence(timeout: 5), "toast appears on PR page")
         XCTAssertEqual(words.label, "Submitting review…")
 
@@ -177,7 +179,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
             let leftEdge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.02, dy: 0.5))
             let rightMid = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
             leftEdge.press(forDuration: 0.05, thenDragTo: rightMid)
-            XCTAssertTrue(waitForHittable(app.staticTexts[checkout]), "swiped back to PR list")
+            XCTAssertTrue(waitForHittable(app.staticTexts[checkout].firstMatch), "swiped back to PR list")
             XCTAssertTrue(toast.waitForExistence(timeout: 5), "toast stays visible on PR list")
             let listBar = app.navigationBars.firstMatch
             XCTAssertGreaterThanOrEqual(toast.frame.minY, listBar.frame.maxY - 1, "under list nav bar")
@@ -195,7 +197,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     func testIssue162ApprovalShowsAProgressBarWhileSubmitting() {
         launchWithHeldReview()
         openCheckout()
-        app.buttons["pr-files-changed"].tap()
+        app.buttons["pr-files-changed"].firstMatch.tap()
         XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5))
         submitIssue162Approval()
         assertIssue162PendingBar()
@@ -210,7 +212,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
 
     func testIssue162ApprovalAfterSwipingToReviewShowsAProgressBar() {
         launchWithHeldReview()
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.swipeRight()
         let review = app.buttons["pr-swipe-review"].firstMatch
@@ -257,7 +259,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         let send = app.buttons["inline-composer-send"].firstMatch
         XCTAssertTrue(waitForHittable(send))
         if let note {
-            let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+            let field = app.textFields["inline-composer-field"].firstMatch
             XCTAssertTrue(field.waitForExistence(timeout: 5))
             type(note, into: field)
         }
@@ -273,7 +275,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         if let sheetToolbar {
             XCTAssertGreaterThan(toast.frame.minY, sheetToolbar.frame.midY, "The toast appears inside Ask")
         }
-        let words = toast.descendants(matching: .any)["pr-review-toast-words"].firstMatch
+        let words = toast.staticTexts["pr-review-toast-words"].firstMatch
         let indicator = toast.descendants(matching: .any)["pr-review-toast-pending-bar"].firstMatch
         XCTAssertEqual(words.label, "Submitting review…")
         XCTAssertTrue(indicator.waitForExistence(timeout: 2), "The pending approval has an accessible progress bar")
@@ -289,7 +291,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
 
     func testSwipingARowRightOffersReviewChanges() throws {
         launch()
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.swipeRight()
         let review = app.buttons["pr-swipe-review"].firstMatch
@@ -302,7 +304,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
 
     func testARowsMenuOpensReviewsAndLinks() throws {
         launch()
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.press(forDuration: 1.2)
         for item in ["pr-menu-open", "pr-menu-review", "pr-menu-github", "pr-menu-copy"] {
@@ -331,16 +333,16 @@ final class PRKitNavigationUITests: PRHubUITestCase {
             launch()
             try XCTSkipUnless(isWide, "a regular width only")
             let name = orientation == .portrait ? "portrait" : "landscape"
-            let row = app.staticTexts[checkout]
+            let row = app.staticTexts[checkout].firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 10))
             row.tap()
-            XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"]))
+            XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"].firstMatch))
             try picture("nav-wide-pr-\(name)")
             let listRow = app.buttons["pr-row-review-\(checkoutRef)"]
             XCTAssertTrue(waitFor { [self] in isBeside(listRow) }, "the list stays beside the PR")
             XCTAssertFalse(app.navigationBars.buttons["BackButton"].exists, "not pushed over it")
 
-            app.buttons["pr-review-changes"].tap()
+            app.buttons["pr-review-changes"].firstMatch.tap()
             XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5))
             XCTAssertTrue(waitFor { [self] in !isBeside(listRow) }, "the diff takes the list's room")
             XCTAssertTrue(app.buttons["key-lines-context-100"].waitForExistence(timeout: 3), "the panel is a column")
@@ -356,7 +358,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
             window.typeKey(.downArrow, modifierFlags: [.command, .option])
 
             app.back()
-            XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"]), "Back is the PR")
+            XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"].firstMatch), "Back is the PR")
             XCTAssertTrue(waitFor { [self] in isBeside(listRow) }, "with the list beside it again")
         }
     }
@@ -365,12 +367,12 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     func testANarrowSplitViewKeepsThePhonesStack() throws {
         XCUIDevice.shared.appearance = .dark
         launch(["-PRHubCompactWidth"])
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"]))
+        XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"].firstMatch))
         XCTAssertTrue(app.navigationBars.buttons["BackButton"].waitForExistence(timeout: 3), "pushed over the list")
-        app.buttons["pr-files-changed"].tap()
+        app.buttons["pr-files-changed"].firstMatch.tap()
         XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5))
         try picture("nav-compact-diff")
         XCTAssertFalse(app.buttons["key-lines-context-100"].exists, "the panel is over the diff, shut")
@@ -396,10 +398,10 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     }
 
     private func openCheckout() {
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5))
     }
 
     private func assertOnDiffWithKeyLinesOpen() {
@@ -412,10 +414,10 @@ final class PRKitNavigationUITests: PRHubUITestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
         }
         app.back()
-        XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"]), "Back from the diff is the PR")
+        XCTAssertTrue(waitForHittable(app.buttons["pr-review-changes"].firstMatch), "Back from the diff is the PR")
         if !isWide {
             app.back()
-            XCTAssertTrue(waitForHittable(app.staticTexts[checkout]), "then the list")
+            XCTAssertTrue(waitForHittable(app.staticTexts[checkout].firstMatch), "then the list")
         }
     }
 
@@ -431,7 +433,7 @@ final class PRKitNavigationUITests: PRHubUITestCase {
     }
 
     private func waitForHittable(_ element: XCUIElement) -> Bool {
-        waitFor { element.exists && element.isHittable }
+        waitFor { element.isHittable }
     }
 
     private func picture(_ name: String) throws {
@@ -444,13 +446,13 @@ extension PRKitNavigationUITests {
     func testIssue162ApprovalReturnsToTheListWithProgressUntilConfirmed() throws {
         launchWithHeldReview()
         openCheckout()
-        app.buttons["pr-files-changed"].tap()
+        app.buttons["pr-files-changed"].firstMatch.tap()
         XCTAssertTrue(app.buttons["diff-files"].waitForExistence(timeout: 5), "PR detail's diff opens")
 
         submitIssue162Approval()
 
         let list = app.segmentedControls["pr-list-page"].firstMatch
-        XCTAssertTrue(waitFor { !app.buttons["diff-files"].exists && !app.buttons["pr-review-changes"].exists },
+        XCTAssertTrue(waitFor { !app.buttons["diff-files"].exists && !app.buttons["pr-review-changes"].firstMatch.exists },
                       "Submitting approval leaves both the diff and the PR")
         XCTAssertTrue(list.waitForExistence(timeout: 5), "The main PR list is visible")
         XCTAssertTrue(app.staticTexts[checkout].firstMatch.exists, "The PR being reviewed is on the list")
@@ -504,7 +506,7 @@ extension PRKitNavigationUITests {
         pendingAttachment.lifetime = .keepAlways
         add(pendingAttachment)
 
-        let words = app.descendants(matching: .any)["pr-review-toast-words"].firstMatch
+        let words = app.staticTexts["pr-review-toast-words"].firstMatch
         releaseReview()
         XCTAssertTrue(waitFor(timeout: 25) { words.label == "Approved" }, "GitHub's simulated response confirms the review")
         XCTAssertTrue(waitFor { !indicator.exists }, "The pending bar ends after confirmation")

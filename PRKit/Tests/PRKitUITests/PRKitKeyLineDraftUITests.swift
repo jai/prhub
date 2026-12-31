@@ -30,9 +30,9 @@ final class PRKitKeyLineDraftUITests: PRHubUITestCase {
         XCTAssertEqual(add.value as? String, "not added")
 
         add.tap()
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         XCTAssertTrue(send.waitForExistence(timeout: 5), "the line's comment box")
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
         XCTAssertEqual(field.value as? String, why, "with the key line's words in it, to be changed")
         XCTAssertEqual(send.label, "Add to review")
         XCTAssertEqual(add.value as? String, "not added", "nothing is kept yet")
@@ -46,7 +46,7 @@ final class PRKitKeyLineDraftUITests: PRHubUITestCase {
         // A second press shows the comment there is, and opens no second box.
         app.waitForStill(add)
         add.tap()
-        XCTAssertFalse(app.buttons["inline-composer-send"].waitForExistence(timeout: 2), "no second box")
+        XCTAssertFalse(send.waitForExistence(timeout: 2), "no second box")
         XCTAssertEqual(add.value as? String, "added")
     }
 
@@ -54,7 +54,7 @@ final class PRKitKeyLineDraftUITests: PRHubUITestCase {
     private func openPanel() {
         app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
         app.openPR("Show a retry button when checkout fails")
-        let review = app.buttons["pr-review-changes"]
+        let review = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(app.reveal(review), "Review changes, on the PR's page")
         review.tap()
         XCTAssertTrue(app.buttons["key-line-\(line)"].waitForExistence(timeout: 10), "the panel open on Key lines")

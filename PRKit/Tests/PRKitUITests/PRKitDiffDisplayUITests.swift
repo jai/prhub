@@ -25,22 +25,23 @@ final class PRKitDiffDisplayUITests: PRHubUITestCase {
         XCTAssertTrue(menu.waitForExistence(timeout: 5), "Aa display options button in diff toolbar")
         menu.tap()
 
-        let popover = app.descendants(matching: .any)["diff-display-popover"]
+        let popover = app.descendants(matching: .any)["diff-display-popover"].firstMatch
         XCTAssertTrue(popover.waitForExistence(timeout: 5), "diff display popover opens")
         recordScreenshot("diff-display-popover-open")
 
         // Toggle wrapping to Horizontal Scroll and back to Wrap.
-        let scrollSegment = app.segmentedControls["diff-display-wrapping"].buttons["Scroll"]
+        let wrapping = popover.segmentedControls["diff-display-wrapping"].firstMatch
+        let scrollSegment = wrapping.buttons["Scroll"].firstMatch
         XCTAssertTrue(scrollSegment.waitForExistence(timeout: 3))
         scrollSegment.tap()
         XCTAssertTrue(scrollSegment.isSelected)
 
-        let wrapSegment = app.segmentedControls["diff-display-wrapping"].buttons["Wrap"]
+        let wrapSegment = wrapping.buttons["Wrap"].firstMatch
         wrapSegment.tap()
         XCTAssertTrue(wrapSegment.isSelected)
 
         // Switch line numbers across Off, Both, and Compact.
-        let numbers = app.segmentedControls["diff-display-line-numbers"]
+        let numbers = popover.segmentedControls["diff-display-line-numbers"].firstMatch
         XCTAssertTrue(numbers.waitForExistence(timeout: 3))
         numbers.buttons["Off"].tap()
         XCTAssertTrue(numbers.buttons["Off"].isSelected)
@@ -50,10 +51,10 @@ final class PRKitDiffDisplayUITests: PRHubUITestCase {
         XCTAssertTrue(numbers.buttons["Compact"].isSelected)
 
         // Increase font size via the Large preset and confirm the open diff redraws taller.
-        let largePreset = app.buttons["diff-display-size-large"]
+        let largePreset = popover.buttons["diff-display-size-large"].firstMatch
         XCTAssertTrue(largePreset.waitForExistence(timeout: 3))
         largePreset.tap()
-        let sizeValue = app.staticTexts["diff-display-size-value"]
+        let sizeValue = popover.staticTexts["diff-display-size-value"].firstMatch
         XCTAssertTrue(waitFor { sizeValue.label == "15 pt" }, "size updates to 15 pt: \(sizeValue.label)")
 
         // Dismiss popover and verify the open diff redrew with the larger font.
@@ -101,7 +102,7 @@ final class PRKitDiffDisplayUITests: PRHubUITestCase {
     private func openDiff() {
         app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
         app.openPR(Self.checkout)
-        let files = app.buttons["pr-files-changed"]
+        let files = app.buttons["pr-files-changed"].firstMatch
         XCTAssertTrue(app.reveal(files), "Files changed on the PR's page")
         files.tap()
         XCTAssertTrue(app.buttons["file-header-0"].waitForExistence(timeout: 10))

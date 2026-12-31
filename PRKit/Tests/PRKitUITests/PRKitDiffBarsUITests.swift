@@ -18,17 +18,17 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         hideBars()
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-        let review = app.buttons["pr-review-changes"]
-        XCTAssertTrue(waitFor { review.exists && review.isHittable }, "back on the PR, not the list")
+        let review = app.buttons["pr-review-changes"].firstMatch
+        XCTAssertTrue(waitFor { review.isHittable }, "back on the PR, not the list")
     }
 
     private func openLongDiff(_ appearance: XCUIDevice.Appearance) {
         app.launch(["-PRHubPaired", "-PRHubLongDiff"], appearance: appearance)
-        let row = app.staticTexts["Give the deploy team access to staging"]
+        let row = app.staticTexts["Give the deploy team access to staging"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         row.tap()
         // Files changed: the diff with its panel waiting, the code all there is.
-        let diff = app.buttons["pr-files-changed"]
+        let diff = app.buttons["pr-files-changed"].firstMatch
         XCTAssertTrue(diff.waitForExistence(timeout: 5))
         diff.tap()
         XCTAssertTrue(app.buttons["file-header-0"].waitForExistence(timeout: 5))
