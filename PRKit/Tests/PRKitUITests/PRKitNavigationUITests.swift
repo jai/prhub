@@ -122,11 +122,17 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertEqual(send.label, "Request changes")
 
         let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        // XCTest can spend a full minute waiting for animations on either side of an action.
+        // Measure the actions themselves so the test catches a stall even when the draft is correct.
+        let typing = ProcessInfo.processInfo.systemUptime
         type("One suggestion.", into: field)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - typing, 30, "The open review must settle before typing")
         let cancel = app.buttons["Cancel"]
         XCTAssertTrue(waitForHittable(cancel))
         XCTAssertTrue(waitFor { send.isHittable && send.isEnabled })
+        let gap = ProcessInfo.processInfo.systemUptime
         tapGap(between: cancel, and: send)
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - gap, 30, "The composer must settle after a gap tap")
         XCTAssertTrue(heading.exists && send.isEnabled, "the gap neither cancels nor sends the review")
         XCTAssertEqual(field.value as? String, "One suggestion.")
         try picture("issue-135-request-changes-composer")
