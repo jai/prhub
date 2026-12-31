@@ -231,7 +231,12 @@ struct PRDiffPage: View {
                 withAnimation(AppMotion.fold) { session.barsHidden = isHidden }
             },
             setKeyboardUp: { isUp in
-                withAnimation(AppMotion.fold) {
+                guard session.isKeyboardUp != isUp || session.barsHidden != isUp else { return }
+                // UIKit already animates the keyboard and the safe area. Folding the bars again
+                // during that transition starts a second animation on the same viewport.
+                var transaction = Transaction()
+                transaction.disablesAnimations = true
+                withTransaction(transaction) {
                     session.isKeyboardUp = isUp
                     session.barsHidden = isUp
                 }
