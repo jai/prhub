@@ -48,6 +48,35 @@ struct PRReviewToastTests {
         }
     }
 
+    @Test func issue213LateApprovalSurvivesSubmittingAnotherPR() async throws {
+        let (kit, host) = kit()
+        let other = PullRequestRef(repo: ref.repo, number: 8)
+        kit.model.rows = [ref, other].map {
+            PullRequestRow(
+                repo: $0.repo, number: $0.number, title: "Review", head: "h", revision: "a", diff: .ready,
+                detail: "d", status: .init(
+                    list: "review", author: "octocat", checks: "passing", review: "pending", merge: "clean",
+                    jaiReview: nil, jaiReviewedAt: nil
+                )
+            )
+        }
+        let first = submit(kit, approve)
+        try await passTheWait(kit)
+        await first.value
+        let second = kit.model.submitReview(approve, to: other, drafts: [], head: "h", answer: "approved") { _, _ in }
+        try await settle("second review queued") { host.held.jobs.count == 2 }
+
+        kit.outboxAnswered(id: host.held.jobs[0].id, data: Self.detail)
+        #expect(kit.model.yourReview(on: ref) == .approved)
+        #expect(kit.model.yourReview(on: other) == nil)
+        #expect(kit.model.reviewToast?.ref == other)
+        #expect(kit.model.reviewToast?.phase == .sending)
+
+        kit.outboxAnswered(id: host.held.jobs[1].id, data: Self.detail)
+        await second.value
+        #expect(kit.model.yourReview(on: other) == .approved)
+    }
+
     @Test func itSaysSubmittingThenApprovedThenGoes() async throws {
         let (kit, host) = kit(wait: .seconds(5))
         let sending = submit(kit, approve)
