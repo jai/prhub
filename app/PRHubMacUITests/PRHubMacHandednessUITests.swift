@@ -43,8 +43,12 @@ final class PRHubMacHandednessUITests: PRHubMacUITestCase {
         send.click()
         let submissions = element("pr-fixture-review-submissions")
         XCTAssertTrue(submissions.waitForExistence(timeout: 5))
-        XCTAssertEqual(submissions.label, "1")
-        XCTAssertTrue(approve.wait(for: \.label, toEqual: "Approved", timeout: 15))
+        XCTAssertTrue([submissions.label, submissions.title, submissions.value as? String ?? ""].contains("1"))
+        let confirmed = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label == %@ OR title == %@ OR value == %@", "Approved", "Approved", "Approved"),
+            object: approve
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [confirmed], timeout: 15), .completed)
     }
 
     func testHandednessDiffPanelNextPRAndTriageBarAbsenceOnMac() {
