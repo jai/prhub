@@ -9,18 +9,6 @@ final class PRHubHostedUITests: PRHubUITestCase {
         XCUIDevice.shared.appearance = .light
     }
 
-    func testIssue213ReviewDiagnosticsAreOffUntilEnabled() {
-        app.launch(["-PRHubHosted", "-PRHubSettings"], appearance: .light)
-        let toggle = app.switches["prhub-share-review-diagnostics"]
-        XCTAssertTrue(app.scrollSettings(to: toggle))
-        XCTAssertEqual(toggle.value as? String, "0")
-        recordScreenshot("issue-213-review-diagnostics")
-        toggle.tap()
-        XCTAssertEqual(toggle.value as? String, "1")
-        toggle.tap()
-        XCTAssertEqual(toggle.value as? String, "0")
-    }
-
     func testSignInSetAKeyThenDeleteTheAccount() {
         app.launchArguments = ["-PRHubFirstRun"]
         app.launch()

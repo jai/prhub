@@ -79,19 +79,7 @@ extension PRSession {
 
     /// Your standing review, which the review bar shows as chosen.
     var yourReview: PRJaiReview? {
-        if let review = model.yourReview(on: ref) {
-            return review
-        }
-        // A merged PR or a link can open with no row in the open list. Its detail still has the review.
-        guard let login = model.configuration.login, let detail = content?.detail else {
-            return nil
-        }
-        let decision = detail.reviews.nodes.last { review in
-            review.author?.login.caseInsensitiveCompare(login) == .orderedSame &&
-                review.submittedAt != nil &&
-                (review.state == "APPROVED" || review.state == "CHANGES_REQUESTED" || review.state == "DISMISSED")
-        }
-        return decision.flatMap { PRJaiReview(rawValue: $0.state.lowercased()) }
+        model.yourReview(on: ref)
     }
 
     var offersRewrite: Bool {

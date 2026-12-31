@@ -356,7 +356,6 @@ public final class PRHubEnvironment {
             return
         }
         if outcome == .newPerson {
-            usage.forgetReviewDiagnostics()
             prs.forgetEverything()
             askReminders.clear(resetDelay: true)
             await askReminders.waitForIdle()
@@ -501,7 +500,6 @@ extension PRHubEnvironment {
             return
         }
         pendingFeedbackLink = nil
-        usage.forgetReviewDiagnostics()
         askReminders.clear(resetDelay: true)
         prs.forgetEverything()
         alertPermission.forgetDecline()

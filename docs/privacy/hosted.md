@@ -4,7 +4,7 @@ This policy covers the hosted PRHub service: the server that you reach when you 
 PRHub iPhone app. Jai Govindani runs it on Cloudflare. If you connect your own Worker instead, [PRIVACY.md](../../PRIVACY.md)
 applies, and Jai receives none of your data.
 
-The hosted service has no ads. It sells nothing and shares your data with nobody for
+The hosted service has no analytics, no tracking and no ads. It sells nothing and shares your data with nobody for
 their own use. The app sends anonymous usage data to PostHog, which you can turn off in Settings: see
 [Anonymous usage data](#anonymous-usage-data).
 
@@ -49,21 +49,8 @@ through the PRHub GitHub App. The service stores these items:
 - **Apple** receives the pushes for your phone through its push service.
 - **Cloudflare** hosts the service and stores the data above. Cloudflare keeps the service's logs for up to 7 days.
   The logs can contain your GitHub user ID. They contain no tokens and no PR content.
-  Approval diagnostics require a separate choice in Settings.
 - **PostHog** receives the app's anonymous usage data, below. PostHog processes it for Jai in its EU region
   (Frankfurt).
-
-## Review diagnostics
-
-**Share review diagnostics** is off by default. Turning it on in **Settings** applies to your signed-in GitHub
-account on this device. It works independently of **Share anonymous usage**.
-
-With this switch on, the hosted Worker logs your GitHub user ID, repository name (including private repositories)
-and PR number when you open the approval box, dismiss it without submitting, submit an approval or receive a
-success or failure. It also logs the HTTP response status for each approval write. The logs contain no review
-text, PR titles or bodies. Cloudflare keeps them for up to 7 days. PostHog receives none of these diagnostics.
-Turning the switch off stops both kinds of approval logging for new requests from this device.
-Signing out or deleting the account clears this choice on the device.
 
 ## Anonymous usage data
 
@@ -76,14 +63,14 @@ The app, not the hosted service, tells Jai which screens and features people use
   code, such as `github_unavailable`; a request to the service that fails sends what it was for (such as the PR list or
   Feedback) and its HTTP status, or that the phone was offline. Each event also carries the app version, the iOS version, the device model, the
   screen size, and the phone's language and time zone.
-- **What is never sent to PostHog.** Your GitHub user ID, username or email, repo and organization names, PR titles, file paths,
+- **What is never sent.** Your GitHub user ID, username or email, repo and organization names, PR titles, file paths,
   code, comments, your Anthropic and Linear keys, your push token, and anything that you type. The app cannot attach these: each
   event can carry only values from a fixed list.
 - **It is anonymous.** The app makes a random ID on your phone. It is not linked to your GitHub account or to your
   account on the hosted service. PostHog makes no profile of you and does not find your location from your IP
   address. The app records no screen content, no taps and no session replays. It does not use the advertising
   identifier (IDFA) and does not track you across other companies' apps or websites.
-- **Turn it off.** Open **Settings** and turn off **Share anonymous usage**. The app stops sending usage data and
+- **Turn it off.** Open **Settings** and turn off **Share anonymous usage**. The app then sends nothing more and
   forgets its random ID.
 
 Because the usage data has no link to your account, Delete Account cannot find it. It is deleted on the schedule

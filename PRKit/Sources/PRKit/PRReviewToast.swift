@@ -223,8 +223,6 @@ final class PRReviewControl {
     var didEnterBackground = false
     var sendTask: Task<Void, Never>?
     var sendToken: UUID?
-    /// Replacing the visible toast leaves its submission alive until its own answer arrives.
-    var backgroundReviews: [UUID: (toast: PRReviewToast, task: Task<Void, Never>?)] = [:]
     var watchdogTask: Task<Void, Never>?
     var reconcileTask: Task<Void, Never>?
     var reconcilingToastID: UUID?
@@ -263,22 +261,6 @@ final class PRReviewControl {
         cancelWatchdog()
         cancelReconcile()
     }
-
-    func replaceToast(_ previous: PRReviewToast?) {
-        if let previous, previous.phase == .sending || previous.phase == .waitingForNetwork {
-            backgroundReviews[previous.id] = (previous, sendTask)
-            sendTask = nil
-        }
-        cancelAll()
-    }
-
-    func reset() {
-        cancelAll()
-        for review in backgroundReviews.values {
-            review.task?.cancel()
-        }
-        backgroundReviews.removeAll()
-    }
 }
 
 extension PRsModel {
@@ -306,7 +288,7 @@ extension PRsModel {
         if samples?.countReviewSubmissions == true {
             reviewControl.fixtureSubmissions += 1
         }
-        reviewControl.replaceToast(reviewToast)
+        reviewControl.cancelAll()
         let toast = PRReviewToast(
             ref: context.ref, write: write, drafts: context.drafts, head: context.head, answer: context.answer,
             submittedAt: reviewControl.wallNow(), knownIDs: context.knownIDs, settle: settle
@@ -334,9 +316,6 @@ extension PRsModel {
         removeDrafts(toast.drafts, from: toast.ref)
         withAnimation(AppMotion.swap) { reviewToast = toast }
         toast.settle(.sending, nil)
-        if PRWriteKind(toast.write) == .approve {
-            recordApproval(.submit, toast.ref)
-        }
         if let heldJob {
             return startReviewRetryOfHeldJob(toast, job: heldJob)
         }
@@ -365,26 +344,6 @@ extension PRsModel {
         } else if phase == .active, reviewControl.didEnterBackground {
             reviewControl.didEnterBackground = false
             reconcileReviewToastOnForeground()
-            reconcileBackgroundReviews()
-        }
-    }
-
-    /// A displaced review can lose its answer while the app is suspended, even when the visible toast has ended.
-    private func reconcileBackgroundReviews() {
-        guard samples == nil, isOnline(), !reviewControl.backgroundReviews.isEmpty else { return }
-        let pending = reviewControl.backgroundReviews.values.map(\.toast)
-        Task { [weak self] in
-            guard let self else { return }
-            for toast in pending {
-                guard reviewControl.backgroundReviews[toast.id] != nil,
-                      let landed = await fetchLandedDetail(for: toast),
-                      reviewControl.backgroundReviews[toast.id] != nil
-                else { continue }
-                land(toast.id, detail: landed)
-                if let job = toast.job, let outbox {
-                    _ = await outbox.cancel(job)
-                }
-            }
         }
     }
 
@@ -509,7 +468,7 @@ extension PRsModel {
             handleCancelledSend(toast.id, token: token)
             return
         }
-        if outbox == nil, samples == nil, reviewToast?.id == toast.id {
+        if outbox == nil, samples == nil {
             armReviewWatchdog(for: toast.id, timeout: reviewControl.directSendTimeout)
         }
         do {
@@ -520,14 +479,10 @@ extension PRsModel {
             case let .posted(detail):
                 land(toast.id, detail: detail)
             case .queued(.waitingForNetwork):
-                if reviewToast?.id == toast.id {
-                    reviewControl.cancelWatchdog()
-                }
+                reviewControl.cancelWatchdog()
                 update(toast.id) { $0.phase = .waitingForNetwork }
             case .queued(.sending):
-                if reviewToast?.id == toast.id {
-                    armReviewWatchdog(for: toast.id, timeout: reviewControl.watchdogTimeout)
-                }
+                armReviewWatchdog(for: toast.id, timeout: reviewControl.watchdogTimeout)
             }
         } catch {
             await handleSendError(error, toastID: toast.id, token: token)
@@ -545,21 +500,6 @@ extension PRsModel {
     }
 
     private func handleSendError(_ error: any Error, toastID: UUID, token: UUID) async {
-        if let urlError = error as? URLError,
-           urlError.code == .networkConnectionLost || urlError.code == .timedOut,
-           samples == nil, isOnline(),
-           let toast = reviewControl.backgroundReviews[toastID]?.toast ?? reviewToast, toast.id == toastID,
-           let landed = await fetchLandedDetail(for: toast)
-        {
-            land(toastID, detail: landed)
-            return
-        }
-        if let previous = reviewControl.backgroundReviews.removeValue(forKey: toastID)?.toast {
-            restore(previous, reason: error.localizedDescription)
-            let words = previous.write.refusal(on: previous.ref, reason: error.localizedDescription)
-            refuseLate(words, of: .write)
-            return
-        }
         guard reviewControl.sendToken == token,
               let current = reviewToast, current.id == toastID, current.phase == .sending
         else {
@@ -567,6 +507,14 @@ extension PRsModel {
         }
         if error is CancellationError || (error as? URLError)?.code == .cancelled {
             handleCancelledSend(toastID, token: token)
+            return
+        }
+        if let urlError = error as? URLError,
+           urlError.code == .networkConnectionLost || urlError.code == .timedOut,
+           samples == nil, isOnline(),
+           let landed = await fetchLandedDetail(for: current)
+        {
+            land(toastID, detail: landed)
             return
         }
         fail(toastID, error.localizedDescription, clearJob: true)
@@ -690,7 +638,7 @@ extension PRsModel {
 
     /// The outbox's answer after its wait: the toast's review landed.
     func reviewLanded(job: String, data: Data) -> Bool {
-        guard let toast = reviewForJob(job) else {
+        guard let toast = reviewToast, toast.job == job else {
             return false
         }
         land(toast.id, detail: try? PullRequestDetail.decode(data))
@@ -700,35 +648,28 @@ extension PRsModel {
 
     /// The outbox's refusal after its wait: said on the toast, with Retry, rather than on the list.
     func reviewRefused(job: String, reason: String) -> Bool {
-        guard let toast = reviewForJob(job) else {
+        guard let toast = reviewToast, toast.job == job else {
             return false
         }
         fail(toast.id, reason, clearJob: true)
         return true
     }
 
-    private func reviewForJob(_ job: String) -> PRReviewToast? {
-        if let toast = reviewToast, toast.job == job {
-            return toast
-        }
-        return reviewControl.backgroundReviews.values.first { $0.toast.job == job }?.toast
-    }
-
     private func land(_ id: UUID, detail: PullRequestDetail?) {
-        if let previous = reviewControl.backgroundReviews.removeValue(forKey: id)?.toast {
-            confirm(previous, detail: detail)
-            return
-        }
         guard let toast = reviewToast, toast.id == id else {
             return
         }
         reviewControl.cancelWatchdog()
         reviewControl.cancelReconcile()
+        if let answer = toast.answer {
+            let sentAt = detail.flatMap { toast.postedReviewAt(in: $0, login: configuration.login) }
+            noteAnswer(answer, on: toast.ref, head: toast.head, sentAt: sentAt ?? .now)
+        }
         update(id) {
             $0.phase = .done
             $0.job = nil
         }
-        confirm(toast, detail: detail)
+        toast.settle(.done, detail)
         Task {
             try? await self.sleep(samples?.reviewDwell ?? ToastStyle.dwell)
             if reviewToast?.id == id {
@@ -737,43 +678,21 @@ extension PRsModel {
         }
     }
 
-    private func confirm(_ toast: PRReviewToast, detail: PullRequestDetail?) {
-        if let answer = toast.answer {
-            let sentAt = detail.flatMap { toast.postedReviewAt(in: $0, login: configuration.login) }
-            noteAnswer(answer, on: toast.ref, head: toast.head, sentAt: sentAt ?? .now)
-        }
-        if PRWriteKind(toast.write) == .approve {
-            recordApproval(.success, toast.ref)
-        }
-        toast.settle(.done, detail)
-    }
-
     /// A refusal gives the line comments back to the PR, so dismissing the toast loses nothing but the words.
     private func fail(_ id: UUID, _ reason: String, clearJob: Bool) {
-        if let previous = reviewControl.backgroundReviews.removeValue(forKey: id)?.toast {
-            restore(previous, reason: reason)
-            return
-        }
         guard let toast = reviewToast, toast.id == id else {
             return
         }
         reviewControl.cancelWatchdog()
         reviewControl.cancelReconcile()
+        let store = draftStore
+        let kept = store.load(toast.ref)
+        store.save(kept + toast.drafts.filter { !kept.contains($0) }, for: toast.ref)
         update(id) {
             $0.phase = .failed(reason)
             if clearJob {
                 $0.job = nil
             }
-        }
-        restore(toast, reason: reason)
-    }
-
-    private func restore(_ toast: PRReviewToast, reason: String) {
-        let store = draftStore
-        let kept = store.load(toast.ref)
-        store.save(kept + toast.drafts.filter { !kept.contains($0) }, for: toast.ref)
-        if PRWriteKind(toast.write) == .approve {
-            recordApproval(.failure, toast.ref)
         }
         toast.settle(.failed(reason), nil)
     }
@@ -784,11 +703,6 @@ extension PRsModel {
     }
 
     private func update(_ id: UUID, _ change: (inout PRReviewToast) -> Void) {
-        if var previous = reviewControl.backgroundReviews[id] {
-            change(&previous.toast)
-            reviewControl.backgroundReviews[id] = previous
-            return
-        }
         guard var toast = reviewToast, toast.id == id else {
             return
         }

@@ -38,8 +38,6 @@ public struct AnalyticsProject: Equatable, Sendable {
 @Observable
 public final class UsageAnalytics {
     static let sharingKey = "prhub.shareUsage"
-    private static let diagnosticsKey = "prhub.reviewDiagnosticsAccount"
-    private var diagnosticsAccount: String?
 
     /// On until the person turns it off in Settings.
     public private(set) var isSharing: Bool
@@ -53,7 +51,6 @@ public final class UsageAnalytics {
         self.sink = sink
         self.defaults = defaults
         isSharing = defaults.object(forKey: Self.sharingKey) as? Bool ?? true
-        diagnosticsAccount = defaults.object(forKey: Self.diagnosticsKey) as? String
     }
 
     /// The vendor only for a Release build, outside the tests, with a project named.
@@ -95,23 +92,6 @@ public final class UsageAnalytics {
         return true
     }
 
-    /// This choice belongs to one hosted account on this device, independently of anonymous usage.
-    public func sharesReviewDiagnostics(for config: DeviceConfig) -> Bool {
-        guard let account = config.reviewDiagnosticsAccount else { return false }
-        return diagnosticsAccount == account
-    }
-
-    public func setReviewDiagnostics(_ enabled: Bool, for config: DeviceConfig) {
-        guard let account = config.reviewDiagnosticsAccount else { return }
-        diagnosticsAccount = enabled ? account : nil
-        defaults.set(diagnosticsAccount, forKey: Self.diagnosticsKey)
-    }
-
-    func forgetReviewDiagnostics() {
-        diagnosticsAccount = nil
-        defaults.set(nil, forKey: Self.diagnosticsKey)
-    }
-
     public func setSharing(_ isOn: Bool) {
         guard isOn != isSharing else {
             return
@@ -119,12 +99,5 @@ public final class UsageAnalytics {
         isSharing = isOn
         defaults.set(isOn, forKey: Self.sharingKey)
         sink?.setSharing(isOn)
-    }
-}
-
-public extension DeviceConfig {
-    var reviewDiagnosticsAccount: String? {
-        guard hosted, account?.state == .signedIn else { return nil }
-        return account?.userId
     }
 }

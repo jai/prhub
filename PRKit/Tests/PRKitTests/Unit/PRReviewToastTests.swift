@@ -48,66 +48,6 @@ struct PRReviewToastTests {
         }
     }
 
-    @Test func issue213LateApprovalSurvivesSubmittingAnotherPR() async throws {
-        let (kit, host) = kit()
-        var confirmations: [PullRequestRef] = []
-        kit.model.recordApproval = { step, ref in
-            if step == .success {
-                confirmations.append(ref)
-            }
-        }
-        let other = PullRequestRef(repo: ref.repo, number: 8)
-        kit.model.rows = [ref, other].map {
-            PullRequestRow(
-                repo: $0.repo, number: $0.number, title: "Review", head: "h", revision: "a", diff: .ready,
-                detail: "d", status: .init(
-                    list: "review", author: "octocat", checks: "passing", review: "pending", merge: "clean",
-                    jaiReview: nil, jaiReviewedAt: nil
-                )
-            )
-        }
-        let first = submit(kit, approve)
-        try await passTheWait(kit)
-        await first.value
-        let second = kit.model.submitReview(approve, to: other, drafts: [], head: "h", answer: "approved") { _, _ in }
-        try await settle("second review queued") { host.held.jobs.count == 2 }
-
-        kit.outboxAnswered(id: host.held.jobs[0].id, data: Self.detail)
-        #expect(kit.model.yourReview(on: ref) == .approved)
-        #expect(kit.model.yourReview(on: other) == nil)
-        #expect(kit.model.reviewToast?.ref == other)
-        #expect(kit.model.reviewToast?.phase == .sending)
-
-        kit.outboxAnswered(id: host.held.jobs[1].id, data: Self.detail)
-        await second.value
-        #expect(kit.model.yourReview(on: other) == .approved)
-        #expect(confirmations == [ref, other])
-    }
-
-    @Test func issue213RefusalDuringAnotherReviewRestoresTheFirstDraft() async throws {
-        let (kit, host) = kit()
-        let draft = PRDraftComment(id: UUID(), path: "sample.swift", line: 1, side: .right, body: "Check")
-        var failures: [PullRequestRef] = []
-        kit.model.recordApproval = { step, ref in
-            if step == .failure {
-                failures.append(ref)
-            }
-        }
-        let first = submit(kit, approve, drafts: [draft])
-        try await settle("first submission waiting") { kit.model.waiting.contains("job-1") }
-        let other = PullRequestRef(repo: ref.repo, number: 8)
-        let second = kit.model.submitReview(approve, to: other, drafts: [], head: "h", answer: "approved") { _, _ in }
-        try await settle("second submission waiting") { kit.model.waiting.contains("job-2") }
-        kit.outboxRefused(id: host.held.jobs[0].id, kind: .write, reason: "Review refused")
-        await first.value
-        #expect(kit.model.draftStore.load(ref) == [draft])
-        #expect(failures == [ref])
-        #expect(kit.model.reviewToast?.ref == other)
-        #expect(kit.model.reviewToast?.phase == .sending)
-        kit.outboxAnswered(id: host.held.jobs[1].id, data: Self.detail)
-        await second.value
-    }
-
     @Test func itSaysSubmittingThenApprovedThenGoes() async throws {
         let (kit, host) = kit(wait: .seconds(5))
         let sending = submit(kit, approve)

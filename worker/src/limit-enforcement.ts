@@ -48,11 +48,6 @@ export function personLimitAnswer(
   return consume(env, names, "", key ?? randomToken());
 }
 
-/** Diagnostics use the person's write rate in a separate bucket so they cannot exhaust the review quota. */
-export function approvalEventLimitAnswer(env: Env): Promise<Response | null> {
-  return consume(env, [LimitName.WritesPerMinute], "approval-events", randomToken());
-}
-
 /** `POST /device/pair` on a self-hosted Worker, counted per IP (`pairing_attempts_per_ip_per_hour`). */
 export async function pairingLimitAnswer(request: Request, env: Env): Promise<Response | null> {
   const ipHash = await sha256Hex(request.headers.get("CF-Connecting-IP") ?? "unknown");

@@ -240,13 +240,10 @@ extension PRsModel {
             queued[id] = nil
             return
         }
-        if case let .write(write, ref) = queued[id], reviewToast?.job == id, reviewRefused(job: id, reason: why) {
+        if case let .write(write, ref) = queued[id], reviewRefused(job: id, reason: why) {
             queued[id] = nil
             onEvent(.writeRefused(write.refusal(on: ref, reason: why)))
             return
-        }
-        if kind == .write {
-            _ = reviewRefused(job: id, reason: why)
         }
         let words = switch queued.removeValue(forKey: id) {
         case let .write(write, ref): write.refusal(on: ref, reason: why)

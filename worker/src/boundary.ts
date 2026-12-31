@@ -219,9 +219,6 @@ const WriteSchema = z.discriminatedUnion("kind", [
 
 /** `POST /prs/{owner}/{repo}/{n}/write`: one of the writes the viewer can post. */
 export const parseWrite = parser<Write>(WriteSchema);
-export const parseApprovalStep = parser(
-  z.enum(["open", "submit", "success", "failure", "dismiss"]),
-);
 
 const MAX_QUESTION = 4_000;
 

@@ -5,31 +5,16 @@ import SwiftUI
 /// project (`UsageAnalytics.hasProject`).
 struct UsageSharingSection: View {
     let usage: UsageAnalytics
-    let config: DeviceConfig?
 
     var body: some View {
         if usage.hasProject {
             PRPageBlock(
                 "Privacy",
                 note: "Which screens and features you use, with no GitHub account, repo, PR or code in it. It helps "
-                    + "make PRHub better. Turning this off stops anonymous usage reports."
+                    + "make PRHub better. Nothing is sent while this is off."
             ) {
                 Toggle("Share anonymous usage", isOn: Binding(get: { usage.isSharing }, set: { usage.setSharing($0) }))
                     .accessibilityIdentifier("prhub-share-usage")
-            }
-        }
-        if let config, config.reviewDiagnosticsAccount != nil {
-            PRPageBlock(
-                "Review diagnostics",
-                note: "PRHub logs your GitHub user ID, repository name (including private repos) and PR number "
-                    + "when you open, dismiss or submit an approval, along with the result. "
-                    + "The hosted service keeps these logs for up to 7 days."
-            ) {
-                Toggle("Share review diagnostics", isOn: Binding(
-                    get: { usage.sharesReviewDiagnostics(for: config) },
-                    set: { usage.setReviewDiagnostics($0, for: config) }
-                ))
-                .accessibilityIdentifier("prhub-share-review-diagnostics")
             }
         }
     }

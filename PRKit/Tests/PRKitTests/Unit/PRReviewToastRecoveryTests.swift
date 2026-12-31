@@ -93,67 +93,6 @@ struct PRReviewToastRecoveryTests {
         #expect(kit.model.reviewToast?.words == "Approved")
     }
 
-    @Test func issue213DisplacedDirectApprovalChecksGitHubAfterALostConnection() async throws {
-        let landed = Self.detailWithApproval(id: "R_landed", login: "octocat", at: "2023-11-14T22:15:02Z")
-        let response = AsyncStream<Void>.makeStream()
-        let firstPath = "/prs/\(ref.repo)/\(ref.number)/write"
-        let started = Mutex(false)
-        let transport = ScriptedTransport { request in
-            if request.url?.path == firstPath {
-                started.withLock { $0 = true }
-                for await _ in response.stream {}
-                throw URLError(.networkConnectionLost)
-            }
-            return (landed, Self.okResponse(for: request))
-        }
-        let kit = directKit(transport: transport, login: "octocat")
-        var confirmed: [PullRequestRef] = []
-        kit.model.recordApproval = { step, ref in
-            if step == .success {
-                confirmed.append(ref)
-            }
-        }
-        let first = submit(kit, approve)
-        try await settle("first write in flight") { started.withLock { $0 } }
-        let other = PullRequestRef(repo: ref.repo, number: 8)
-        let second = kit.model.submitReview(approve, to: other, drafts: [], head: "h", answer: "approved") { _, _ in }
-        await second.value
-        response.continuation.finish()
-        await first.value
-        #expect(confirmed == [other, ref])
-        #expect(kit.model.lateRefusal == nil)
-    }
-
-    @Test func issue213ForegroundRecoversADisplacedApprovalWhenItsAnswerWasLost() async throws {
-        let outbox = ControlledOutbox()
-        let landed = Self.detailWithApproval(id: "R_landed", login: "octocat", at: "2023-11-14T22:15:02Z")
-        let firstPath = "/prs/\(ref.repo)/\(ref.number)/detail"
-        let transport = ScriptedTransport { request in
-            guard request.url?.path == firstPath else { throw URLError(.resourceUnavailable) }
-            return (landed, Self.okResponse(for: request))
-        }
-        let kit = controlledKit(outbox: outbox, transport: transport, login: "octocat")
-        var confirmed: [PullRequestRef] = []
-        kit.model.recordApproval = { step, ref in
-            if step == .success {
-                confirmed.append(ref)
-            }
-        }
-        let first = submit(kit, approve)
-        try await passTheWait(kit)
-        await first.value
-        let other = PullRequestRef(repo: ref.repo, number: 8)
-        let second = kit.model.submitReview(approve, to: other, drafts: [], head: "h", answer: "approved") { _, _ in }
-        try await settle("second approval queued") { outbox.jobs.count == 2 }
-        kit.outboxAnswered(id: outbox.jobs[1].id, data: Self.detail)
-        await second.value
-        kit.model.reviewScenePhaseChanged(.background)
-        kit.model.reviewScenePhaseChanged(.active)
-        try await settle("first approval recovered") { confirmed.contains(ref) }
-        #expect(confirmed == [other, ref])
-        #expect(kit.model.reviewToast?.ref == other)
-    }
-
     @Test func foregroundResumeKicksHeldOutboxJobAndSettles() async throws {
         let outbox = ControlledOutbox()
         let kit = controlledKit(outbox: outbox, transport: UnexpectedTransport())

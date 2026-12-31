@@ -8,19 +8,7 @@ import Foundation
 /// `GET /device/config` serves, and its writes through `PRHubOutbox`.
 @MainActor
 final class PRHubPRHost: PRKitHost {
-    private let connectionAccess: PRViewerAccess
-    var access: PRViewerAccess {
-        PRViewerAccess(
-            baseURL: connectionAccess.baseURL, bearer: connectionAccess.bearer, discard: connectionAccess.discard,
-            reviewDiagnostics: { [weak self] in await self?.diagnosticsAccount }
-        )
-    }
-
-    private var diagnosticsAccount: String? {
-        guard samples == nil, let config = config(), usage.sharesReviewDiagnostics(for: config) else { return nil }
-        return config.reviewDiagnosticsAccount
-    }
-
+    let access: PRViewerAccess
     let samples: PRSampleSet?
     let usage: UsageAnalytics
     /// The connection's config, read through: a new config shows at once. `nil` before the first read.
@@ -33,7 +21,7 @@ final class PRHubPRHost: PRKitHost {
     var reviewObservation: (@MainActor (PullRequestRef?) -> Bool)?
 
     init(access: PRViewerAccess, samples: PRSampleSet?, usage: UsageAnalytics) {
-        connectionAccess = access
+        self.access = access
         self.samples = samples
         self.usage = usage
     }
@@ -172,16 +160,6 @@ final class PRHubPRHost: PRKitHost {
     func receive(_ event: PRKitEvent) {
         if let event = AnalyticsEvent(event) {
             usage.record(event)
-        }
-    }
-
-    /// The hosted Worker identifies the session. Never put a PR reference into anonymous analytics.
-    func recordApproval(_ step: PRApprovalStep, on ref: PullRequestRef) {
-        guard diagnosticsAccount != nil else { return }
-        let client = PRViewerClient(access: access, transport: transport)
-        Task {
-            // A diagnostic must never hold up the composer or trigger another review.
-            try? await client.post("prs/\(ref.repo)/\(ref.number)/approval-event", step)
         }
     }
 

@@ -80,7 +80,7 @@ struct PRHubSettingsView: View {
                         askReminderSection
                     }
                 #endif
-                UsageSharingSection(usage: environment.usage, config: environment.isSample ? nil : connection.config)
+                UsageSharingSection(usage: environment.usage)
                 PRPageBlock("About") {
                     PRValueLine("Version", value: AppIdentity.appVersion())
                 }

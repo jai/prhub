@@ -29,15 +29,14 @@ struct PRHubOutboxTests {
     private let ref = PullRequestRef(repo: "acme/web", number: 7)
     private let job = PROutboxJob.write(.comment(body: "Looks good"), ref: PullRequestRef(repo: "acme/web", number: 7))
 
-    private let access = PRViewerAccess(baseURL: { URL(string: "https://worker.test")! }, bearer: { "t" }, discard: {})
-
-    private func outbox(_ worker: StubWorker, access: PRViewerAccess? = nil) -> PRHubOutbox {
+    private func outbox(_ worker: StubWorker) -> PRHubOutbox {
+        let access = PRViewerAccess(baseURL: { URL(string: "https://worker.test")! }, bearer: { "t" }, discard: {})
         let clock = clock
         let changes = changes.continuation
         var backoff = OutboxBackoff()
         backoff.random = { 1 }
         return PRHubOutbox(
-            client: PRViewerClient(access: access ?? self.access, transport: StubTransport(worker: worker)), file: file,
+            client: PRViewerClient(access: access, transport: StubTransport(worker: worker)), file: file,
             send: StubTransport(worker: worker), backoff: backoff, now: { clock.with { $0 } },
             sleep: { duration in
                 try Task.checkCancellation()
@@ -55,36 +54,6 @@ struct PRHubOutboxTests {
             }
         }
         Issue.record("outbox changes ended before the saved queue drained")
-    }
-
-    @Test func issue213QueuedApprovalUsesConsentAtSendTimeAfterRelaunch() async throws {
-        let config = DeviceConfig(
-            features: [], login: "octocat", hosted: true, account: .init(state: .signedIn, userId: "4242")
-        )
-        let defaults = resources.defaults()
-        let usage = UsageAnalytics(hasProject: false, sink: nil, defaults: defaults)
-        usage.setReviewDiagnostics(true, for: config)
-        let offline = outbox(StubWorker([]))
-        let approval = PROutboxJob.write(.review(.approve, body: "Looks good", commit: "c", comments: []), ref: ref)
-        _ = try await offline.enqueue(approval)
-        let restored = UsageAnalytics(hasProject: false, sink: nil, defaults: defaults)
-        let host = PRHubPRHost(access: access, samples: nil, usage: restored)
-        host.config = { config }
-        let worker = StubWorker([.reply(status: 200, body: "{}"), .reply(status: 200, body: "{}")])
-        let relaunched = outbox(worker, access: host.access)
-        restored.setReviewDiagnostics(false, for: config)
-        await relaunched.start(watchingNetwork: false).value
-        try await waitUntilEmpty(relaunched, worker: worker, attempts: 1)
-        let first = try #require(worker.requests.with { $0.first })
-        #expect(first.url?.path() == "/prs/acme/web/7/write")
-        #expect(first.value(forHTTPHeaderField: "X-PRHub-Review-Diagnostics") == nil)
-
-        restored.setReviewDiagnostics(true, for: config)
-        _ = try await relaunched.enqueue(approval)
-        try await waitUntilEmpty(relaunched, worker: worker, attempts: 2)
-        let second = try #require(worker.requests.with { $0.last })
-        #expect(second.value(forHTTPHeaderField: "X-PRHub-Review-Diagnostics") == "4242")
-        #expect(second.url?.path() == first.url?.path())
     }
 
     @Test func aWriteSavedOfflineGoesAfterARelaunchCarryingItsIdAsClientRef() async throws {
