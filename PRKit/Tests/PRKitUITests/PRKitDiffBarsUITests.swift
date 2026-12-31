@@ -78,7 +78,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         let minimumBarTint = 0.5 * (3.0 / 22.0)
         XCTAssertGreaterThanOrEqual(Double(above), minimumBarTint * Double(reference), "The status bar shows the diff")
         XCTAssertGreaterThanOrEqual(Double(below), 0.3 * Double(reference), "The additions reach the home indicator")
-        // Even the faintest landscape bar changed by 0.09 on a 0...255 channel scale.
+        // Mean absolute change on a 0...255 channel scale. A solid fill stays at zero.
         XCTAssertGreaterThanOrEqual(change, 0.02, "The status bar shows the code moving behind it")
     }
 
@@ -111,13 +111,31 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         }, "The diff table and its first code row must settle before sampling")
     }
 
+    private func firstVisibleLineID(in table: XCUIElement) throws -> String {
+        let top = app.buttons["file-header-0"].frame.maxY
+        let bottom = table.frame.maxY
+        let lines = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'"))
+        let first = lines.allElementsBoundByIndex.first { line in
+            let frame = line.frame
+            return frame.maxY > top && frame.minY < bottom
+        }
+        return try XCTUnwrap(first, "A code line is visible below the pinned header").identifier
+    }
+
     private func barChange(afterScrolling table: XCUIElement, from image: CGImage, band: CGRect) throws -> Double {
-        let before = try barPixels(in: image, band: band)
-        table.swipeUp(velocity: .slow)
+        let first = try firstVisibleLineID(in: table)
+        // The fixture repeats every five lines. A short drag avoids a whole-screen swipe landing on the same pattern.
+        let start = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let end = start.withOffset(CGVector(dx: 0, dy: -42))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
         waitForTableToSettle(table)
         waitForBars(shown: false, "the bars stay hidden while scrolling down")
+        let nextLine = try firstVisibleLineID(in: table)
+        XCTAssertNotEqual(first, nextLine, "The first visible line must change before comparing the bar")
+        print("Issue 212 first visible line:", first, "to", nextLine)
         let shot = XCUIScreen.main.screenshot()
         let next = try screenImage(shot)
+        let before = try barPixels(in: image, band: band)
         let after = try barPixels(in: next, band: band)
         // Average the absolute change in each color channel over every pixel, skipping alpha.
         var total = 0
