@@ -195,6 +195,7 @@ struct PRReviewComposer: View {
     let close: () -> Void
     /// Sent: the box is read-only while it closes.
     @State private var isSent = false
+    @State private var approvalOpen = false
     @State private var headingHeight: CGFloat = 0
     @Environment(\.handedness) private var handedness
 
@@ -219,6 +220,15 @@ struct PRReviewComposer: View {
         }
         .frame(maxHeight: max(0, heightLimit))
         .tint(action == .requestChanges ? action.tone : nil)
+        .onAppear { trackApproval(action == .approve) }
+        .onChange(of: action) { _, next in trackApproval(next == .approve) }
+        .onDisappear { trackApproval(false) }
+    }
+
+    private func trackApproval(_ open: Bool) {
+        guard approvalOpen != open else { return }
+        approvalOpen = open
+        session.model.recordApproval(open ? .open : .dismiss, session.ref)
     }
 
     private var editorAndControlsHeight: CGFloat {
@@ -241,7 +251,18 @@ struct PRReviewComposer: View {
             reviewHeight: editorAndControlsHeight
         ) { text in
             guard !isSent else { return }
-            try session.submitReview(text, to: target)
+            if action == .approve {
+                approvalOpen = false
+                session.model.recordApproval(.submit, session.ref)
+            }
+            do {
+                try session.submitReview(text, to: target)
+            } catch {
+                if action == .approve {
+                    session.model.recordApproval(.failure, session.ref)
+                }
+                throw error
+            }
             isSent = true
             session.discardText(for: target)
             close()

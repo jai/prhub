@@ -70,6 +70,7 @@ final class PRsModel {
     @ObservationIgnored var apnsEnvironment = ""
     /// Where `PRKitEvent`s go: the host.
     @ObservationIgnored var onEvent: (PRKitEvent) -> Void = { _ in }
+    @ObservationIgnored var recordApproval: (PRApprovalStep, PullRequestRef) -> Void = { _, _ in }
     @ObservationIgnored var onReviewActivity: (PRKitReviewActivity) -> Void = { _ in }
     @ObservationIgnored var needsReviewObservation: (PullRequestRef?) -> Bool = { _ in false }
     @ObservationIgnored var reviewActivityLookup: ReviewActivityLookup = PRKitReviewActivity.reviewDate
@@ -327,6 +328,10 @@ final class PRsModel {
         notUpdated = []
         lateRefusal = nil
         reviewControl.cancelAll()
+        for review in reviewControl.backgroundReviews.values {
+            review.task?.cancel()
+        }
+        reviewControl.backgroundReviews.removeAll()
         reviewToast = nil
         for task in askAwayFollows.values {
             task.cancel()

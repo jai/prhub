@@ -163,6 +163,16 @@ final class PRHubPRHost: PRKitHost {
         }
     }
 
+    /// The hosted Worker identifies the session. Never put a PR reference into anonymous analytics.
+    func recordApproval(_ step: PRApprovalStep, on ref: PullRequestRef) {
+        guard samples == nil, config()?.hosted == true, usage.isSharing else { return }
+        let client = PRViewerClient(access: access, transport: transport)
+        Task {
+            // A diagnostic must never hold up the composer or trigger another review.
+            try? await client.post("prs/\(ref.repo)/\(ref.number)/approval-event", step)
+        }
+    }
+
     func receiveReviewActivity(_ activity: PRKitReviewActivity) {
         reviewActivity?(activity)
     }

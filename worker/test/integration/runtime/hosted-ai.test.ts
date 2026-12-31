@@ -4,7 +4,7 @@ import { NO_AI, type SessionInfo, type TokenAnswer } from "../../../src/account-
 import type { Env } from "../../../src/env.ts";
 import worker from "../../../src/index.ts";
 
-test("hosted app requests from an account without a key get setup guidance without enqueuing AI", async () => {
+function hostedFixture() {
   const userId = "1002";
   const login = "octocat";
   const session: SessionInfo = {
@@ -28,7 +28,6 @@ test("hosted app requests from an account without a key get setup guidance witho
   const getAgent = vi.fn(() => {
     throw new Error("An account without a key must not reach the subscription.");
   });
-  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   const requestEnv: Env = {
     ...(env as unknown as Env),
     HOSTED: "on",
@@ -47,6 +46,41 @@ test("hosted app requests from an account without a key get setup guidance witho
     AGENT: { get: getAgent } as unknown as Env["AGENT"],
   };
 
+  return { userId, requestEnv, getJob, getAgent };
+}
+
+test("issue213 approval events use the authenticated account and accept only a step", async () => {
+  const { userId, requestEnv } = hostedFixture();
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  const post = (body: unknown, signedIn = true) =>
+    worker.fetch(
+      new Request("https://worker.example/prs/example/project/7/approval-event", {
+        method: "POST",
+        headers: signedIn ? { authorization: `Bearer ${userId}.${"a".repeat(43)}` } : {},
+        body: JSON.stringify(body),
+      }),
+      requestEnv,
+      {} as ExecutionContext,
+    );
+  try {
+    const steps = ["open", "dismiss", "submit", "success", "failure"];
+    for (const step of steps) {
+      expect((await post(step)).status).toBe(204);
+    }
+    expect((await post("submit", false)).status).toBe(401);
+    expect((await post({ step: "submit", user_id: "other", body: "private note" })).status).toBe(400);
+    expect((await post("arbitrary text")).status).toBe(400);
+    expect(log.mock.calls).toEqual(
+      steps.map((step) => ["approval_event", { user_id: userId, repo: "example/project", number: 7, step }]),
+    );
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("hosted app requests from an account without a key get setup guidance without enqueuing AI", async () => {
+  const { userId, requestEnv, getJob, getAgent } = hostedFixture();
+  const log = vi.spyOn(console, "warn").mockImplementation(() => {});
   for (const [feature, method] of [
     ["key-lines", "GET"],
     ["rewrite", "GET"],

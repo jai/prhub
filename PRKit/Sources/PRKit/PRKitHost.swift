@@ -2,6 +2,11 @@ import DurableNetworking
 import Foundation
 import PRKitCore
 
+/// An approval composer interaction or the outcome of its submission. Carries no user-entered text.
+public enum PRApprovalStep: String, Encodable, Sendable {
+    case open, submit, success, failure, dismiss
+}
+
 /// What the app PRKit is embedded in gives it. PRHub's is `PRHubPRHost` (app/PRHubCore/App/PRHubHost.swift).
 @MainActor
 public protocol PRKitHost: AnyObject, Sendable {
@@ -24,6 +29,8 @@ public protocol PRKitHost: AnyObject, Sendable {
     var launchOptions: PRKitLaunchOptions { get }
     /// Everything PRKit tells the app, as it happens (`PRKitEvent`).
     func receive(_ event: PRKitEvent)
+    /// Account-scoped diagnostics, separate from anonymous usage events.
+    func recordApproval(_ step: PRApprovalStep, on ref: PullRequestRef)
     /// An Ask accepted for delivery, or review activity relevant to a host's follow-up reminder.
     func receiveReviewActivity(_ activity: PRKitReviewActivity)
     /// Whether the host has a reminder whose cancellation can be determined from this PR, or from a list refresh (nil).
@@ -39,6 +46,8 @@ public protocol PRKitHost: AnyObject, Sendable {
 }
 
 public extension PRKitHost {
+    func recordApproval(_: PRApprovalStep, on _: PullRequestRef) {}
+
     func receiveReviewActivity(_: PRKitReviewActivity) {}
     func needsReviewObservation(for _: PullRequestRef?) -> Bool {
         false

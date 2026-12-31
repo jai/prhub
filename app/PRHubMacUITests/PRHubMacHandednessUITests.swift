@@ -25,6 +25,28 @@ final class PRHubMacHandednessUITests: PRHubMacUITestCase {
         XCTAssertTrue(app.buttons["pr-next"].firstMatch.waitForExistence(timeout: 5), "toolbar Next PR button")
     }
 
+    func testIssue213ApproveRequiresTheSecondClick() {
+        app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-PRHubPaired", "-PRHubCountReviewSubmissions"]
+        app.launch()
+        let firstCard = app.buttons.matching(
+            NSPredicate(format: "label CONTAINS[c] %@", "Rate-limit the password reset endpoint")
+        ).firstMatch
+        XCTAssertTrue(firstCard.waitForExistence(timeout: 30))
+        app.activate()
+        firstCard.click()
+        let approve = app.buttons["pr-review-approve"].firstMatch
+        XCTAssertTrue(approve.waitForExistence(timeout: 15))
+        approve.click()
+        let send = app.buttons["inline-composer-send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        XCTAssertFalse(element("pr-review-toast").exists)
+        send.click()
+        let submissions = element("pr-fixture-review-submissions")
+        XCTAssertTrue(submissions.waitForExistence(timeout: 5))
+        XCTAssertEqual(submissions.label, "1")
+        XCTAssertTrue(approve.wait(for: \.label, toEqual: "Approved", timeout: 15))
+    }
+
     func testHandednessDiffPanelNextPRAndTriageBarAbsenceOnMac() {
         app.launchArguments = ["-ApplePersistenceIgnoreState", "YES", "-PRHubPaired"]
         app.launch()

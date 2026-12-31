@@ -19,7 +19,7 @@ import { anthropicRunProblem, logAiProblem } from "./ai-problem";
 import { heldAsk } from "./ask-held";
 import { postAskLinear } from "./ask-linear";
 import { acceptAsk, askPr, withQueued } from "./ask-queue";
-import { bodyOf, parseAskInput, parseKeyLineMark } from "./boundary";
+import { bodyOf, parseApprovalStep, parseAskInput, parseKeyLineMark, parseWrite } from "./boundary";
 import {
   isChangeRequestCheckKey,
   readCachedChangeRequestCheck,
@@ -101,7 +101,7 @@ import { LimitName } from "./limits";
 export { AgentContainer, AiJobs, Installation, IpLimit, PrIndex, SignIn, UserAccount };
 
 const PULL_REQUEST_PATH =
-  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|reviewers|detail|summary|write|key-lines-reviewed|key-lines-status|key-lines|rewrite|change-request-check|ask|ask\/linear)$/;
+  /^\/prs\/([\w.-]+)\/([\w.-]+)\/(\d+)\/(diff|file|labels|reviewers|detail|summary|write|approval-event|key-lines-reviewed|key-lines-status|key-lines|rewrite|change-request-check|ask|ask\/linear)$/;
 /** GraphQL's `Int`: a bigger number is no PR, and GitHub would refuse the query for it. */
 const MAX_PR_NUMBER = 2_147_483_647;
 const VERSION = /^[\w.:-]{1,200}$/;
@@ -315,6 +315,24 @@ async function liveDetail(repo: RepoFullName, number: number, env: Env): Promise
 }
 
 /** With a version, the stored copy. Without one, GitHub now: a PR on an agent's list need not be on Jai's. */
+/** The authenticated session supplies the account. The only accepted body is a single step. */
+async function approvalEvent(
+  repo: RepoFullName,
+  number: number,
+  request: Request,
+  userId: string | undefined,
+): Promise<Response> {
+  if (!isSet(userId) || request.method !== "POST" || number < 1 || number > MAX_PR_NUMBER) {
+    return new Response(null, { status: 404 });
+  }
+  const step = parseApprovalStep((await bodyOf(request))?.value);
+  if (!step) {
+    return new Response(null, { status: 400 });
+  }
+  console.info("approval_event", { user_id: userId, repo, number, step });
+  return new Response(null, { status: 204 });
+}
+
 async function write(
   repo: RepoFullName,
   number: number,
@@ -326,6 +344,26 @@ async function write(
     return Response.json({ error: "That is not something the viewer can post." }, { status: 400 });
   }
   const input = body.value;
+  const action = parseWrite(input);
+  const userId = env.SIGNED_IN_USER_ID;
+  if (
+    isSet(userId) &&
+    (action?.kind === "review" || action?.kind === "pending_submit") &&
+    action.event === "APPROVE"
+  ) {
+    const response = await applyWrite(repo, number, input, env);
+    console.info("approval_write", { user_id: userId, repo, number, status: response.status });
+    return response;
+  }
+  return applyWrite(repo, number, input, env);
+}
+
+async function applyWrite(
+  repo: RepoFullName,
+  number: number,
+  input: unknown,
+  env: Env,
+): Promise<Response> {
   const ref = clientRefOf(input);
   const receipt = ref && `write:${prId(repo, number)}:${ref}`;
   if (receipt) {
@@ -882,6 +920,9 @@ function pullRequestRead(
     return request.method === "GET" && pr >= 1 && pr <= MAX_PR_NUMBER
       ? reviewersRoute(repo, pr, params, env)
       : Promise.resolve(new Response("not found\n", { status: 404 }));
+  }
+  if (kind === "approval-event") {
+    return approvalEvent(repo, pr, request, env.SIGNED_IN_USER_ID);
   }
   if (kind === "write") {
     return request.method === "POST"

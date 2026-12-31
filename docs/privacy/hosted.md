@@ -4,7 +4,7 @@ This policy covers the hosted PRHub service: the server that you reach when you 
 PRHub iPhone app. Jai Govindani runs it on Cloudflare. If you connect your own Worker instead, [PRIVACY.md](../../PRIVACY.md)
 applies, and Jai receives none of your data.
 
-The hosted service has no analytics, no tracking and no ads. It sells nothing and shares your data with nobody for
+The hosted service has no ads. It sells nothing and shares your data with nobody for
 their own use. The app sends anonymous usage data to PostHog, which you can turn off in Settings: see
 [Anonymous usage data](#anonymous-usage-data).
 
@@ -49,6 +49,10 @@ through the PRHub GitHub App. The service stores these items:
 - **Apple** receives the pushes for your phone through its push service.
 - **Cloudflare** hosts the service and stores the data above. Cloudflare keeps the service's logs for up to 7 days.
   The logs can contain your GitHub user ID. They contain no tokens and no PR content.
+  For approvals, the Worker logs the repository, PR number, GitHub user ID and response status.
+  With usage sharing on, the app also reports when you open, submit or dismiss the approval box
+  and whether the submission succeeded or failed. These events stay in the Worker logs. PostHog
+  receives no account or PR identifiers.
 - **PostHog** receives the app's anonymous usage data, below. PostHog processes it for Jai in its EU region
   (Frankfurt).
 

@@ -424,6 +424,14 @@ Suggested people and teams that can be requested to review this PR, and whether 
 - Nothing is kept: answered with `Cache-Control: no-store`. `404 not_found` when GitHub has no such repo/PR;
   `502 github_unavailable` when GraphQL fails. Reviewers are added and removed with `reviewer_add` and `reviewer_remove`.
 
+### `POST /prs/{owner}/{repo}/{n}/approval-event`
+
+The hosted app sends one JSON string per approval step with usage sharing enabled.
+The allowed values are `open`, `submit`, `success`, `failure` and `dismiss`.
+The Worker takes the account from the authenticated session and logs the step,
+repository and PR number. It responds with 204 and makes no GitHub request.
+The write route separately logs the HTTP status for approval writes.
+
 ### `POST /prs/{owner}/{repo}/{n}/write`
 
 One write as the person, with their own token: `{"kind": …, "client_ref"?: …}` and the kind's own fields. It answers
