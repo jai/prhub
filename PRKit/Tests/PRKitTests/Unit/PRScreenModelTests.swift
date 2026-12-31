@@ -135,6 +135,17 @@ struct PRScreenModelTests {
         #expect(person.agent == nil && person.requesterShortName == nil && person.byline == "agent-atlas")
     }
 
+    @Test func issue213SwitchingOrClosingAnApprovalEmitsOneDismissalUnlessSubmitted() {
+        var composer = PRApprovalComposer()
+        #expect(composer.show(true) == .open)
+        #expect(composer.show(true) == nil)
+        #expect(composer.show(false) == .dismiss)
+        #expect(composer.show(false) == nil)
+        #expect(composer.show(true) == .open)
+        #expect(composer.submit() == .submit)
+        #expect(composer.show(false) == nil)
+    }
+
     @Test func issue213ReopenedPRShowsTheViewersApprovalWithoutAnOpenRow() throws {
         var configuration = PRKitConfiguration.everything
         configuration.login = "viewer"

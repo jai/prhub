@@ -181,6 +181,22 @@ struct PRReviewActions: View {
     }
 }
 
+/// A composer can switch actions in place. Closing after Submit is part of the send, not a dismissal.
+struct PRApprovalComposer {
+    private var isOpen = false
+
+    mutating func show(_ approval: Bool) -> PRApprovalStep? {
+        guard isOpen != approval else { return nil }
+        isOpen = approval
+        return approval ? .open : .dismiss
+    }
+
+    mutating func submit() -> PRApprovalStep {
+        isOpen = false
+        return .submit
+    }
+}
+
 /// The words for the review the bar opened, in place. Cancel closes it; sending it locks the words and closes it at
 /// once, and the review goes on in the background with its toast (`PRReviewToast`).
 struct PRReviewComposer: View {
@@ -195,7 +211,7 @@ struct PRReviewComposer: View {
     let close: () -> Void
     /// Sent: the box is read-only while it closes.
     @State private var isSent = false
-    @State private var approvalOpen = false
+    @State private var approval = PRApprovalComposer()
     @State private var headingHeight: CGFloat = 0
     @Environment(\.handedness) private var handedness
 
@@ -226,9 +242,9 @@ struct PRReviewComposer: View {
     }
 
     private func trackApproval(_ open: Bool) {
-        guard approvalOpen != open else { return }
-        approvalOpen = open
-        session.model.recordApproval(open ? .open : .dismiss, session.ref)
+        if let step = approval.show(open) {
+            session.model.recordApproval(step, session.ref)
+        }
     }
 
     private var editorAndControlsHeight: CGFloat {
@@ -252,8 +268,7 @@ struct PRReviewComposer: View {
         ) { text in
             guard !isSent else { return }
             if action == .approve {
-                approvalOpen = false
-                session.model.recordApproval(.submit, session.ref)
+                session.model.recordApproval(approval.submit(), session.ref)
             }
             do {
                 try session.submitReview(text, to: target)

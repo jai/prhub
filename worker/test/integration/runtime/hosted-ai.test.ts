@@ -83,6 +83,48 @@ test("issue213 approval events use the authenticated account and accept only a s
   }
 });
 
+test("issue213 logs each approval response without the review or a client-supplied identity", async () => {
+  const { userId, requestEnv } = hostedFixture();
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  const post = (body: unknown) =>
+    worker.fetch(
+      new Request("https://worker.example/prs/example/project/7/write", {
+        method: "POST",
+        headers: { authorization: `Bearer ${userId}.${"a".repeat(43)}` },
+        body: JSON.stringify(body),
+      }),
+      requestEnv,
+      {} as ExecutionContext,
+    );
+  // Refuse before the GitHub boundary, even if a test fails.
+  requestEnv.LIMIT_WRITES_PER_MINUTE = "1";
+  requestEnv.PR_INDEX = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      consumeLimits: async () => ({
+        allowed: false,
+        name: "writes_per_minute",
+        retryAfterMs: 1000,
+      }),
+    }),
+  } as unknown as Env["PR_INDEX"];
+  try {
+    const review = { kind: "review", event: "APPROVE", commit: "c", body: "private note" };
+    expect((await post(review)).status).toBe(429);
+    const pending = { kind: "pending_submit", event: "APPROVE", body: "private note" };
+    expect((await post(pending)).status).toBe(429);
+    expect((await post({ ...review, event: "COMMENT" })).status).toBe(429);
+    expect(log.mock.calls).toEqual(
+      [review, pending].map(() => [
+        "approval_write",
+        { user_id: userId, repo: "example/project", number: 7, status: 429 },
+      ]),
+    );
+  } finally {
+    log.mockRestore();
+  }
+});
+
 test("hosted app requests from an account without a key get setup guidance without enqueuing AI", async () => {
   const { userId, requestEnv, getJob, getAgent } = hostedFixture();
   const log = vi.spyOn(console, "warn").mockImplementation(() => {});
