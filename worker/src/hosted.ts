@@ -455,7 +455,12 @@ export async function callbackRoute(
     services.fetch,
   );
   if (outcome.kind !== "granted") {
-    const reason = outcome.kind === "refused" ? outcome.kind : outcome.status;
+    let reason: string | number = "other";
+    if (outcome.kind !== "refused") {
+      reason = outcome.status;
+    } else if (/^[a-z_]{1,64}$/.test(outcome.error)) {
+      reason = outcome.error;
+    }
     console.error("sign-in: code exchange failed", reason);
     return fail(outcome.kind === "refused" ? "github_refused" : "github_unavailable");
   }

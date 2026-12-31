@@ -1,6 +1,7 @@
 // The Agent SDK container's Durable Object (`agent-container.ts` calls it). Apart, so tests never load the runtime.
 import { Container } from "@cloudflare/containers";
 import type { StopParams } from "@cloudflare/containers";
+import { containerFailureKind } from "./agent-container.ts";
 import type { Env } from "./env.ts";
 
 /** The container that runs the Agent SDK. Asleep after two idle minutes, so a quiet day costs nothing. */
@@ -14,9 +15,8 @@ export class AgentContainer extends Container<Env> {
   }
 
   /** Mark container failures during alarms and starts. */
-  override onError(): unknown {
-    console.error("agent_container_error");
-    throw new Error("The AI container failed.");
+  override onError(error: unknown): void {
+    console.error("agent_container_error", { kind: containerFailureKind(error) });
   }
 
   /** Each stop, and why: a sleep, a deploy's new code, or a crash (`exitCode`). */

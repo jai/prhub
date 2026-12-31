@@ -63,6 +63,9 @@ through the PRHub GitHub App. The service stores these items:
 **Share review diagnostics** is off by default. Turning it on in **Settings** applies to your signed-in GitHub
 account on this device. It works independently of **Share anonymous usage**.
 
+Even with the switch off, Cloudflare's request records include the repository and PR number in approval URLs,
+and turning it on adds the approval steps and results.
+
 With this switch on, the hosted Worker logs your GitHub user ID, repository name (including private repositories)
 and PR number when you open the approval box, dismiss it without submitting, submit an approval or receive a
 success or failure. It also logs the HTTP response status for each approval write. The logs contain no review

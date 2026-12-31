@@ -175,21 +175,34 @@ test("a container that is not ready yet is asked again, and its last words are t
   );
   assert.deepEqual(answer.output, { items: [] });
   assert.equal(dropped, true, "a dropped connection went again too");
-  const never = {
-    idFromName: (name: string) => name,
-    get: () => ({ fetch: async () => new Response("busy") }),
-  };
-  await assert.rejects(
-    runOnSubscription(
-      "s",
-      "p",
-      {},
-      { model: "m" as never, effort: "high" },
-      { ...env, AGENT: never } as unknown as Env,
-      async () => {},
-    ),
-    /The AI container failed: busy/,
-  );
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  for (const [message, kind] of [
+    ["busy", "other"],
+    ["There is no Container instance available at this time.", "no_instance"],
+    ["Claude Code process exited with code 143", "exit_143"],
+    ["Failed to verify port 8080 is available after 20000ms, last error: acme/app", "port_timeout"],
+    ["exit code: 123456", "other"],
+  ]) {
+    const never = {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: async () => new Response(message) }),
+    };
+    await assert.rejects(
+      runOnSubscription(
+        "s",
+        "p",
+        {},
+        { model: "m" as never, effort: "high" },
+        { ...env, AGENT: never } as unknown as Env,
+        async () => {},
+      ),
+      { message: `The AI container failed: ${message}` },
+    );
+    assert.deepEqual(log.mock.calls.at(-1), [
+      "agent_container_failed",
+      { kind, path: "/run", model: "m" },
+    ]);
+  }
 });
 
 test("Ask's diff is the PR's at the question's head, and none once the PR has moved past it", async () => {

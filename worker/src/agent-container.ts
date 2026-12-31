@@ -59,6 +59,22 @@ type ContainerAnswer = Partial<AgentAnswer> & { error?: string; subtype?: string
 export const CONTAINER_TRIES = 4;
 const RETRY_AFTER_MS = 5_000;
 
+/** Cloudflare and Claude Code can append request details to failures. Log only the class. */
+export function containerFailureKind(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const exit = /\b(?:exit code|exited with code):?\s*(-?\d{1,3})\b/i.exec(message);
+  if (exit) {
+    return `exit_${exit[1]}`;
+  }
+  if (/failed to verify port \d+ is available after \d+ms|port timeout/i.test(message)) {
+    return "port_timeout";
+  }
+  if (/no container instance/i.test(message)) {
+    return "no_instance";
+  }
+  return "other";
+}
+
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
@@ -94,6 +110,7 @@ export async function askContainer<Answer extends { error?: string }>(
       return answer;
     }
     console.warn("agent_account_spent", {
+      kind: containerFailureKind(answer.error),
       account,
       of: accounts,
       path,
@@ -309,6 +326,7 @@ export async function runOnSubscription(
   const answer = await askContainer<ContainerAnswer>("/run", body, env, wait);
   if (answer.error) {
     console.error("agent_container_failed", {
+      kind: containerFailureKind(answer.error),
       path: "/run",
       model: choice.model,
     });
@@ -383,6 +401,7 @@ export async function checkOnSubscription(
   );
   if (answer.error) {
     console.error("agent_container_failed", {
+      kind: containerFailureKind(answer.error),
       path: "/check",
       model: choice.model,
     });
