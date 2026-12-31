@@ -43,11 +43,6 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         XCTAssertTrue(files.isHittable)
         let screen = app.windows.firstMatch.frame
         let shot = XCUIScreen.main.screenshot()
-        let attachment = XCTAttachment(screenshot: shot)
-        attachment.name = appearance == .dark ? "issue-212-dark" : "issue-212-light"
-        attachment.lifetime = .keepAlways
-        add(attachment)
-
         // The fixture is all additions. Compare the edges with the same column of unobstructed code.
         let image = try XCTUnwrap(UIImage(data: shot.pngRepresentation)?.cgImage)
         let scale = CGFloat(image.width) / screen.width
@@ -61,14 +56,20 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         let above = try greenTint(in: image, band: top.applying(transform))
         let reference = try greenTint(in: image, band: middle.applying(transform))
         let below = try greenTint(in: image, band: bottom.applying(transform))
+        let attachment = XCTAttachment(screenshot: shot)
+        let mode = appearance == .dark ? "dark" : "light"
+        attachment.name = "issue-212-\(mode)-top-\(above)-code-\(reference)-bottom-\(below)"
+        attachment.lifetime = .keepAlways
+        add(attachment)
         continueAfterFailure = true
         XCTAssertEqual(table.frame.minY, originalTop, accuracy: 1, "The bars leave without moving the table")
         XCTAssertEqual(table.frame.minY, screen.minY, accuracy: 1)
         XCTAssertEqual(table.frame.maxY, screen.maxY, accuracy: 1)
         XCTAssertGreaterThan(reference, 0, "The code has the tint of added lines")
-        let minimum = 0.3 * Double(reference)
-        XCTAssertGreaterThanOrEqual(Double(above), minimum, "The status bar shows the diff through its material")
-        XCTAssertGreaterThanOrEqual(Double(below), minimum, "The additions reach the home indicator")
+        // Halfway between the plain gap (zero) and the faintest bar in five runs per layout (3 of 22).
+        let minimumBarTint = 0.5 * (3.0 / 22.0)
+        XCTAssertGreaterThanOrEqual(Double(above), minimumBarTint * Double(reference), "The status bar shows the diff")
+        XCTAssertGreaterThanOrEqual(Double(below), 0.3 * Double(reference), "The additions reach the home indicator")
     }
 
     private func greenTint(in image: CGImage, band: CGRect) throws -> Int {
