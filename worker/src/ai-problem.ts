@@ -58,7 +58,7 @@ export function askSetupFailure(error: unknown): AskSetupCode {
   return "ask_setup_incomplete";
 }
 
-/** A failure whose message was written by PR Hub and is safe to show and log. */
+/** A failure with a message for the person using PR Hub. */
 export class AiRefusal extends Error {
   readonly problem: AiProblem;
 
@@ -107,11 +107,7 @@ export function anthropicRunProblem(error: unknown): AiProblem | null {
   }
 }
 
-/** Log only messages PR Hub owns. SDK errors can include request data and must stay out of this log. */
-export function logAiProblem(
-  problem: AiProblem,
-  feature: string,
-  context?: { repo: string; number: number },
-): void {
-  console.warn("ai_problem", { feature, repo: context?.repo, number: context?.number, ...problem });
+/** Provider messages can contain PR details. Keep them in the response only. */
+export function logAiProblem(code: string, feature: string): void {
+  console.warn("ai_problem", { feature, code });
 }

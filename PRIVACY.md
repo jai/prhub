@@ -84,6 +84,12 @@ the app build, iOS version and phone model. They contain no PR content. They go 
 
 Your pr-worker runs in your Cloudflare account, and only you control it.
 
+The setup enables Cloudflare Workers Logs. Cloudflare can record request methods, URLs, headers and response
+statuses. URLs can include private repository owners and names, PR numbers, commit IDs, file paths and search
+terms. Headers can include your IP address. Cloudflare redacts sensitive values such as authorization headers.
+The Worker logs operational details such as error codes, counts and timings. AI logs can include the feature,
+model, tools, token counts, estimated cost and Ask turn ID.
+
 - It keeps your GitHub token as a Cloudflare secret. It uses the token to read your PRs and to act on them for you.
 - It keeps copies of your PRs in your Cloudflare storage: their descriptions, diffs, comments, checks and review state.
 - It sends data to GitHub. It also sends data to Anthropic, if you give it an Anthropic API key.

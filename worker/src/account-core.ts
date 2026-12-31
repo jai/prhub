@@ -368,7 +368,7 @@ export class AccountCore {
     await this.#deps.store.put(LINEAR_COMMENTS, null);
     await this.#deps
       .onSignedOut(reason)
-      .catch((error: unknown) => console.error("sign-in-again push failed", error));
+      .catch(() => console.error("sign-in-again push failed"));
   }
 
   /**

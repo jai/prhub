@@ -146,8 +146,8 @@ export async function reviewersRoute(
       ),
       repoTeams(repo, env),
     ]);
-  } catch (error) {
-    console.error("reviewers failed", error);
+  } catch {
+    console.error("reviewers failed");
     return errorAnswer(502, "github_unavailable", "GitHub could not be asked");
   }
 

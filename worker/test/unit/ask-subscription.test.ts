@@ -308,7 +308,7 @@ test("a failed turn ends working with a problem, and a turn running too long rea
   assert.match(subscriptionChat(running, TURN_LOST_MS).problem ?? "", /stopped/);
 });
 
-test("each turn's ai_run line says whether the container was told the token is read only, and the tools it began with", async () => {
+test("issue213 Ask logs keep tool diagnostics without PR or session identifiers", async () => {
   const w = world([
     {
       subtype: "success",
@@ -335,9 +335,15 @@ test("each turn's ai_run line says whether the container was told the token is r
   } finally {
     console.log = log;
   }
-  const line = logged
-    .map((args) => args as [string, Record<string, unknown>])
-    .find(([name]) => name === "ai_run")?.[1];
+  const events = logged.map((args) => args as [string, Record<string, unknown>]);
+  const line = events.find(([name]) => name === "ai_run")?.[1];
+  const stages = events.filter(([name]) => name === "ask_event");
+  assert.ok(stages.length > 0);
+  for (const [, fields] of events) {
+    for (const key of ["repo", "number", "pr", "session"]) {
+      assert.equal(Object.hasOwn(fields, key), false, key);
+    }
+  }
   assert.equal(line?.read_only, true);
   assert.equal(line?.reachable, 2);
   assert.deepEqual(line?.tools, ["Read", "mcp__prhub__git", "mcp__prhub__github_api"]);

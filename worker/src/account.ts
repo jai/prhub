@@ -180,7 +180,7 @@ export class UserAccount extends DurableObject<Env> {
         Date.now(),
         durationOf(limitsOf(this.env), LimitName.InstallationSyncHours),
         mintAppJwt,
-      ).catch((error: unknown) => console.error("installation sync failed", error));
+      ).catch(() => console.error("installation sync failed"));
     }
   }
 
@@ -230,7 +230,7 @@ export class Installation extends DurableObject<Env> {
         await userIndex(env, userId).dropRepos(repos);
         if (env.SEARCH_DB) {
           await deleteSearchRepos(env.SEARCH_DB, searchUserKeyForHostedId(userId), repos).catch(
-            (error: unknown) => console.error("search repo cleanup failed", error),
+            () => console.error("search repo cleanup failed"),
           );
         }
       },
@@ -297,7 +297,7 @@ async function deliver(
     if (env.SEARCH_DB && target.searchItem) {
       await upsertSearchItems(env.SEARCH_DB, searchUserKeyForHostedId(userId), [
         target.searchItem,
-      ]).catch((error: unknown) => console.error("search webhook upsert failed", error));
+      ]).catch(() => console.error("search webhook upsert failed"));
     }
   } else {
     await index.markHead(target.repo as RepoFullName, target.sha);
