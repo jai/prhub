@@ -18,18 +18,25 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
     }
 
     func testIssue212LeftHandedIPadDiffReachesBothEdges() throws {
+        try checkLeftHandedIPad(.light)
+    }
+
+    func testIssue212LeftHandedIPadDiffReachesBothEdgesInDarkMode() throws {
+        try checkLeftHandedIPad(.dark)
+    }
+
+    private func checkLeftHandedIPad(_ appearance: XCUIDevice.Appearance) throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad split view")
-        openLongDiff(.light, arguments: ["-PRHubHandedness", "left"])
-        let table = app.tables.firstMatch
-        let originalTop = table.frame.minY
-        try checkEdges(.light)
-        XCTAssertEqual(table.frame.minY, originalTop, accuracy: 1, "The bars leave without moving the table")
+        openLongDiff(appearance, arguments: ["-PRHubHandedness", "left"])
+        try checkEdges(appearance)
     }
 
     private func checkEdges(_ appearance: XCUIDevice.Appearance) throws {
         let header = app.buttons["file-header-0"]
         let files = app.buttons["diff-files"]
         let table = app.tables.firstMatch
+        app.waitForStill(header)
+        let originalTop = table.frame.minY
         hideBars()
         app.waitForStill(files)
         XCTAssertTrue(header.isHittable)
@@ -41,23 +48,27 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
 
-        // The fixture is all additions. Sample away from the controls and the home indicator.
-        // The green tint should reach the bottom and show through the material above the header.
+        // The fixture is all additions. Compare the edges with the same column of unobstructed code.
         let image = try XCTUnwrap(UIImage(data: shot.pngRepresentation)?.cgImage)
         let scale = CGFloat(image.width) / screen.width
         // The iPad can have a navigator column beside the diff.
         let width = 0.2 * header.frame.width
         let left = header.frame.midX - screen.minX
         let top = CGRect(x: left, y: header.frame.minY - screen.minY - 10, width: width, height: 6)
+        let middle = CGRect(x: left, y: screen.height / 2, width: width, height: 6)
         let bottom = CGRect(x: left, y: screen.height - 10, width: width, height: 6)
         let transform = CGAffineTransform(scaleX: scale, y: scale)
         let above = try greenTint(in: image, band: top.applying(transform))
+        let reference = try greenTint(in: image, band: middle.applying(transform))
         let below = try greenTint(in: image, band: bottom.applying(transform))
         continueAfterFailure = true
+        XCTAssertEqual(table.frame.minY, originalTop, accuracy: 1, "The bars leave without moving the table")
         XCTAssertEqual(table.frame.minY, screen.minY, accuracy: 1)
         XCTAssertEqual(table.frame.maxY, screen.maxY, accuracy: 1)
-        XCTAssertGreaterThan(above, 0, "The status bar shows the diff through its material")
-        XCTAssertGreaterThan(below, 0, "The additions reach the home indicator")
+        XCTAssertGreaterThan(reference, 0, "The code has the tint of added lines")
+        let minimum = 0.3 * Double(reference)
+        XCTAssertGreaterThanOrEqual(Double(above), minimum, "The status bar shows the diff through its material")
+        XCTAssertGreaterThanOrEqual(Double(below), minimum, "The additions reach the home indicator")
     }
 
     private func greenTint(in image: CGImage, band: CGRect) throws -> Int {
