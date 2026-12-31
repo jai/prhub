@@ -6,11 +6,7 @@
       "options": {}
     }
   ],
-  "defaultOptions": {
-    "testTimeoutsEnabled": true,
-    "defaultTestExecutionTimeAllowance": 600,
-    "maximumTestExecutionTimeAllowance": 600
-  },
+  "defaultOptions": {},
   "testTargets": [
     {
       "target": {

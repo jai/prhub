@@ -7,10 +7,7 @@
     }
   ],
   "defaultOptions": {
-    "preferredScreenCaptureFormat": "screenshots",
-    "testTimeoutsEnabled": true,
-    "defaultTestExecutionTimeAllowance": 120,
-    "maximumTestExecutionTimeAllowance": 120
+    "preferredScreenCaptureFormat": "screenshots"
   },
   "testTargets": [
     {
