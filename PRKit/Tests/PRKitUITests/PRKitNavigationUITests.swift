@@ -192,6 +192,47 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor(timeout: 20) { words.label == "Approved" }, "review lands and toast says Approved")
     }
 
+    func testIssue213ReturningToTheFirstPRShowsItsApprovalAfterASecondSubmission() {
+        launchWithHeldReview(["-PRHubCountReviewSubmissions"])
+        openCheckout()
+        submitIssue162Approval()
+        let submissions = app.descendants(matching: .any)["pr-fixture-review-submissions"].firstMatch
+        XCTAssertTrue(waitFor { submissions.label == "1" })
+        if !isWide {
+            app.back()
+        }
+        app.openPR("Rate-limit the password reset endpoint")
+        submitIssue162Approval()
+        XCTAssertTrue(waitFor { submissions.label == "2" })
+        XCTAssertEqual(app.descendants(matching: .any)["pr-review-toast-words"].label, "Submitting review…")
+        releaseReview()
+        let approve = app.buttons["pr-review-approve"].firstMatch
+        XCTAssertTrue(waitFor(timeout: 20) { approve.label == "Approved" })
+        if !isWide {
+            app.back()
+        }
+        openCheckout()
+        XCTAssertTrue(waitFor(timeout: 20) { approve.label == "Approved" })
+    }
+
+    func testIssue213DismissThenApproveOnlySubmitsOnce() {
+        launchWithHeldReview(["-PRHubCountReviewSubmissions"])
+        openCheckout()
+        let approve = app.buttons["pr-review-approve"].firstMatch
+        XCTAssertTrue(waitForHittable(approve))
+        approve.tap()
+        let cancel = app.buttons["Cancel"].firstMatch
+        XCTAssertTrue(waitForHittable(cancel))
+        cancel.tap()
+        XCTAssertTrue(waitFor { !app.buttons["inline-composer-send"].exists })
+        submitIssue162Approval()
+        let submissions = app.descendants(matching: .any)["pr-fixture-review-submissions"].firstMatch
+        XCTAssertTrue(submissions.waitForExistence(timeout: 5))
+        XCTAssertEqual(submissions.label, "1")
+        releaseReview()
+        XCTAssertTrue(waitFor(timeout: 20) { approve.label == "Approved" })
+    }
+
     func testIssue162ApprovalShowsAProgressBarWhileSubmitting() {
         launchWithHeldReview()
         openCheckout()

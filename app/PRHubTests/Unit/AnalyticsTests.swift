@@ -1,5 +1,6 @@
 import Foundation
 @testable import PRHubCore
+import PRHubTestSupport
 import PRKitTestSupport
 import Testing
 
@@ -50,6 +51,43 @@ struct AnalyticsTests {
     }
 
     // MARK: - The switch in Settings
+
+    @Test func issue213ReviewDiagnosticsRequireSeparateConsentForTheCurrentAccount() async throws {
+        let defaults = resources.defaults()
+        let usage = UsageAnalytics(hasProject: false, sink: nil, defaults: defaults)
+        let host = PRHubPRHost(
+            access: PRViewerAccess(baseURL: { URL(string: "https://worker.test") }, bearer: { "fixture" }, discard: {}),
+            samples: nil, usage: usage
+        )
+        let config = DeviceConfig(
+            features: [], login: "octocat", hosted: true, account: .init(state: .signedIn, userId: "4242")
+        )
+        host.config = { config }
+        let client = PRViewerClient(access: host.access, transport: UnexpectedTransport())
+        func consent(_ path: String = "prs/acme/api/7/write") async throws -> String? {
+            let request = try await client.outboxRequest(path: path, body: Data())
+            return request.value(forHTTPHeaderField: "X-PRHub-Review-Diagnostics")
+        }
+        #expect(usage.isSharing)
+        #expect(try await consent() == nil)
+        usage.setSharing(false)
+        usage.setReviewDiagnostics(true, for: config)
+        #expect(try await consent() == "4242")
+        #expect(try await consent("prs/acme/api/7/approval-event") == "4242")
+        #expect(try await consent("device/metrics") == nil)
+        let restored = UsageAnalytics(hasProject: false, sink: nil, defaults: defaults)
+        #expect(restored.sharesReviewDiagnostics(for: config))
+        host.config = {
+            DeviceConfig(features: [], login: "other", hosted: true, account: .init(state: .signedIn, userId: "9999"))
+        }
+        #expect(try await consent() == nil)
+        host.config = { config }
+        usage.setReviewDiagnostics(false, for: config)
+        #expect(try await consent() == nil)
+        usage.setReviewDiagnostics(true, for: config)
+        usage.forgetReviewDiagnostics()
+        #expect(try await consent() == nil)
+    }
 
     @Test func sharingIsOnUntilTurnedOffAndThenNothingIsSent() {
         let sink = RecordingAnalytics()

@@ -34,6 +34,7 @@ public final class PRKitController {
         model.apnsEnvironment = host.apnsEnvironment
         model.featureSource = { host.configuration }
         model.onEvent = { host.receive($0) }
+        model.recordApproval = { host.recordApproval($0, on: $1) }
         model.onReviewActivity = { host.receiveReviewActivity($0) }
         model.needsReviewObservation = { host.needsReviewObservation(for: $0) }
         model.onEmptyHintLink = { host.opensEmptyHintLink($0) }

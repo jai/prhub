@@ -135,6 +135,37 @@ struct PRScreenModelTests {
         #expect(person.agent == nil && person.requesterShortName == nil && person.byline == "agent-atlas")
     }
 
+    @Test func issue213SwitchingOrClosingAnApprovalEmitsOneDismissalUnlessSubmitted() {
+        var composer = PRApprovalComposer()
+        #expect(composer.show(true) == .open)
+        #expect(composer.show(true) == nil)
+        #expect(composer.show(false) == .dismiss)
+        #expect(composer.show(false) == nil)
+        #expect(composer.show(true) == .open)
+        #expect(composer.submit() == .submit)
+        #expect(composer.show(false) == nil)
+    }
+
+    @Test(arguments: ["COMMENTED", "DISMISSED"])
+    func issue213ReopenedPRShowsTheViewersStandingReviewWithoutAnOpenRow(_ later: String) throws {
+        var configuration = PRKitConfiguration.everything
+        configuration.login = "viewer"
+        let model = model(configuration)
+        let row = try #require(model.rows.first)
+        let reviews = #"""
+        "reviews":{"nodes":[
+            {"id":"1","state":"APPROVED","author":{"login":"viewer"},"body":"","submittedAt":"2026-01-01T12:00:00Z"},
+            {"id":"2","state":"\#(later)","author":{"login":"viewer"},"body":"","submittedAt":"2026-01-01T12:01:00Z"},
+            {"id":"3","state":"CHANGES_REQUESTED","author":{"login":"other"},"body":"","submittedAt":"2026-01-01T12:02:00Z"}
+        ]}
+        """#
+        let detail = PRTestPayload.detail().replacingOccurrences(of: #""reviews":{"nodes":[]}"#, with: reviews)
+        try model.mirror.files.write(Data(detail.utf8), to: row.detailFileName)
+        model.rows = []
+        let page = model.session(for: row)
+        #expect(PRReviewAction.approve.spokenTitle(yourReview: page.yourReview) == (later == "DISMISSED" ? "Approve" : "Approved"))
+    }
+
     @Test func reviewButtonsSpeakTheirStandingReview() {
         let actions: [PRReviewAction] = [.approve, .requestChanges, .comment]
         #expect(actions.map { $0.spokenTitle(yourReview: nil) } == ["Approve", "Request changes", "Comment"])
