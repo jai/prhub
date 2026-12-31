@@ -1582,7 +1582,7 @@ export class PrIndex extends DurableObject<Env> {
           author: pr.status.author ?? pr.detail.author?.login ?? "unknown",
           updated_at: pr.updatedAt,
         },
-      ]).catch((error: unknown) => console.error("search store upsert failed", error));
+      ]).catch(() => console.error("search store upsert failed"));
     }
   }
 

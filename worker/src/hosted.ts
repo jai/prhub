@@ -288,8 +288,8 @@ export function servicesOf(env: Env): HostedServices {
     deleteStored: async (userId) => {
       await deletePrefix(env.DIFFS, `users/${userId}/`);
       if (env.SEARCH_DB) {
-        await deleteSearchUser(env.SEARCH_DB, searchUserKeyForHostedId(userId)).catch(
-          (error: unknown) => console.error("search user cleanup failed", error),
+        await deleteSearchUser(env.SEARCH_DB, searchUserKeyForHostedId(userId)).catch(() =>
+          console.error("search user cleanup failed"),
         );
       }
     },
@@ -455,10 +455,8 @@ export async function callbackRoute(
     services.fetch,
   );
   if (outcome.kind !== "granted") {
-    console.error(
-      "sign-in: code exchange failed",
-      outcome.kind === "refused" ? outcome.error : outcome.status,
-    );
+    const reason = outcome.kind === "refused" ? outcome.kind : outcome.status;
+    console.error("sign-in: code exchange failed", reason);
     return fail(outcome.kind === "refused" ? "github_refused" : "github_unavailable");
   }
   const user = await readUser(outcome.grant.access_token, services.fetch);
@@ -484,7 +482,7 @@ export async function callbackRoute(
         ),
       ]);
       await index.tick(services.now());
-    })().catch((error: unknown) => console.error("sign-in: first sync failed", error)),
+    })().catch(() => console.error("sign-in: first sync failed")),
   );
   return Response.redirect(doneUrl(url.origin, { code: handoff, state: pending.app_state }), 302);
 }
@@ -631,7 +629,7 @@ export async function hostedWebhook(
           now,
           0,
           services.mintAppJwt,
-        ).catch((error: unknown) => console.error("installation sync failed", error)),
+        ).catch(() => console.error("installation sync failed")),
       );
     }
   };
@@ -672,7 +670,7 @@ export async function anthropicKeyRoute(
   services: HostedServices,
 ): Promise<Response> {
   const problemAnswer = (status: number, code: string, error: string): Response => {
-    logAiProblem({ code, error }, "anthropic_key_save");
+    logAiProblem(code, "anthropic_key_save");
     return errorAnswer(status, code, error);
   };
   const session = await sessionOf(request, services);
@@ -733,7 +731,7 @@ export async function anthropicKeyRoute(
   }
   const problem = askCode ? askSetupProblem(askCode) : null;
   if (problem) {
-    logAiProblem(problem, "ask_setup");
+    logAiProblem(problem.code, "ask_setup");
   }
   const saved = await account.setAnthropicKey(key, ask, askCode).catch(() => null);
   if (saved === null) {
@@ -992,7 +990,7 @@ export async function configInstallations(
     services.now(),
     gapMs,
     services.mintAppJwt,
-  ).catch((error: unknown) => console.error("installation sync failed", error));
+  ).catch(() => console.error("installation sync failed"));
   waitUntil(sync);
   if (!readsNow) {
     return held;

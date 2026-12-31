@@ -245,7 +245,6 @@ export async function ask(
         });
         // What the instructions hold, in sizes alone: never a ticket's or the review's words.
         askEvent("context", turn ?? "", {
-          pr: `${repo}#${number}`,
           user_id: env.SIGNED_IN_USER_ID ?? null,
           auto_approve: autoApprove,
           ...contextSizes(pr, linear, reviewed, prompt),
@@ -280,12 +279,9 @@ export async function ask(
   });
   console.log("ai_run", {
     feature: "ask",
-    repo,
-    number,
     user_id: env.SIGNED_IN_USER_ID ?? null,
     model: choice.model,
     effort: choice.effort,
-    session: record.session,
   });
   await env.DIFFS.put(
     askRecordKey(repo, number, env),

@@ -750,7 +750,7 @@ cost on the API; Ask's chat has `costCents` `null`, so the app shows no cost, an
   reviewed and mine one a pass, and only while the GitHub token's hour is above its reserve, since each run reads every
   changed file. An alert waits for those on the review list
   ([Alerts](#alerts)). On an API key they are made only when the app asks.
-- Each run, on either path, logs one `ai_run` line: `feature`, `repo`, `number`, `auth` (`subscription` or
+- Each run, on either path, logs one `ai_run` line: `feature`, `auth` (`subscription` or
   `api_key`), `user_id`, `model`, `effort`, `input_tokens`, `output_tokens`, `cost_cents`.
 - Ask: each question is one Agent SDK turn on a checkout of the PR at its head, fetched with the same token as on
   Managed Agents, with the PR's diff beside it as `.prhub-pr.diff` (the first 400,000 characters). The system prompt
@@ -840,7 +840,7 @@ cost on the API; Ask's chat has `costCents` `null`, so the app shows no cost, an
 ## Tracing an Ask
 
 Each Ask turn has one id, the question's own (its `client_ref`, else one the Worker makes). Every stage writes one
-`ask_event` log line with `turn`, `stage`, `pr` and `user_id`, and the fields of that stage:
+`ask_event` log line with `turn`, `stage`, the fields of that stage and `user_id` when available:
 
 | `stage` | When | Fields |
 |---|---|---|
@@ -851,7 +851,7 @@ Each Ask turn has one id, the question's own (its `client_ref`, else one the Wor
 | `linear_read` | The agent's `linear_issue` or `linear_search` was answered | `tool` (`issue` or `search`), `ok` |
 | `container` | The Agent SDK container answered | `ms`, `subtype`, `tools`, `session_resumed` |
 | `answered` | The answer is in the chat | `ms`, `model`, `cost_cents` |
-| `failed` | The turn ended without an answer | `ms`, `side`, `reason`, `status` |
+| `failed` | The turn ended without an answer | `code` or `side`, with `ms` and `status` when available |
 
 `side` is where it failed: `app`, `worker`, `github`, `container` or `model`. The chat's problem for a failed turn is
 `<side>[ <status>]: <reason> · turn <first 8 characters of the id>`, for example `GitHub 403: GitHub's rate limit for

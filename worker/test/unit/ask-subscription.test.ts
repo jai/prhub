@@ -308,7 +308,7 @@ test("a failed turn ends working with a problem, and a turn running too long rea
   assert.match(subscriptionChat(running, TURN_LOST_MS).problem ?? "", /stopped/);
 });
 
-test("each turn's ai_run line says whether the container was told the token is read only, and the tools it began with", async () => {
+test("issue213 Ask logs keep tool diagnostics without PR or session identifiers", async () => {
   const w = world([
     {
       subtype: "success",
@@ -335,9 +335,15 @@ test("each turn's ai_run line says whether the container was told the token is r
   } finally {
     console.log = log;
   }
-  const line = logged
-    .map((args) => args as [string, Record<string, unknown>])
-    .find(([name]) => name === "ai_run")?.[1];
+  const events = logged.map((args) => args as [string, Record<string, unknown>]);
+  const line = events.find(([name]) => name === "ai_run")?.[1];
+  const stages = events.filter(([name]) => name === "ask_event");
+  assert.ok(stages.length > 0);
+  for (const [, fields] of events) {
+    for (const key of ["repo", "number", "pr", "session"]) {
+      assert.equal(Object.hasOwn(fields, key), false, key);
+    }
+  }
   assert.equal(line?.read_only, true);
   assert.equal(line?.reachable, 2);
   assert.deepEqual(line?.tools, ["Read", "mcp__prhub__git", "mcp__prhub__github_api"]);
@@ -445,7 +451,7 @@ test("a replay of a turn already answered asks nothing, and no token reaches the
       model: "claude-sonnet-5-5",
       costUsd: 0,
     },
-    { error: `git fetch failed: auth ${FAKE_GITHUB_TOKEN} and read-token` },
+    { error: `git fetch failed for ${REPO}: auth ${FAKE_GITHUB_TOKEN} and read-token` },
   ]);
   const once = { ...w.services, turn: "turn-0002-abcd" };
   await askOnSubscription(
@@ -488,8 +494,9 @@ test("a replay of a turn already answered asks nothing, and no token reaches the
   const problem = w.record().problem ?? "";
   assert.match(
     problem,
-    /^AI container: git fetch failed: auth \[redacted\] and \[redacted\] · turn turn-000$/,
+    /^AI container: git fetch failed for acme\/api: auth \[redacted\] and \[redacted\] · turn turn-000$/,
   );
+  assert.equal(logged.some((line) => line.includes(REPO)), false);
   assert.equal(
     logged.some((line) => line.includes(FAKE_GITHUB_TOKEN) || line.includes("read-token")),
     false,

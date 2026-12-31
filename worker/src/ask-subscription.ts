@@ -1,7 +1,7 @@
 // Ask on a subscription (docs/api.md, "AI on a subscription"): each question is one Agent SDK turn in the container, on a
 // checkout of the PR at its head. The chat the phone reads and the session's transcript live in R2, so any container can
 // take the next question.
-import { AskFailure, askEvent, errorWords, failedLine, scrubbed, sideOf } from "./ask-trace.ts";
+import { AskFailure, askEvent, failedLine, sideOf } from "./ask-trace.ts";
 import {
   type AgentAnswer,
   askContainer,
@@ -181,7 +181,7 @@ export async function askOnSubscription(
   const now = services.now ?? Date.now;
   const turn = services.turn ?? crypto.randomUUID();
   const started = now();
-  const trace = { pr: `${repo}#${number}`, user_id: env.SIGNED_IN_USER_ID ?? null };
+  const trace = { user_id: env.SIGNED_IN_USER_ID ?? null };
   const key = askRecordKey(repo, number, env);
   const stored = await (await env.DIFFS.get(key))?.json<unknown>();
   const known =
@@ -194,8 +194,7 @@ export async function askOnSubscription(
   const resumed = at >= 0;
   if (resumed && known!.messages.slice(at + 1).some((message) => message.role === "agent")) {
     askEvent("resumed", turn, {
-      pr: `${repo}#${number}`,
-      user_id: env.SIGNED_IN_USER_ID ?? null,
+      ...trace,
       already_answered: true,
     });
     return;
@@ -369,13 +368,10 @@ export async function askOnSubscription(
     };
     console.log("ai_run", {
       feature: "ask",
-      repo,
-      number,
       auth: "subscription",
       user_id: env.SIGNED_IN_USER_ID ?? null,
       model: record.model,
       effort: choice.effort,
-      session: record.session,
       cost_cents: spent,
       read_only: readOnly,
       reachable: grant.repos?.length ?? null,
@@ -394,14 +390,9 @@ export async function askOnSubscription(
       ...trace,
       ms: now() - started,
       side: sideOf(error),
-      reason: errorWords(error, known),
       status: error instanceof AskFailure ? error.status : null,
     });
-    console.error(
-      "ask on subscription failed",
-      errorWords(error, known),
-      scrubbed(error instanceof Error ? (error.stack ?? "") : "", known),
-    );
+    console.error("ask on subscription failed");
   }
   await env.DIFFS.put(key, JSON.stringify(record));
 }
