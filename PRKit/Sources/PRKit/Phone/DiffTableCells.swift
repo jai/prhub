@@ -497,8 +497,10 @@
             // Only the table extends under the home indicator. The controls stay in the safe area.
             let clearance = DiffStyle.controlsClearance + bottomInset
             if uiView.table.contentInset.bottom != clearance {
-                uiView.table.contentInset.bottom = clearance
-                uiView.table.verticalScrollIndicatorInsets.bottom = bottomInset
+                UIView.performWithoutAnimation {
+                    uiView.table.contentInset.bottom = clearance
+                    uiView.table.verticalScrollIndicatorInsets.bottom = bottomInset
+                }
             }
             uiView.update(composing: composing)
             uiView.update(jump: jump)
