@@ -68,10 +68,15 @@ test("issue213 approval events use the authenticated account and accept only a s
       expect((await post(step)).status).toBe(204);
     }
     expect((await post("submit", false)).status).toBe(401);
-    expect((await post({ step: "submit", user_id: "other", body: "private note" })).status).toBe(400);
+    expect((await post({ step: "submit", user_id: "other", body: "private note" })).status).toBe(
+      400,
+    );
     expect((await post("arbitrary text")).status).toBe(400);
     expect(log.mock.calls).toEqual(
-      steps.map((step) => ["approval_event", { user_id: userId, repo: "example/project", number: 7, step }]),
+      steps.map((step) => [
+        "approval_event",
+        { user_id: userId, repo: "example/project", number: 7, step },
+      ]),
     );
   } finally {
     log.mockRestore();

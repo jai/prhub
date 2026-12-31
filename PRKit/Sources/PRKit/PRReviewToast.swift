@@ -271,6 +271,14 @@ final class PRReviewControl {
         }
         cancelAll()
     }
+
+    func reset() {
+        cancelAll()
+        for review in backgroundReviews.values {
+            review.task?.cancel()
+        }
+        backgroundReviews.removeAll()
+    }
 }
 
 extension PRsModel {

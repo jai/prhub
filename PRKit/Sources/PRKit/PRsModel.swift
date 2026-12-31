@@ -327,11 +327,7 @@ final class PRsModel {
         removedRequests = []
         notUpdated = []
         lateRefusal = nil
-        reviewControl.cancelAll()
-        for review in reviewControl.backgroundReviews.values {
-            review.task?.cancel()
-        }
-        reviewControl.backgroundReviews.removeAll()
+        reviewControl.reset()
         reviewToast = nil
         for task in askAwayFollows.values {
             task.cancel()

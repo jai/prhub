@@ -135,6 +135,24 @@ struct PRScreenModelTests {
         #expect(person.agent == nil && person.requesterShortName == nil && person.byline == "agent-atlas")
     }
 
+    @Test func issue213ReopenedPRShowsTheViewersApprovalWithoutAnOpenRow() throws {
+        var configuration = PRKitConfiguration.everything
+        configuration.login = "viewer"
+        let model = model(configuration)
+        let row = try #require(model.rows.first)
+        let reviews = #"""
+        "reviews":{"nodes":[
+            {"id":"1","state":"APPROVED","author":{"login":"viewer"},"body":"","submittedAt":"2026-01-01T12:00:00Z"},
+            {"id":"2","state":"CHANGES_REQUESTED","author":{"login":"other"},"body":"","submittedAt":"2026-01-01T12:01:00Z"}
+        ]}
+        """#
+        let detail = PRTestPayload.detail().replacingOccurrences(of: #""reviews":{"nodes":[]}"#, with: reviews)
+        try model.mirror.files.write(Data(detail.utf8), to: row.detailFileName)
+        model.rows = []
+        let page = model.session(for: row)
+        #expect(PRReviewAction.approve.spokenTitle(yourReview: page.yourReview) == "Approved")
+    }
+
     @Test func reviewButtonsSpeakTheirStandingReview() {
         let actions: [PRReviewAction] = [.approve, .requestChanges, .comment]
         #expect(actions.map { $0.spokenTitle(yourReview: nil) } == ["Approve", "Request changes", "Comment"])
