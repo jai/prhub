@@ -35,41 +35,112 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         let header = app.buttons["file-header-0"]
         let files = app.buttons["diff-files"]
         let table = app.tables.firstMatch
-        app.waitForStill(header)
+        waitForTableToSettle(table)
         let originalTop = table.frame.minY
         hideBars()
-        app.waitForStill(files)
+        waitForTableToSettle(table)
         XCTAssertTrue(header.isHittable)
         XCTAssertTrue(files.isHittable)
         let screen = app.windows.firstMatch.frame
         let shot = XCUIScreen.main.screenshot()
         // The fixture is all additions. Compare the edges with the same column of unobstructed code.
-        let image = try XCTUnwrap(UIImage(data: shot.pngRepresentation)?.cgImage)
+        let image = try screenImage(shot)
         let scale = CGFloat(image.width) / screen.width
         // The iPad can have a navigator column beside the diff.
         let width = 0.2 * header.frame.width
         let left = header.frame.midX - screen.minX
-        let top = CGRect(x: left, y: header.frame.minY - screen.minY - 10, width: width, height: 6)
-        let middle = CGRect(x: left, y: screen.height / 2, width: width, height: 6)
-        let bottom = CGRect(x: left, y: screen.height - 10, width: width, height: 6)
+        let edgeInset: CGFloat = 10
+        let bandHeight: CGFloat = 6
+        let openCodeY = screen.height / 2
+        let headerTop = header.frame.minY - screen.minY
+        let top = CGRect(x: left, y: headerTop - edgeInset, width: width, height: bandHeight)
+        let middle = CGRect(x: left, y: openCodeY, width: width, height: bandHeight)
+        let bottom = CGRect(x: left, y: screen.height - edgeInset, width: width, height: bandHeight)
         let transform = CGAffineTransform(scaleX: scale, y: scale)
         let above = try greenTint(in: image, band: top.applying(transform))
         let reference = try greenTint(in: image, band: middle.applying(transform))
         let below = try greenTint(in: image, band: bottom.applying(transform))
+        let viewport = table.frame
+        let bar = CGRect(x: viewport.minX - screen.minX, y: 0, width: viewport.width, height: headerTop)
+        let change = try barChange(afterScrolling: table, from: image, band: bar.applying(transform))
         let attachment = XCTAttachment(screenshot: shot)
         let mode = appearance == .dark ? "dark" : "light"
-        attachment.name = "issue-212-\(mode)-top-\(above)-code-\(reference)-bottom-\(below)"
+        let delta = String(format: "%.3f", change)
+        attachment.name = "issue-212-\(mode)-top-\(above)-code-\(reference)-bottom-\(below)-change-\(delta)"
         attachment.lifetime = .keepAlways
         add(attachment)
         continueAfterFailure = true
-        XCTAssertEqual(table.frame.minY, originalTop, accuracy: 1, "The bars leave without moving the table")
-        XCTAssertEqual(table.frame.minY, screen.minY, accuracy: 1)
-        XCTAssertEqual(table.frame.maxY, screen.maxY, accuracy: 1)
+        XCTAssertEqual(viewport.minY, originalTop, accuracy: 1, "The bars leave without moving the table")
+        XCTAssertEqual(viewport.minY, screen.minY, accuracy: 1)
+        XCTAssertEqual(viewport.maxY, screen.maxY, accuracy: 1)
         XCTAssertGreaterThan(reference, 0, "The code has the tint of added lines")
         // Halfway between the plain gap (zero) and the faintest bar in five runs per layout (3 of 22).
         let minimumBarTint = 0.5 * (3.0 / 22.0)
         XCTAssertGreaterThanOrEqual(Double(above), minimumBarTint * Double(reference), "The status bar shows the diff")
         XCTAssertGreaterThanOrEqual(Double(below), 0.3 * Double(reference), "The additions reach the home indicator")
+        // Even the faintest landscape bar changed by 0.09 on a 0...255 channel scale.
+        XCTAssertGreaterThanOrEqual(change, 0.02, "The status bar shows the code moving behind it")
+    }
+
+    private func screenImage(_ shot: XCUIScreenshot) throws -> CGImage {
+        let image = try XCTUnwrap(UIImage(data: shot.pngRepresentation))
+        guard image.imageOrientation != .up else { return try XCTUnwrap(image.cgImage) }
+        // Landscape screenshots store portrait pixels with an orientation tag.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let upright = UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
+            image.draw(at: .zero)
+        }
+        return try XCTUnwrap(upright.cgImage)
+    }
+
+    private func waitForTableToSettle(_ table: XCUIElement) {
+        // The viewport can be still while its rows are moving.
+        let line = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'")).firstMatch
+        var previous: (CGRect, String, CGRect)?
+        var stable = 0
+        XCTAssertTrue(waitFor {
+            let current = (table.frame, line.identifier, line.frame)
+            if let previous, previous == current, !current.2.isEmpty {
+                stable += 1
+            } else {
+                stable = 0
+            }
+            previous = current
+            return stable >= 2
+        }, "The diff table and its first code row must settle before sampling")
+    }
+
+    private func barChange(afterScrolling table: XCUIElement, from image: CGImage, band: CGRect) throws -> Double {
+        let before = try barPixels(in: image, band: band)
+        table.swipeUp(velocity: .slow)
+        waitForTableToSettle(table)
+        waitForBars(shown: false, "the bars stay hidden while scrolling down")
+        let shot = XCUIScreen.main.screenshot()
+        let next = try screenImage(shot)
+        let after = try barPixels(in: next, band: band)
+        // Average the absolute change in each color channel over every pixel, skipping alpha.
+        var total = 0
+        for offset in stride(from: 0, to: before.count, by: 4) {
+            for channel in offset ..< offset + 3 {
+                total += abs(Int(before[channel]) - Int(after[channel]))
+            }
+        }
+        return Double(total) / Double(before.count / 4 * 3)
+    }
+
+    private func barPixels(in image: CGImage, band: CGRect) throws -> [UInt8] {
+        let strip = try XCTUnwrap(image.cropping(to: band.integral))
+        var pixels = [UInt8](repeating: 0, count: strip.width * strip.height * 4)
+        try pixels.withUnsafeMutableBytes { buffer in
+            let context = try XCTUnwrap(CGContext(
+                data: buffer.baseAddress, width: strip.width, height: strip.height, bitsPerComponent: 8,
+                bytesPerRow: strip.width * 4, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ))
+            context.draw(strip, in: CGRect(x: 0, y: 0, width: strip.width, height: strip.height))
+        }
+        return pixels
     }
 
     private func greenTint(in image: CGImage, band: CGRect) throws -> Int {
