@@ -32,7 +32,7 @@ test("testIssue168OwnKeyIdleExplainsWhyAndOnlyAnExplicitRequestEnqueues", async 
   const info = vi.spyOn(console, "info").mockImplementation(() => {});
   expect((await read()).status).toBe(204);
   expect(warnings).not.toHaveBeenCalled();
-  expect(info).toHaveBeenCalledWith("key_lines_on_demand", { repo, number: 7 });
+  expect(info).toHaveBeenCalledWith("key_lines_on_demand");
   expect((await read(`${url}&start=1`)).status).toBe(204);
   expect(enqueue).not.toHaveBeenCalled();
   expect((await read(url.replace("/key-lines-status", "/key-lines"))).status).toBe(202);

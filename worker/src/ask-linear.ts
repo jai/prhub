@@ -107,9 +107,7 @@ export async function postAskLinear(
     const result = await postToLinear(proposal, env);
     await services.finish(key, "url" in result);
     if ("problem" in result && result.readOnly) {
-      await services
-        .readOnly()
-        .catch((error: unknown) => console.error("linear read-only mark failed", error));
+      await services.readOnly().catch(() => console.error("linear read-only mark failed"));
     }
     const at = now();
     // Read again: another proposal of this chat may have posted meanwhile.
@@ -120,8 +118,6 @@ export async function postAskLinear(
         : { state: "failed", url: null, problem: result.problem, at };
     await env.DIFFS.put(linearPostedKey(repo, number, env), JSON.stringify(latest));
     console.log("ask_linear", {
-      repo,
-      number,
       user_id: env.SIGNED_IN_USER_ID ?? null,
       posted: "url" in result,
     });

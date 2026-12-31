@@ -43,7 +43,7 @@ export class AskFailure extends Error {
 const CREDENTIALS =
   /\b(g[h][pousr]_[A-Za-z0-9]{16,}|g[i]thub_pat_[A-Za-z0-9_]{16,}|s[k]-ant-[A-Za-z0-9_-]{16,})/g;
 
-/** `text` with every credential in it, and each of `known`, replaced: errors pass through the chat and the logs. */
+/** `text` with every credential in it, and each of `known`, replaced: errors pass through the chat. */
 export function scrubbed(text: string, known: readonly (string | null | undefined)[] = []): string {
   return known.reduce<string>(
     (clean, secret) =>
@@ -52,7 +52,7 @@ export function scrubbed(text: string, known: readonly (string | null | undefine
   );
 }
 
-/** The error's own words with its kind, which a bare `console.error(error)` loses in Workers Logs; no credential in it. */
+/** The error's own words with its kind, for the chat. */
 export function errorWords(
   error: unknown,
   known: readonly (string | null | undefined)[] = [],

@@ -107,16 +107,14 @@ function client(env: Env): Anthropic {
   return new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
 }
 
-/** Which feature a model call is for, and on which PR: the `ai_run` log line says so. */
+/** Which feature a model call is for. */
 interface RunFor {
   feature: AiFeature | "change_request_check";
-  repo: string;
-  number: number;
 }
 
 /**
  * A refusal has no parsed answer, so it is said here rather than read as an empty one. Every call, answered or not, is
- * one `ai_run` log line with what it spent, so a key's bill can be traced to a feature and a PR.
+ * one `ai_run` log line with what it spent, so a key's bill can be traced to a feature.
  */
 async function ask<Answer>(
   system: string,
@@ -465,7 +463,7 @@ export async function generateKeyLines(
     schema,
     choice,
     env,
-    { feature: "key_lines", repo, number },
+    { feature: "key_lines" },
   );
   return {
     items: keepReal(answer.items, files),
@@ -555,8 +553,6 @@ export async function generateRewrite(
     `${ticket ? `<ticket>\n${ticket}\n</ticket>\n` : ""}${input}`;
   const { answer, run } = await ask(system, content, RewriteAnswer, choice, env, {
     feature: "rewrite",
-    repo,
-    number,
   });
   return {
     body: replaceDescription(pull.body, answer.description),
@@ -1001,8 +997,6 @@ export async function generateChangeRequestCheck(
         throw error;
       }
       console.warn("change_request_check_grant_fallback", {
-        repo,
-        number,
         status: error.status,
       });
     }
@@ -1060,8 +1054,6 @@ export async function generateChangeRequestCheck(
       };
       console.log("ai_run", {
         feature: "change_request_check",
-        repo,
-        number,
         auth: "subscription",
         mode: "agent",
         user_id: env.SIGNED_IN_USER_ID ?? null,
@@ -1104,7 +1096,7 @@ export async function generateChangeRequestCheck(
       ChangeRequestCheckAnswerSchema,
       choice,
       env,
-      { feature: "change_request_check", repo, number },
+      { feature: "change_request_check" },
     );
     answer = asked.answer;
     run = asked.run;
