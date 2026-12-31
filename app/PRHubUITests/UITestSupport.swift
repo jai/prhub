@@ -183,7 +183,9 @@ extension XCUIApplication {
             notNow.tap()
         }
         for _ in 0 ..< 15 {
-            guard !holdsOnceStill(element, { isTappable(element) }) else { break }
+            if holdsOnceStill(element, { isTappable(element) }) {
+                return true
+            }
             if notNow.exists {
                 notNow.tap()
             }
@@ -212,10 +214,11 @@ extension XCUIApplication {
         var frame = element.frame
         for _ in 0 ..< 10 {
             RunLoop.current.run(until: Date.now.addingTimeInterval(0.2))
-            if element.frame == frame {
+            let current = element.frame
+            if current == frame {
                 break
             }
-            frame = element.frame
+            frame = current
         }
     }
 
@@ -263,14 +266,18 @@ extension XCUIApplication {
     /// A sample PR's row on For review, scrolled to and opened: at the largest text size a row is taller than half the
     /// screen.
     func openPR(_ title: String) {
-        let row = staticTexts[title]
+        let row = staticTexts[title].firstMatch
         // Up to 30 s: right after a launch GitHub's Macs took over 10 s to show the tabs (release run 44207540993).
         XCTAssertTrue(tab(.settings).waitForExistence(timeout: 30))
         // On a wide screen, in the list's own column: the PR's page is beside it.
+        let wide = isWide
         let list = coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.7))
         for _ in 0 ..< 25 {
-            guard !holdsOnceStill(row, { row.exists && (isWide || row.isHittable) }) else { break }
-            if isWide {
+            if holdsOnceStill(row, { row.exists && (wide || row.isHittable) }) {
+                row.tap()
+                return
+            }
+            if wide {
                 list.press(forDuration: 0.05, thenDragTo: list.withOffset(CGVector(dx: 0, dy: -300)), withVelocity: .slow,
                            thenHoldForDuration: 0.1)
             } else {

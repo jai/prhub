@@ -9,16 +9,15 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
         }
         app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
         app.openPR("Show a retry button when checkout fails")
-        let request = app.buttons["pr-review-request-changes"]
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-        let send = app.buttons["inline-composer-send"]
+        let request = app.buttons["pr-review-request-changes"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
+        let send = app.buttons["inline-composer-send"].firstMatch
         let cancel = app.buttons["Cancel"]
         XCTAssertTrue(request.waitForExistence(timeout: 10))
-        app.waitForStill(request)
         var motionFailures: [String] = []
         var checkedOpenings = 0
         for action in ["request-changes", "request-changes", "approve", "comment"] {
-            let button = app.buttons["pr-review-\(action)"]
+            let button = app.buttons["pr-review-\(action)"].firstMatch
             XCTAssertTrue(app.reveal(button))
             let before = button.frame
             button.tap()
@@ -30,11 +29,13 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
             app.waitForStill(send)
             let bottom = keyboard.frame.minY
             recordScreenshot("motion-\(action)")
-            XCTAssertLessThanOrEqual(send.frame.maxY, bottom + 1)
+            let sendFrame = send.frame
+            let after = button.frame
+            XCTAssertLessThanOrEqual(sendFrame.maxY, bottom + 1)
             // When the box fits in the space below the row, opening it should leave the row in place.
-            if before.maxY + send.frame.maxY - button.frame.maxY < bottom - 8 {
+            if before.maxY + sendFrame.maxY - after.maxY < bottom - 8 {
                 checkedOpenings += 1
-                let movement = abs(button.frame.minY - before.minY)
+                let movement = abs(after.minY - before.minY)
                 if movement > 2 {
                     motionFailures.append("\(action) moved \(movement) pt")
                 }
@@ -57,9 +58,9 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL",
         ], appearance: .light)
         app.openPR("Show a retry button when checkout fails")
-        let request = app.buttons["pr-review-request-changes"]
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-        let send = app.buttons["inline-composer-send"]
+        let request = app.buttons["pr-review-request-changes"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
+        let send = app.buttons["inline-composer-send"].firstMatch
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 10))
         XCTAssertTrue(app.reveal(request))
@@ -93,9 +94,9 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL",
         ], appearance: .light)
         app.openPR("Show a retry button when checkout fails")
-        let request = app.buttons["pr-review-request-changes"]
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-        let send = app.buttons["inline-composer-send"]
+        let request = app.buttons["pr-review-request-changes"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
+        let send = app.buttons["inline-composer-send"].firstMatch
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 10))
         XCTAssertTrue(app.reveal(request))

@@ -14,7 +14,7 @@ final class PRKitKeyLineNoteReviewedUITests: PRHubUITestCase {
     func testMarkingAndUnmarkingKeyLineNoteReviewedMovesNothingAndUpdatesVoiceOver() {
         app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .light)
         app.openPR("Show a retry button when checkout fails")
-        let review = app.buttons["pr-review-changes"]
+        let review = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(app.reveal(review), "Review changes, on the PR's page")
         review.tap()
         let row = app.buttons["key-line-\(line)"]

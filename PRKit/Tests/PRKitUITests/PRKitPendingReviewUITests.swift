@@ -32,20 +32,20 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
 
         // Its words are changed in the card's own box.
         app.buttons["pending-edit"].firstMatch.tap()
-        let save = app.buttons["inline-composer-send"]
+        let save = app.buttons["inline-composer-send"].firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 5), "the card's own box")
         XCTAssertEqual(save.label, "Save")
         type(" mango ", into: field)
         save.tap()
         XCTAssertTrue(words("mango").waitForExistence(timeout: 5), "the card shows the new words")
         let edit = app.buttons["pending-edit"].firstMatch
-        XCTAssertTrue(waitFor { edit.exists && edit.isHittable }, "the box has closed")
+        XCTAssertTrue(waitFor { edit.isHittable }, "the box has closed")
         XCTAssertTrue(app.staticTexts["Pending"].firstMatch.exists, "still Pending")
         app.waitForStill(edit)
 
         // A comment typed on the line over it joins the same review.
         openLineBox()
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         XCTAssertEqual(send.label, "Add to review")
         XCTAssertFalse(app.buttons["Start review"].exists, "there is always one review to add to")
         type("Sample kiwi comment", into: field)
@@ -57,10 +57,10 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
 
         // Each card's Delete takes its comment away.
         let delete = app.buttons["pending-delete"].firstMatch
-        XCTAssertTrue(waitFor { delete.exists && delete.isHittable }, "Delete, on the first card")
+        XCTAssertTrue(waitFor { delete.isHittable }, "Delete, on the first card")
         delete.tap()
         XCTAssertTrue(waitFor { cards.count == 1 }, "one card goes")
-        XCTAssertTrue(waitFor { delete.exists && delete.isHittable }, "Delete, on the card that is left")
+        XCTAssertTrue(waitFor { delete.isHittable }, "Delete, on the card that is left")
         app.waitForStill(delete)
         delete.tap()
         XCTAssertTrue(waitFor { !self.app.buttons["pending-edit"].exists }, "and the other")
@@ -79,7 +79,7 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
         openDiffAtThePendingComment()
         openLineBox()
         type("Sample kiwi comment", into: field)
-        app.buttons["inline-composer-send"].tap()
+        app.buttons["inline-composer-send"].firstMatch.tap()
         let toFile = app.buttons["pending-add-to-file"].firstMatch
         XCTAssertTrue(toFile.waitForExistence(timeout: 5), "Add to the file instead")
         XCTAssertEqual(toFile.label, "Add to the file instead")
@@ -113,7 +113,7 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
     }
 
     private var field: XCUIElement {
-        element("inline-composer-field")
+        app.textFields["inline-composer-field"].firstMatch
     }
 
     /// Words someone wrote, wherever Markdown draws them.
@@ -136,16 +136,16 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
     /// The PR's diff, read down until the sample's pending comment and the line over it can be tapped.
     private func openDiffAtThePendingComment() {
         app.openPR(checkout)
-        let files = app.buttons["pr-files-changed"]
+        let files = app.buttons["pr-files-changed"].firstMatch
         XCTAssertTrue(app.reveal(files), "Files changed, on the PR's page")
         files.tap()
         XCTAssertTrue(app.buttons["file-header-0"].waitForExistence(timeout: 10), "the diff")
         let edit = app.buttons["pending-edit"].firstMatch
-        let line = app.cells[lineToCommentOn]
         let table = diffTable
+        let line = table.cells[lineToCommentOn].firstMatch
         // `while`, not `for … where`: it stops asking at the first yes.
         var swipes = 0
-        while swipes < 8, !(edit.exists && edit.isHittable && line.exists && line.isHittable) {
+        while swipes < 8, !(edit.isHittable && line.isHittable) {
             table.swipeUp(velocity: .slow)
             swipes += 1
         }
@@ -156,17 +156,17 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
     /// A tap on the line over the sample's comment opens the line's box. A box that closed can leave the line just
     /// over the top of what shows: a short drag down brings it back.
     private func openLineBox() {
-        let line = app.cells[lineToCommentOn]
         let table = diffTable
+        let line = table.cells[lineToCommentOn].firstMatch
         var drags = 0
-        while drags < 4, !(line.exists && line.isHittable) {
+        while drags < 4, !line.isHittable {
             let from = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
             from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: 0, dy: 120)))
             drags += 1
         }
         XCTAssertTrue(line.exists && line.isHittable, "the line to comment on")
         line.tap()
-        XCTAssertTrue(app.buttons["inline-composer-send"].waitForExistence(timeout: 5), "the line's box")
+        XCTAssertTrue(app.buttons["inline-composer-send"].firstMatch.waitForExistence(timeout: 5), "the line's box")
     }
 
     /// Back from the diff to the PR's page, its top in view.
@@ -177,6 +177,6 @@ final class PRKitPendingReviewUITests: PRHubUITestCase {
             XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 5), "the bar, after a drag down")
         }
         app.back()
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5), "the PR's page")
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5), "the PR's page")
     }
 }

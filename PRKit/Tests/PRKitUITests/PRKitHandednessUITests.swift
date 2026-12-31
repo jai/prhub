@@ -36,7 +36,7 @@ final class PRKitHandednessUITests: PRHubUITestCase {
 
         // A review box left open on the PR is still open after the diff: on iPad the diff's close builds the page again.
         app.buttons["pr-review-comment"].firstMatch.tap()
-        let commentBox = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let commentBox = app.textFields["inline-composer-field"].firstMatch
         XCTAssertTrue(commentBox.waitForExistence(timeout: 5), "Comment opens its box")
 
         // Open the diff in Left-handed mode and verify the floating panel button sits on the leading (left) half.
@@ -74,10 +74,10 @@ final class PRKitHandednessUITests: PRHubUITestCase {
         launch()
         try XCTSkipUnless(app.isWide, "regular-width split pane only")
 
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5))
         assertThumbTriageBarAbsentAndActionsReachable()
 
         let window = app.windows.firstMatch.frame
@@ -116,7 +116,7 @@ final class PRKitHandednessUITests: PRHubUITestCase {
             "medium regular unfolded portrait geometry only (e.g. iPhone Duo unfolded portrait or 11-inch iPad portrait)"
         )
 
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15), "full-width PR Queue in unfolded portrait")
         row.tap()
 
@@ -183,9 +183,9 @@ final class PRKitHandednessUITests: PRHubUITestCase {
     }
 
     private func openCheckout() {
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 15))
         row.tap()
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5))
     }
 }

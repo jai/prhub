@@ -105,7 +105,7 @@ final class PRKitDiffSidewaysUITests: PRHubUITestCase {
             thenHoldForDuration: holding
         )
         // Until the code stops: a snapshot taken mid-scroll can catch the header a frame behind it.
-        let first = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'")).firstMatch
+        let first = lines.firstMatch
         app.waitForStill(first)
         return positions
     }
@@ -118,7 +118,7 @@ final class PRKitDiffSidewaysUITests: PRHubUITestCase {
             appearance: .light
         )
         app.openPR("Show a retry button when checkout fails")
-        let review = app.buttons["pr-review-changes"]
+        let review = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(app.reveal(review), "Review changes, under the PR's summary")
         review.tap()
         XCTAssertTrue(app.buttons["key-lines-context-100"].waitForExistence(timeout: 5))
@@ -149,8 +149,8 @@ private struct Positions {
         let header = headers.allElementsBoundByIndex.first { $0.isHittable } ?? headers.firstMatch
         self.header = header.frame
         let section = header.identifier.replacingOccurrences(of: "file-header-", with: "")
-        viewed = app.buttons["file-viewed-\(section)"].frame
-        note = app.descendants(matching: .any)["key-line-note"].frame
+        viewed = app.buttons["file-viewed-\(section)"].firstMatch.frame
+        note = app.descendants(matching: .any)["key-line-note"].firstMatch.frame
         screen = app.windows.firstMatch.frame
     }
 
