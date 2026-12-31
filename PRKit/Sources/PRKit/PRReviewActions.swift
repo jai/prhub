@@ -181,6 +181,22 @@ struct PRReviewActions: View {
     }
 }
 
+/// A composer can switch actions in place. Closing after Submit is part of the send, not a dismissal.
+struct PRApprovalComposer {
+    private var isOpen = false
+
+    mutating func show(_ approval: Bool) -> PRApprovalStep? {
+        guard isOpen != approval else { return nil }
+        isOpen = approval
+        return approval ? .open : .dismiss
+    }
+
+    mutating func submit() -> PRApprovalStep {
+        isOpen = false
+        return .submit
+    }
+}
+
 /// The words for the review the bar opened, in place. Cancel closes it; sending it locks the words and closes it at
 /// once, and the review goes on in the background with its toast (`PRReviewToast`).
 struct PRReviewComposer: View {
@@ -195,6 +211,7 @@ struct PRReviewComposer: View {
     let close: () -> Void
     /// Sent: the box is read-only while it closes.
     @State private var isSent = false
+    @State private var approval = PRApprovalComposer()
     @State private var headingHeight: CGFloat = 0
     @Environment(\.handedness) private var handedness
 
@@ -219,6 +236,15 @@ struct PRReviewComposer: View {
         }
         .frame(maxHeight: max(0, heightLimit))
         .tint(action == .requestChanges ? action.tone : nil)
+        .onAppear { trackApproval(action == .approve) }
+        .onChange(of: action) { _, next in trackApproval(next == .approve) }
+        .onDisappear { trackApproval(false) }
+    }
+
+    private func trackApproval(_ open: Bool) {
+        if let step = approval.show(open) {
+            session.model.recordApproval(step, session.ref)
+        }
     }
 
     private var editorAndControlsHeight: CGFloat {
@@ -241,7 +267,17 @@ struct PRReviewComposer: View {
             reviewHeight: editorAndControlsHeight
         ) { text in
             guard !isSent else { return }
-            try session.submitReview(text, to: target)
+            if action == .approve {
+                session.model.recordApproval(approval.submit(), session.ref)
+            }
+            do {
+                try session.submitReview(text, to: target)
+            } catch {
+                if action == .approve {
+                    session.model.recordApproval(.failure, session.ref)
+                }
+                throw error
+            }
             isSent = true
             session.discardText(for: target)
             close()

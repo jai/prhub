@@ -424,6 +424,22 @@ Suggested people and teams that can be requested to review this PR, and whether 
 - Nothing is kept: answered with `Cache-Control: no-store`. `404 not_found` when GitHub has no such repo/PR;
   `502 github_unavailable` when GraphQL fails. Reviewers are added and removed with `reviewer_add` and `reviewer_remove`.
 
+### `POST /prs/{owner}/{repo}/{n}/approval-event`
+
+The hosted app sends one JSON string per approval step only with **Share review diagnostics** enabled
+for this account on this device. It defaults to off and is independent of anonymous usage.
+The app sets `X-PRHub-Review-Diagnostics` to the opted-in GitHub user ID on each diagnostic or write request.
+The Worker requires a match with the authenticated user ID and returns 404 for events without a match.
+
+The allowed steps are `open`, `submit`, `success`, `failure` and `dismiss` (closed without submitting).
+The Worker logs `approval_event` with the authenticated user ID, repository (including private repos),
+PR number and step. It responds with 204 and makes no GitHub request. Invalid steps return 400.
+Diagnostics use the per-minute writes limit in a separate bucket and return 429 when it is reached.
+
+With the same opt-in, the write route logs `approval_write` with the authenticated user ID, repo, PR number
+and HTTP status for `review` and `pending_submit` with `APPROVE`. Without a match, writes proceed without
+that log. Both events stay in Cloudflare logs for up to 7 days and contain no review text, titles or bodies.
+
 ### `POST /prs/{owner}/{repo}/{n}/write`
 
 One write as the person, with their own token: `{"kind": …, "client_ref"?: …}` and the kind's own fields. It answers

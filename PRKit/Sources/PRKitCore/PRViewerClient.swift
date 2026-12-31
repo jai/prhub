@@ -148,14 +148,18 @@ public struct PRViewerAccess: Sendable {
     public let bearer: @Sendable () async throws -> String
     /// After a `401`.
     public let discard: @Sendable () async -> Void
+    /// The opted-in account at send time, including when an outbox item is retried.
+    let reviewDiagnostics: @Sendable () async -> String?
 
     public init(
         baseURL: @escaping @Sendable () -> URL?, bearer: @escaping @Sendable () async throws -> String,
-        discard: @escaping @Sendable () async -> Void
+        discard: @escaping @Sendable () async -> Void,
+        reviewDiagnostics: @escaping @Sendable () async -> String? = { nil }
     ) {
         self.baseURL = baseURL
         self.bearer = bearer
         self.discard = discard
+        self.reviewDiagnostics = reviewDiagnostics
     }
 }
 
@@ -489,6 +493,11 @@ public struct PRViewerClient: Sendable {
         let url = base.appending(path: path, directoryHint: .notDirectory).appending(queryItems: items)
         var request = URLRequest(url: url)
         try request.setValue("Bearer \(await access.bearer())", forHTTPHeaderField: "Authorization")
+        if path.hasPrefix("prs/"), path.hasSuffix("/write") || path.hasSuffix("/approval-event"),
+           let account = await access.reviewDiagnostics()
+        {
+            request.setValue(account, forHTTPHeaderField: "X-PRHub-Review-Diagnostics")
+        }
         return request
     }
 
