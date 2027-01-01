@@ -14,7 +14,7 @@
 #                                 runs on, so CI runs it (test-ui-mac.yml) and it is not in all-tests
 #   make test-unit-prkit          swift test on PRKitUnitTests
 #   make test-integration-prkit   swift test on PRKitIntegrationTests: persistence, contracts, fonts, AppKit rendering
-#   make test-ui-prkit            PRKit rendering, then native interactions, on one Simulator (SIMULATOR or SIM_NAME)
+#   make test-ui-prkit            PRKit rendering, then native interactions on 2 clones of a Simulator (SIMULATOR or SIM_NAME)
 #   make test-unit-worker         Worker and agent unit tests (needs `npm ci` in worker/ and agent/)
 #   make test-integration-worker  Worker storage and workerd tests, agent tests with real git and a local server
 #   make lint                     all lint targets
@@ -169,8 +169,17 @@ SIM_DESTINATION = $(if $(SIMULATOR),id=$(SIMULATOR),platform=iOS Simulator$(COMM
 # One test plan on that Simulator; its result bundle is app/build/results/<plan>.xcresult.
 # Allow 10 minutes per case. A passing iPad test took 296.5 seconds and XCTest does not retry timeouts.
 UI_TIMEOUTS = -test-timeouts-enabled YES -default-test-execution-time-allowance $(1) -maximum-test-execution-time-allowance $(1)
-XCODEBUILD_TEST = rm -rf app/build/results/$(1).xcresult && $(XCODEBUILD) test -testPlan $(1) \
-	-destination '$(SIM_DESTINATION)' -resultBundlePath build/results/$(1).xcresult -parallel-testing-enabled NO $(call UI_TIMEOUTS,600)
+XCODEBUILD_TEST_ARGS = test -testPlan $(1) -destination '$(SIM_DESTINATION)' -resultBundlePath build/results/$(1).xcresult \
+	$(call UI_TIMEOUTS,600)
+XCODEBUILD_TEST = rm -rf app/build/results/$(1).xcresult && $(XCODEBUILD) $(XCODEBUILD_TEST_ARGS) -parallel-testing-enabled NO
+# The same plan split by class across UI_WORKERS clones of that Simulator. A hosted Mac has 3 cores and 7 GB, so keep
+# two. scripts/run_sim_ui.py shuts a job's own Simulator down while its clones run, and deletes the clones, their data
+# and logs after a pass, a failure or a cancel, and any that an interrupted run left (docs/workflow.md, "Disk use").
+UI_WORKERS ?= 2
+XCODEBUILD_PARALLEL_TEST = rm -rf app/build/results/$(1).xcresult && cd app && python3 -I ../scripts/run_sim_ui.py \
+	--source '$(if $(SIMULATOR),$(SIMULATOR),$(SIM_NAME))' $(if $(SIMULATOR),--shutdown-source) -- \
+	xcodebuild $(XCODEBUILD_ARGS) $(XCODEBUILD_TEST_ARGS) -parallel-testing-enabled YES \
+	-parallel-testing-worker-count $(UI_WORKERS)
 
 # The UI layer: rendering that needs the app host (serial, never retried), then the screens and interactions only a
 # running app shows on the same owned Simulator; a test that fails runs once more.
@@ -192,10 +201,11 @@ test-ui-mac:
 		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS=
 
 # Library rendering and native interactions have their own full-target plans and do not rerun the app's UI tests.
+# Rendering stays serial; the interactions run on two clones (jai/prhub#208).
 test-ui-prkit:
 	$(GENERATE_XCODE_PROJECT)
 	$(call XCODEBUILD_TEST,PRKitRenderingTests)
-	$(call XCODEBUILD_TEST,PRKitUITests) -retry-tests-on-failure -test-iterations 2
+	$(call XCODEBUILD_PARALLEL_TEST,PRKitUITests) -retry-tests-on-failure -test-iterations 2
 
 # Not test-ui-mac: it controls the screen of the Mac it runs on.
 all-tests: test-unit-ios test-integration-ios test-ui-ios test-unit-prkit test-integration-prkit test-ui-prkit test-unit-worker \

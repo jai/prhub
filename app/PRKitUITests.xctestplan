@@ -18,7 +18,7 @@
         "identifier": "546B1512DF00B467DEEDD147",
         "name": "PRKitUITests"
       },
-      "parallelizable": false
+      "parallelizable": true
     }
   ],
   "version": 1
