@@ -227,6 +227,12 @@
             applyTopInset()
         }
 
+        /// The window's safe area moved: a turn, the status bar, a scene resized.
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            applyTopInset()
+        }
+
         /// With the bars gone only the status bar is above the diff, and the window knows how tall it is, read now. SwiftUI's
         /// safe area can still hold the room of a hidden bar: a right-handed iPad's split view keeps the tab pill's
         /// (jai/prhub#212).
