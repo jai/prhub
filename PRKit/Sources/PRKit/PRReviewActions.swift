@@ -298,8 +298,9 @@ struct PRReviewComposer: View {
 }
 
 /// At most `limit` tall, and never taller than the view itself: it is offered the smaller of the two and takes what it
-/// needs of that, from the top. `.frame(maxHeight:)` would also stretch the view to whatever height is offered, up to
-/// the limit, and centre it there.
+/// needs of that. `.frame(maxHeight:)` would also stretch the view to whatever height is offered, up to the limit, and
+/// centre it there. A view still taller than the limit (a restored long draft before its lines are measured, the
+/// largest text in landscape) keeps its bottom, Send and Cancel, on the keyboard and runs over at the top.
 struct PRHeightCap: Layout {
     let limit: CGFloat
 
@@ -314,7 +315,8 @@ struct PRHeightCap: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         subviews.first?.place(
-            at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+            at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
         )
     }
 
