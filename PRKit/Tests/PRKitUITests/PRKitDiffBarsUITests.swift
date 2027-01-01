@@ -108,15 +108,40 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         XCTAssertGreaterThanOrEqual(edge.bands, 2, "Some of the header's width is clear of the status bar's glyphs")
         XCTAssertLessThanOrEqual(edge.step, seamLimit, "The pinned header's fill reaches the top of the screen")
         XCTAssertLessThanOrEqual(laterEdge.step, seamLimit, "The header's fill stays put while the code moves under it")
-        if appearance == .light {
-            // Largest difference of one averaged color channel, 0...255: the bar's material was 3 to 6.
-            XCTAssertLessThanOrEqual(mismatch, 1, "The status bar has the header's fill")
-            XCTAssertLessThanOrEqual(scrolled, 1, "The status bar keeps the header's fill while the code moves")
+        // Largest difference of one averaged color channel, 0...255: the bar's material was 3 to 7. Dark mode's is looser,
+        // for the system's darkening behind the clock.
+        let fillLimit = appearance == .light ? 1 : 4
+        XCTAssertLessThanOrEqual(mismatch, fillLimit, "The status bar has the header's fill")
+        XCTAssertLessThanOrEqual(scrolled, fillLimit, "The status bar keeps the header's fill while the code moves")
+        assertBelowTheClock(headerTop)
+    }
+
+    /// Nothing but the clock above the header, and the header's content below it: the safe area's top is the status bar,
+    /// 24 to 32 points on an iPad and 44 to 62 on an iPhone. The right-handed iPad kept 54 more, empty.
+    private func assertBelowTheClock(_ headerTop: CGFloat, _ message: String = "") {
+        let isPad = UIDevice.current.userInterfaceIdiom == .pad
+        XCTAssertLessThanOrEqual(headerTop, isPad ? 40 : 64, "The pinned header starts right below the status bar. \(message)")
+        XCTAssertGreaterThanOrEqual(headerTop, isPad ? 20 : 44, "The header's content stays below the clock. \(message)")
+    }
+
+    func testIssue212HeaderStaysBelowTheClockThroughATurn() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom == .pad, "The iPhone's status bar leaves in landscape")
+        openLongDiff(.light)
+        hideBars()
+        let header = app.buttons["file-header-0"]
+        let device = XCUIDevice.shared
+        defer { device.orientation = .portrait }
+        device.orientation = .landscapeLeft
+        XCTAssertTrue(waitFor { app.windows.firstMatch.frame.width > app.windows.firstMatch.frame.height })
+        XCTAssertTrue(waitFor { header.isHittable }, "The header is there in landscape")
+        device.orientation = .portrait
+        XCTAssertTrue(waitFor { app.windows.firstMatch.frame.width < app.windows.firstMatch.frame.height })
+        // A turn can bring the bars back when the layout settles; hidden again, the header must take the new inset.
+        if app.tab(.settings).isHittable {
+            hideBars()
         }
-        // Nothing but the clock above the header: the safe area's top is the status bar, at most 32 points on an iPad and
-        // 62 on an iPhone with the Dynamic Island. The right-handed iPad kept 54 more, empty.
-        let statusBar: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 40 : 64
-        XCTAssertLessThanOrEqual(headerTop, statusBar, "The pinned header starts right below the status bar")
+        waitForTableToSettle(app.tables.firstMatch)
+        assertBelowTheClock(header.frame.minY - app.windows.firstMatch.frame.minY, "After a turn with the bars hidden")
     }
 
     /// The status bar's band against the pinned header's own fill, in screenshot pixels.
@@ -165,7 +190,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
 
     /// The seam between the status bar and the pinned header: the largest step down the screen between the mean of one
     /// point of pixel rows and the next point's, averaged over bands a few points wide. A band that crosses a status-bar
-    /// glyph or the Dynamic Island (a step over 20 between two pixels) is left out.
+    /// glyph or the Dynamic Island (a step over 20 between two pixels, in a row where most bands have none) is left out.
     private struct Seam {
         typealias Result = (step: Double, bands: Int)
 
@@ -186,22 +211,27 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
                 ))
                 context.draw(strip, in: CGRect(x: 0, y: 0, width: width, height: height))
             }
-            var largest = 0.0
-            var bands = 0
-            for start in stride(from: 0, through: width - bandWidth, by: bandWidth) {
-                guard let rows = bandRows(pixels, width: width, height: height, columns: start ..< start + bandWidth)
-                else {
-                    continue
-                }
-                bands += 1
-                largest = max(largest, largestStep(rows))
+            let bands = stride(from: 0, through: width - bandWidth, by: bandWidth).map { start in
+                band(pixels, width: width, height: height, columns: start ..< start + bandWidth)
             }
-            return (largest, bands)
+            // A jump in most bands at the same row is an edge across the whole width: a seam, not a glyph.
+            var jumps: [Int: Int] = [:]
+            for band in bands {
+                for row in band.jumps {
+                    jumps[row, default: 0] += 1
+                }
+            }
+            let seamRows = Set(jumps.filter { 2 * $0.value > bands.count }.keys)
+            let clear = bands.filter { $0.jumps.isSubset(of: seamRows) }
+            return (clear.map { largestStep($0.rows) }.max() ?? 0, clear.count)
         }
 
-        /// Each row's mean color across the band, or nil where the band crosses a glyph.
-        private func bandRows(_ pixels: [UInt8], width: Int, height: Int, columns: Range<Int>) -> [[Double]]? {
+        /// Each row's mean color across the band, and the rows where one pixel jumps by more than 20 from the row above.
+        private func band(
+            _ pixels: [UInt8], width: Int, height: Int, columns: Range<Int>
+        ) -> (rows: [[Double]], jumps: Set<Int>) {
             var rows: [[Double]] = []
+            var jumps: Set<Int> = []
             for row in 0 ..< height {
                 var sums = [0, 0, 0]
                 for column in columns {
@@ -209,13 +239,13 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
                         let value = Int(pixels[(row * width + column) * 4 + channel])
                         sums[channel] += value
                         if row > 0, abs(value - Int(pixels[((row - 1) * width + column) * 4 + channel])) > 20 {
-                            return nil
+                            jumps.insert(row)
                         }
                     }
                 }
                 rows.append(sums.map { Double($0) / Double(columns.count) })
             }
-            return rows
+            return (rows, jumps)
         }
 
         private func largestStep(_ rows: [[Double]]) -> Double {
