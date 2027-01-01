@@ -164,9 +164,16 @@ test("issue213 logs each approval response without the review or a client-suppli
     const pending = { kind: "pending_submit", event: "APPROVE", body: "private note" };
     expect((await post(pending)).status).toBe(429);
     expect((await post({ ...review, event: "COMMENT" })).status).toBe(429);
-    const limited = (kind: string, event: string) => [
+    const limited = (kind: string) => [
       "write_result",
-      { kind, event, status: 429, github_ms: null, reread_ms: null, total_ms: expect.any(Number) },
+      {
+        kind,
+        status: 429,
+        outcome: "answered",
+        github_ms: null,
+        reread_ms: null,
+        total_ms: expect.any(Number),
+      },
     ];
     const approval = [
       "approval_write",
@@ -174,10 +181,10 @@ test("issue213 logs each approval response without the review or a client-suppli
     ];
     expect(log.mock.calls).toEqual([
       approval,
-      limited("review", "APPROVE"),
+      limited("review"),
       approval,
-      limited("pending_submit", "APPROVE"),
-      limited("review", "COMMENT"),
+      limited("pending_submit"),
+      limited("review"),
     ]);
   } finally {
     log.mockRestore();
@@ -242,29 +249,50 @@ test("issue213 logs the response status for accepted and rejected approvals only
   }
 });
 
-test("issue109 logs each write's kind, status and timing split, with no account, PR or words", async () => {
-  const { userId, requestEnv } = hostedFixture();
+/** A write route fixture whose clock moves only at its fake GitHub: 100 ms a review or comment post, 300 ms a read. */
+function issue109Fixture(github: (url: string) => Response) {
+  const fixture = hostedFixture();
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  let now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now);
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    // Other requests (the re-read's optional extras, refused by the fixture) take no time, so the split stays exact.
+    now += url.endsWith("/graphql") ? 300 : /\/(reviews|comments)$/.test(url) ? 100 : 0;
+    return github(url);
+  });
   const post = (body: unknown) =>
     worker.fetch(
       new Request("https://worker.example/prs/acme/app/7/write", {
         method: "POST",
-        headers: { authorization: `Bearer ${userId}.${"a".repeat(43)}` },
+        headers: { authorization: `Bearer ${fixture.userId}.${"a".repeat(43)}` },
         body: JSON.stringify(body),
       }),
-      requestEnv,
+      fixture.requestEnv,
       {} as ExecutionContext,
     );
+  const results = () =>
+    log.mock.calls.filter(([event]) => event === "write_result").map(([, fields]) => fields);
+  const done = () => {
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/acme|app\/|private|APPROVE|1002|octocat/);
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  };
+  return { post, results, done };
+}
+
+const detailRead = () => Response.json({ data: { p0: { pullRequest: prNode() } } });
+
+test("issue109 logs each write's kind, status and GitHub and re-read times, with no verdict, account or words", async () => {
   let refused = false;
-  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
-    const url = String(input instanceof Request ? input.url : input);
+  const { post, results, done } = issue109Fixture((url) => {
     if (url.endsWith("/pulls/7/reviews") || url.endsWith("/issues/7/comments")) {
       return refused
         ? Response.json({ message: "private refusal" }, { status: 403 })
         : Response.json({ id: 1 }, { status: 201 });
     }
     if (url.endsWith("/graphql")) {
-      return Response.json({ data: { p0: { pullRequest: prNode() } } });
+      return detailRead();
     }
     throw new Error("Unexpected fixture request");
   });
@@ -275,36 +303,108 @@ test("issue109 logs each write's kind, status and timing split, with no account,
     refused = true;
     expect((await post(approve)).status).toBe(403);
     expect((await post({ kind: "not_a_write", body: "private words" })).status).toBe(400);
-    const timed = { github_ms: expect.any(Number), total_ms: expect.any(Number) };
-    expect(log.mock.calls).toEqual([
-      [
-        "write_result",
-        { kind: "review", event: "APPROVE", status: 200, ...timed, reread_ms: expect.any(Number) },
-      ],
-      [
-        "write_result",
-        { kind: "comment", event: null, status: 200, ...timed, reread_ms: expect.any(Number) },
-      ],
-      [
-        "write_result",
-        { kind: "review", event: "APPROVE", status: 403, ...timed, reread_ms: null },
-      ],
-      [
-        "write_result",
-        {
-          kind: "invalid",
-          event: null,
-          status: 400,
-          github_ms: null,
-          reread_ms: null,
-          total_ms: expect.any(Number),
-        },
-      ],
+    const answered = { outcome: "answered", github_ms: 100, reread_ms: 300, total_ms: 400 };
+    expect(results()).toEqual([
+      { kind: "review", status: 200, ...answered },
+      { kind: "comment", status: 200, ...answered },
+      {
+        kind: "review",
+        status: 403,
+        outcome: "answered",
+        github_ms: 100,
+        reread_ms: null,
+        total_ms: 100,
+      },
+      {
+        kind: "invalid",
+        status: 400,
+        outcome: "answered",
+        github_ms: null,
+        reread_ms: null,
+        total_ms: 0,
+      },
     ]);
-    expect(JSON.stringify(log.mock.calls)).not.toMatch(/acme|app\/|private|1002|octocat/);
   } finally {
-    vi.unstubAllGlobals();
-    log.mockRestore();
+    done();
+  }
+});
+
+test("issue109 a copy answered from its receipt logs no GitHub or re-read time", async () => {
+  const { post, results, done } = issue109Fixture((url) => {
+    if (url.endsWith("/issues/7/comments")) {
+      return Response.json({ id: 1 }, { status: 201 });
+    }
+    if (url.endsWith("/graphql")) {
+      return detailRead();
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  try {
+    const comment = { kind: "comment", body: "private comment", client_ref: "c-109" };
+    expect((await post(comment)).status).toBe(200);
+    expect((await post(comment)).status).toBe(200);
+    expect(results()).toEqual([
+      {
+        kind: "comment",
+        status: 200,
+        outcome: "answered",
+        github_ms: 100,
+        reread_ms: 300,
+        total_ms: 400,
+      },
+      {
+        kind: "comment",
+        status: 200,
+        outcome: "answered",
+        github_ms: null,
+        reread_ms: null,
+        total_ms: 300,
+      },
+    ]);
+  } finally {
+    done();
+  }
+});
+
+test("issue109 a write that throws before or after GitHub takes it logs once, as 500, and still throws", async () => {
+  let failing: "post" | "read" = "post";
+  const { post, results, done } = issue109Fixture((url) => {
+    if (url.endsWith("/pulls/7/reviews")) {
+      if (failing === "post") {
+        throw new Error("private network failure");
+      }
+      return Response.json({ id: 1 }, { status: 201 });
+    }
+    if (url.endsWith("/graphql") && failing === "read") {
+      throw new Error("private network failure");
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  try {
+    const approve = { kind: "review", event: "APPROVE", commit: "c", body: "private note" };
+    await expect(post(approve)).rejects.toThrow();
+    failing = "read";
+    await expect(post(approve)).rejects.toThrow();
+    expect(results()).toEqual([
+      {
+        kind: "review",
+        status: 500,
+        outcome: "threw",
+        github_ms: 100,
+        reread_ms: null,
+        total_ms: 100,
+      },
+      {
+        kind: "review",
+        status: 500,
+        outcome: "threw",
+        github_ms: 100,
+        reread_ms: 300,
+        total_ms: 400,
+      },
+    ]);
+  } finally {
+    done();
   }
 });
 
