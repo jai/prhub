@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "plan":
         try:
             print(plan_for(args.simulator, json.load(sys.stdin)))
-        except LookupError as error:
+        except (LookupError, json.JSONDecodeError) as error:
             print(f"ui_test_devices: {error}", file=sys.stderr)
             return 1
         return 0
