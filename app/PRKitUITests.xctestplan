@@ -18,7 +18,11 @@
         "identifier": "546B1512DF00B467DEEDD147",
         "name": "PRKitUITests"
       },
-      "parallelizable": false
+      "parallelizable": false,
+      "selectedTests": [
+        "PRKitIssue200OverflowUITests/testIssue200PasteAfterWord()",
+        "PRKitIssue200OverflowUITests/testIssue200PasteInsideWord()"
+      ]
     }
   ],
   "version": 1
