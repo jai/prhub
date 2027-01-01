@@ -80,8 +80,8 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         XCTAssertGreaterThan(reference, 0, "The code has the tint of added lines")
         XCTAssertGreaterThanOrEqual(Double(below), 0.3 * Double(reference), "The additions reach the home indicator")
         // Largest difference of one averaged color channel, 0...255. One solid fill is zero; the bar's material over the
-        // code was 5 or more in both appearances.
-        let sameFill = 2
+        // code was 3 to 6 on an iPad and an iPhone, light and dark.
+        let sameFill = 1
         XCTAssertLessThanOrEqual(mismatch, sameFill, "The pinned header's fill reaches the top of the screen")
         XCTAssertLessThanOrEqual(scrolled, sameFill, "The header's fill stays put while the code moves under it")
         // Nothing but the clock above the header: the safe area's top is the status bar, at most 32 points on an iPad and
