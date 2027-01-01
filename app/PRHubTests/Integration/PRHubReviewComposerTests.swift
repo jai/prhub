@@ -102,8 +102,36 @@ struct PRHubReviewComposerTests {
         }
     }
 
-    private func height(_ session: PRSession, action: PRReviewAction, limit: CGFloat) -> CGFloat {
-        let view = PRReviewComposer(session: session, action: action, showsPending: false, heightLimit: limit) {}
+    /// jai/prhub#220: under the diff the bar offers the box all the height above the keyboard. Approve on an iPhone Duo
+    /// took all of it, the note's field in its middle and the diff gone behind it. Offered more room than its words need,
+    /// each box stays as tall as its words; its limit only makes it shorter.
+    @Test func issue220AReviewBoxTakesOnlyTheHeightItsWordsNeed() {
+        let session = session()
+        for action in [PRReviewAction.approve, .requestChanges, .comment] {
+            let view = PRReviewComposer(session: session, action: action, heightLimit: 600) {}
+            let controller = NSHostingController(rootView: view)
+            let offeredLittle = controller.sizeThatFits(in: CGSize(width: size.width, height: 300)).height
+            let offeredMuch = controller.sizeThatFits(in: size).height
+            #expect(offeredLittle > 0 && offeredLittle < 200, "\(action.title): \(offeredLittle) pt with 300 offered")
+            #expect(abs(offeredMuch - offeredLittle) < 1, "\(action.title): \(offeredMuch) pt with 800 offered")
+            // A scroll view, as on the PR's page, offers no height: the box is the same.
+            let onThePage = height(session, action: action, limit: 600, showsPending: true)
+            #expect(abs(onThePage - offeredLittle) < 1, "\(action.title): \(onThePage) pt on the page")
+        }
+        // A review longer than the room: the limit holds wherever the box is, and the page's box is not made shorter.
+        let words = (1 ... 40).map { "Review line \($0)" }.joined(separator: "\n")
+        session.text(for: .review(.approve)).wrappedValue = words
+        let view = PRReviewComposer(session: session, action: .approve, heightLimit: 300) {}
+        let underTheDiff = NSHostingController(rootView: view).sizeThatFits(in: size).height
+        let onThePage = height(session, action: .approve, limit: 300, showsPending: true)
+        #expect(underTheDiff > 200 && underTheDiff <= 300, "A long review under the diff: \(underTheDiff) pt")
+        #expect(abs(onThePage - underTheDiff) < 1, "A long review on the page: \(onThePage) pt")
+    }
+
+    private func height(
+        _ session: PRSession, action: PRReviewAction, limit: CGFloat, showsPending: Bool = false
+    ) -> CGFloat {
+        let view = PRReviewComposer(session: session, action: action, showsPending: showsPending, heightLimit: limit) {}
         let controller = NSHostingController(rootView: view)
         #expect(controller.sizeThatFits(in: size).height <= limit)
         let window = host(controller)
