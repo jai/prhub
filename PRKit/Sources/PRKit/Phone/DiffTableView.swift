@@ -267,12 +267,6 @@
             applyTopInset()
         }
 
-        /// The window's safe area moved: a turn, the status bar, a scene resized.
-        override func safeAreaInsetsDidChange() {
-            super.safeAreaInsetsDidChange()
-            applyTopInset()
-        }
-
         /// Runs on every sideways scroll too, which is what keeps the file headers on screen.
         override func layoutSubviews() {
             super.layoutSubviews()
