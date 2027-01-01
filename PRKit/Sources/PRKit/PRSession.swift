@@ -18,15 +18,15 @@ struct PRContent: Sendable {
 
     init(
         detail: PullRequestDetail, document: DiffDocument?, pending: [PRPendingComment] = [],
-        changedLinesOnly: Bool = false, note: PRKeyLines.Item? = nil, longLines: DiffRows.LongLines = .init(),
-        hidden: DiffRows.Hidden = .init()
+        changedLinesOnly: Bool = false, note: PRKeyLines.Item? = nil, keyLines: [PRKeyLines.Item] = [],
+        longLines: DiffRows.LongLines = .init(), hidden: DiffRows.Hidden = .init()
     ) {
         self.detail = detail
         let threads = detail.reviewThreads.nodes
         diff = document.map {
             .document($0, DiffRows(
                 document: $0, threads: threads, pending: pending, changedLinesOnly: changedLinesOnly, note: note,
-                longLines: longLines, hidden: hidden
+                keyLines: keyLines, longLines: longLines, hidden: hidden
             ))
         } ?? .tooLarge
     }
@@ -34,14 +34,16 @@ struct PRContent: Sendable {
     /// `hiddenLines`' texts join the document here, each once: a document that has them is passed on as it is.
     fileprivate func replacing(
         detail: PullRequestDetail? = nil, pending: [PRPendingComment], changedLinesOnly: Bool,
-        note: PRKeyLines.Item? = nil, longLines: DiffRows.LongLines, hiddenLines: PRHiddenLines = .init()
+        note: PRKeyLines.Item? = nil, keyLines: [PRKeyLines.Item] = [], longLines: DiffRows.LongLines,
+        hiddenLines: PRHiddenLines = .init()
     ) -> PRContent {
         guard case let .document(document, _) = diff else {
             return PRContent(detail: detail ?? self.detail, document: nil)
         }
         return PRContent(
             detail: detail ?? self.detail, document: document.showing(hiddenLines.texts), pending: pending,
-            changedLinesOnly: changedLinesOnly, note: note, longLines: longLines, hidden: hiddenLines.shown
+            changedLinesOnly: changedLinesOnly, note: note, keyLines: keyLines, longLines: longLines,
+            hidden: hiddenLines.shown
         )
     }
 }
@@ -74,6 +76,14 @@ enum PRKeyLinesState: Sendable {
     case working
     case ready(PRKeyLines)
     case failed(String)
+
+    /// The key lines' ids once ready: a new list redraws the diff's marks, the same one again does not.
+    var itemIDs: [String] {
+        guard case let .ready(lines) = self else {
+            return []
+        }
+        return lines.items.map(\.id)
+    }
 }
 
 enum PRChangeRequestCheckState: Equatable, Sendable {
@@ -215,14 +225,7 @@ final class PRSession: Hashable {
     @ObservationIgnored var reviewReloadedHead: String?
     @ObservationIgnored private var keyLinesWorkingHead: String?
     private(set) var keyLines = PRKeyLinesState.working {
-        didSet {
-            // Another context's list may not hold the key line being looked at.
-            if case let .ready(lines) = keyLines, let selected = selectedKeyLine,
-               !lines.items.contains(where: { $0.id == selected.id })
-            {
-                closeKeyLine()
-            }
-        }
+        didSet { keyLinesChanged(from: oldValue) }
     }
 
     /// Lines of code the model sees either side of a change: 0 the diff alone, -1 the whole file.
@@ -303,8 +306,8 @@ final class PRSession: Hashable {
             hiddenLines = PRHiddenLines(head: content.detail.head)
         }
         return content.replacing(
-            pending: pending, changedLinesOnly: changedLinesOnly, note: selectedKeyLine, longLines: longLines,
-            hiddenLines: hiddenLines
+            pending: pending, changedLinesOnly: changedLinesOnly, note: selectedKeyLine, keyLines: keyLineItems,
+            longLines: longLines, hiddenLines: hiddenLines
         )
     }
 
@@ -595,7 +598,7 @@ final class PRSession: Hashable {
         withAnimation(AppMotion.fold) {
             state = .ready(content.replacing(
                 detail: detail, pending: pending, changedLinesOnly: changedLinesOnly, note: selectedKeyLine,
-                longLines: longLines, hiddenLines: hiddenLines
+                keyLines: keyLineItems, longLines: longLines, hiddenLines: hiddenLines
             ))
         }
     }

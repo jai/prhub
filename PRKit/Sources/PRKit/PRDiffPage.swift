@@ -14,6 +14,7 @@ struct PRDiffPage: View {
     @State private var reviewAction: PRReviewAction?
     @State private var containerWidth: CGFloat = 0
     @State private var reviewViewport: CGFloat = .greatestFiniteMagnitude
+    /// The key lines strip's height, measured: the table's pinned file header sits under it.
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
@@ -134,6 +135,10 @@ struct PRDiffPage: View {
             // Stack the review/composer strip below the table on macOS: safeAreaBar overlaps the table's bottom
             // overlay there, which pushed the floating key-line stepper on top of Request changes.
             VStack(spacing: 0) {
+                if showsStrip {
+                    keyLinesStrip
+                        .background(Color.groundCard)
+                }
                 diffTable
                     .overlay(alignment: .bottom) {
                         if showsFloatingControls {
@@ -178,6 +183,8 @@ struct PRDiffPage: View {
             phoneTable.bottomInset = extendsBelowBars ? proxy.safeAreaInsets.bottom : 0
             // Follows `barsHidden`, which the keyboard sets inside a transaction without animation.
             phoneTable.headerReachesTop = session.barsHidden
+            // Pinned with the file header, above it: the table places it (DESIGN.md, The key lines strip).
+            phoneTable.strip = showsStrip ? AnyView(keyLinesStrip.background(Color.groundCard)) : nil
             return phoneTable
                 .overlay(alignment: .top) {
                     // The table runs behind the clock. Its inset keeps the pinned header below it. With the bars gone the
@@ -508,6 +515,21 @@ private extension PRDiffPage {
         }
         .frame(width: PRPanelPlacement.columnWidth(in: containerWidth))
         .transition(.move(edge: edge).combined(with: .opacity))
+    }
+}
+
+/// The key lines strip (PRKeyLinesStrip): a row above the table on the Mac; pinned by the table on a phone or an iPad.
+private extension PRDiffPage {
+    /// The key lines strip, once there are key lines (PRKeyLinesStrip).
+    var showsStrip: Bool {
+        !session.keyLineItems.isEmpty
+    }
+
+    var keyLinesStrip: some View {
+        PRKeyLinesStrip(
+            items: session.keyLineItems, selected: session.selectedKeyLine?.id,
+            isReviewed: { session.isReviewed($0) }, show: { session.show($0) }, isRegularWidth: isRegularWidth
+        )
     }
 }
 

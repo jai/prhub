@@ -23,7 +23,39 @@ enum DiffStyle {
         /// The file header's fill. Pinned with the bars gone, the header reaches up through the status bar with it, so it
         /// starts at the screen's top edge with its content below the clock (jai/prhub#212).
         static let fileHeaderBackground = UIColor.secondarySystemBackground
+        /// The key lines strip's fill where it reaches up behind the clock: `ground-card`, the strip's own.
+        static let stripBackground = UIColor.secondarySystemGroupedBackground
     #endif
+    /// A key line's number cell, its note's edge and its number in the key lines strip: the host's accent, as the
+    /// open PR's card edge is (DESIGN.md, A key line).
+    static let keyLineMark = PlatformColor(named: "AccentColor") ?? .systemOrange
+    #if os(iOS)
+        /// A key line's numbers on its cell: `on-accent`, white in light and black in dark.
+        static let keyLineNumber = UIColor { $0.userInterfaceStyle == .dark ? .black : .white }
+    #else
+        /// A key line's numbers on its cell: `on-accent`, white in light and black in dark.
+        static let keyLineNumber = NSColor(name: nil) {
+            $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
+        }
+    #endif
+    /// The bar down a key line's note, from the cell's leading edge: the card edge's width.
+    static let keyLineEdgeWidth = PRStyle.accentStripeWidth
+
+    /// The number cell's font: the line's numbers, bold, in whatever font the diff uses.
+    @MainActor
+    static func keyLineNumberFont(_ font: PlatformFont) -> PlatformFont {
+        #if os(iOS)
+            font.fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
+        #else
+            NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        #endif
+    }
+
+    /// How far a line's number cell reaches from the leading edge: through its numbers to halfway into the gap before
+    /// the sign, and at least the card edge's width where numbers are off.
+    static func keyLineCellWidth(signX: CGFloat) -> CGFloat {
+        max(signX - lineNumberGap / 2, keyLineEdgeWidth)
+    }
 
     static func signColor(_ kind: DiffDocument.Kind) -> PlatformColor {
         switch kind {
