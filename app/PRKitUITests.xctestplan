@@ -40,7 +40,6 @@
         "PRKitIssue200OverflowUITests/testIssue200PasteInsideWord()",
         "PRKitIssue200OverflowUITests/testIssue200PhonePasteKeepsCaretVisible()",
         "PRKitIssue220ReviewBoxUITests/testIssue220ALongReviewUnderTheDiffKeepsItsButtons()",
-        "PRKitIssue220ReviewBoxUITests/testIssue220ReviewBoxFollowsTheKeyboardAsItChangesHeight()",
         "PRKitIssue220ReviewBoxUITests/testIssue220ReviewBoxesUnderTheDiffSitOnTheKeyboard()",
         "PRKitKeyLineDraftUITests/testAKeyLinesWordsAreAddedToTheReviewFromItsNoteOnce()",
         "PRKitKeyLineNoteReviewedUITests/testMarkingAndUnmarkingKeyLineNoteReviewedMovesNothingAndUpdatesVoiceOver()",
