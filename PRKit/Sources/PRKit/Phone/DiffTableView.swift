@@ -35,10 +35,8 @@
         var proposedTopInset: CGFloat = 0
         /// With the bars gone the pinned header's fill reaches up through the status bar (`reachHeaders`).
         var headerReachesTop = false
-        /// The key lines strip, pinned above the file header, and the room it takes from the top (`update(strip:)`).
-        var strip: UIHostingController<AnyView>?
-        let stripReach = UIView()
-        var stripHeight: CGFloat = 0
+        /// The key lines strip, pinned above the file header (`update(strip:)`).
+        let pinnedStrip = DiffPinnedStrip()
         /// Wrapped rows' heights, by line and piece, at `wrapWidth`: measured once each.
         private var wrapHeights: [WrapKey: CGFloat] = [:]
         private var wrapWidth: CGFloat = 0

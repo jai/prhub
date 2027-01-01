@@ -288,7 +288,7 @@
         func applyTopInset() {
             let windowTop = window?.safeAreaInsets.top ?? proposedTopInset
             let top = headerReachesTop ? max(min(proposedTopInset, windowTop), windowControlsBottom()) : proposedTopInset
-            update(topInset: top + stripHeight)
+            update(topInset: top + pinnedStrip.height)
             reachHeaders()
             placeStrip()
         }
@@ -296,7 +296,7 @@
         /// Where pinned content sits over the code, for anything pinned with the file header (`DiffPinnedLayout`).
         var pinnedLayout: DiffPinnedLayout {
             DiffPinnedLayout(
-                topInset: topInset, headerHeight: metrics.fileHeaderHeight, reachesTop: headerReachesTop, stripHeight: stripHeight
+                topInset: topInset, headerHeight: metrics.fileHeaderHeight, reachesTop: headerReachesTop, stripHeight: pinnedStrip.height
             )
         }
 
