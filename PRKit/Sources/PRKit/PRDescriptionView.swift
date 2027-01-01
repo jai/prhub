@@ -118,8 +118,10 @@ struct PRDescriptionView: View {
     private func reveal(in proxy: ScrollViewProxy, grew: Bool = false) {
         issue200RevealCount += 1
         let number = issue200RevealCount
-        issue200Trace("reveal \(number) start grew=\(grew) action=\(action != nil)")
-        withAnimation(AppMotion.fold, completionCriteria: .logicallyComplete) {
+        var transaction = Transaction(animation: AppMotion.fold)
+        issue200Trace("reveal \(number) start animated=\(transaction.animation != nil && !transaction.disablesAnimations) grew=\(grew)")
+        transaction.addAnimationCompletion { issue200Trace("reveal \(number) done") }
+        withTransaction(transaction) {
             if action != nil {
                 // Aligning to the bottom before the keyboard arrives can scroll away from the
                 // review, then back again. Only move far enough to expose the whole box.
@@ -132,8 +134,6 @@ struct PRDescriptionView: View {
             } else if session.openText(for: .description).wrappedValue != nil {
                 proxy.scrollTo(Self.descriptionEditor, anchor: .bottom)
             }
-        } completion: {
-            issue200Trace("reveal \(number) done")
         }
     }
 
