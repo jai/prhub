@@ -150,6 +150,7 @@ struct PRsView: View {
     /// A link from a notification: there is no stack of its own to go back to, so it shows here, over nothing else.
     private func open(_ pending: PRPendingOpen) {
         let session = model.session(for: pending.link.ref, pushed: pending.pushed, source: pending.source)
+        session.linkedComment = pending.link.comment.map(PRLinkedComment.init)
         navigation.routes = PRRoute.opening(session, showsDiff: pending.link.showsDiff)
         if navigation.opensAskOnArrival == pending.link.ref {
             navigation.opensAskOnArrival = nil

@@ -54,6 +54,17 @@ struct FixtureContractTests {
         #expect(detail.createdAt == ISO8601DateFormatter().date(from: "2026-11-05T02:00:00Z"), "when it was opened")
     }
 
+    /// GitHub's numbers for the comments, which a link to one names (jai/prhub#218); a detail stored before the Worker
+    /// read them decodes without.
+    @Test func issue218ADetailCarriesItsCommentsNumbers() throws {
+        let detail = try PullRequestDetail.decode(Self.data("detail.json"))
+        #expect(detail.comments.nodes.first?.databaseId == 1001)
+        #expect(detail.reviews.nodes.first?.databaseId == 2001)
+        #expect(detail.entryID(for: .issueComment(1001)) == "IC_1")
+        let older = try PullRequestDetail.decode(Self.data("detail-before-pending-review.json"))
+        #expect(older.comments.nodes.allSatisfy { $0.databaseId == nil })
+    }
+
     /// Written by hand to the Worker's shape (docs/api.md), beside the Worker's own `detail.json`: a detail whose
     /// person has a pending review on GitHub, with a line comment, a file comment and a reply to a posted thread.
     @Test func aDetailWithAPendingReviewDecodes() throws {
