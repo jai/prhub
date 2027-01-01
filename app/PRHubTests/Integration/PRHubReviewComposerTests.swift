@@ -102,8 +102,78 @@ struct PRHubReviewComposerTests {
         }
     }
 
-    private func height(_ session: PRSession, action: PRReviewAction, limit: CGFloat) -> CGFloat {
-        let view = PRReviewComposer(session: session, action: action, showsPending: false, heightLimit: limit) {}
+    /// jai/prhub#220: under the diff the bar offers the box all the height above the keyboard. Approve on an iPhone Duo
+    /// took all of it, the note's field in its middle and the diff gone behind it. Offered more room than its words need,
+    /// each box stays as tall as its words; its limit only makes it shorter.
+    @Test func issue220AReviewBoxTakesOnlyTheHeightItsWordsNeed() {
+        let session = session()
+        for action in [PRReviewAction.approve, .requestChanges, .comment] {
+            let view = PRReviewComposer(session: session, action: action, heightLimit: 600) {}
+            let controller = NSHostingController(rootView: view)
+            let offeredLittle = controller.sizeThatFits(in: CGSize(width: size.width, height: 300)).height
+            let offeredMuch = controller.sizeThatFits(in: size).height
+            #expect(offeredLittle > 0 && offeredLittle < 200, "\(action.title): \(offeredLittle) pt with 300 offered")
+            #expect(abs(offeredMuch - offeredLittle) < 1, "\(action.title): \(offeredMuch) pt with 800 offered")
+            // Offered no height, as a scroll view (the PR's page) offers none: the same box.
+            let offeredNone = height(session, action: action, limit: 600, showsPending: true)
+            #expect(abs(offeredNone - offeredLittle) < 1, "\(action.title): \(offeredNone) pt with no height offered")
+        }
+        // A review longer than the room: the limit holds whether a height is offered or not, and the box is not made
+        // shorter than its limit.
+        let words = (1 ... 40).map { "Review line \($0)" }.joined(separator: "\n")
+        session.text(for: .review(.approve)).wrappedValue = words
+        let view = PRReviewComposer(session: session, action: .approve, heightLimit: 300) {}
+        let underTheDiff = NSHostingController(rootView: view).sizeThatFits(in: size).height
+        let offeredNone = height(session, action: .approve, limit: 300, showsPending: true)
+        #expect(underTheDiff > 200 && underTheDiff <= 300, "A long review offered 800 pt: \(underTheDiff) pt")
+        #expect(abs(offeredNone - underTheDiff) < 1, "A long review offered no height: \(offeredNone) pt")
+    }
+
+    /// jai/prhub#220: a box still taller than its cap (a long draft before its lines are measured, the largest text in
+    /// landscape) reports the cap and keeps its bottom, where Send and Cancel are, at the cap's bottom.
+    @Test func issue220AnOverTallBoxKeepsItsBottomAtTheCapsBottom() {
+        let frames = CapFrames()
+        let space = "issue220-cap"
+        let content = VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            PRHeightCap(limit: 100) {
+                Color.clear
+                    .frame(width: 200, height: 300)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frames.box = $0 }
+            }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { frames.cap = $0 }
+        }
+        .frame(width: 200, height: 400)
+        .coordinateSpace(.named(space))
+        _ = NSApplication.shared
+        let view = NSHostingView(rootView: content)
+        let window = NSWindow(
+            contentRect: CGRect(x: 0, y: 0, width: 200, height: 400), styleMask: .borderless, backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        defer {
+            window.contentView = nil
+            window.close()
+        }
+        view.layoutSubtreeIfNeeded()
+        let deadline = Date().addingTimeInterval(2)
+        while frames.box == nil || frames.cap == nil, Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        let cap = frames.cap ?? .zero
+        let box = frames.box ?? .zero
+        #expect(abs(cap.height - 100) < 1, "The cap reports its limit: \(cap)")
+        #expect(abs(cap.maxY - 400) < 1, "The cap sits at the bottom: \(cap)")
+        #expect(abs(box.height - 300) < 1, "The box keeps its own height: \(box)")
+        #expect(abs(box.maxY - cap.maxY) < 1, "The box's bottom is the cap's bottom: \(box) in \(cap)")
+    }
+
+    private func height(
+        _ session: PRSession, action: PRReviewAction, limit: CGFloat, showsPending: Bool = false
+    ) -> CGFloat {
+        let view = PRReviewComposer(session: session, action: action, showsPending: showsPending, heightLimit: limit) {}
         let controller = NSHostingController(rootView: view)
         #expect(controller.sizeThatFits(in: size).height <= limit)
         let window = host(controller)
@@ -128,4 +198,11 @@ struct PRHubReviewComposerTests {
         window.contentView = nil
         window.close()
     }
+}
+
+/// The frames a test reads back from a laid-out view.
+@MainActor
+private final class CapFrames {
+    var cap: CGRect?
+    var box: CGRect?
 }
