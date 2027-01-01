@@ -330,6 +330,11 @@ checked on every run: [`row.json`](../PRKit/Tests/PRContractFixtures/Fixtures/ro
   `source` being `body`, `linear`, `co_author` or `assignee`, and null on a person's own PR or when nothing is
   recorded.
 
+- Each comment in a detail's `comments.nodes` and `reviewThreads.nodes[].comments.nodes`, and each review in
+  `reviews.nodes`, has `databaseId`: GitHub's number for it, the one a link to it names (`#issuecomment-…`,
+  `#discussion_r…`, `#pullrequestreview-…`), so a tapped link can show it on the PR's page (jai/prhub#218). A detail
+  stored before it was read lacks it until its PR is read again; the app then opens such a link on GitHub.
+
 - A detail's `pendingReview` is the review the viewer has started on GitHub and not sent, from the app or on
   github.com, or `null` without one: `{id, body, comments}`. GitHub shows such a review to its author alone, so it is
   read, and written, only with the person's own token (`GITHUB_TOKEN`, or the hosted account's), never with

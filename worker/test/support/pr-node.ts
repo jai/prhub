@@ -127,6 +127,7 @@ export function prNode(overrides: Record<string, unknown> = {}) {
       nodes: [
         {
           id: "IC_1",
+          databaseId: 1001,
           author: { login: "sam", avatarUrl: "https://avatars.example/sam" },
           body: "Looks right.",
           createdAt: "2026-11-06T04:00:00Z",
@@ -137,6 +138,7 @@ export function prNode(overrides: Record<string, unknown> = {}) {
       nodes: [
         {
           id: "PRR_1",
+          databaseId: 2001,
           author: { login: "sam", avatarUrl: "https://avatars.example/sam" },
           state: "COMMENTED",
           body: "",

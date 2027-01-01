@@ -82,6 +82,7 @@
     "nodes": [
       {
         "id": "IC_1",
+        "databaseId": 1001,
         "author": {
           "login": "sam",
           "avatarUrl": "https://avatars.example/sam"
@@ -95,6 +96,7 @@
     "nodes": [
       {
         "id": "PRR_1",
+        "databaseId": 2001,
         "author": {
           "login": "sam",
           "avatarUrl": "https://avatars.example/sam"

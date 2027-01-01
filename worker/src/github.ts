@@ -76,6 +76,8 @@ interface Author {
 
 interface Comment {
   id: string;
+  /** GitHub's number for it, as a link to it names it. Absent in a detail stored before it was read. */
+  databaseId?: number | null;
   author: Author | null;
   body: string;
   createdAt: string;
@@ -182,6 +184,8 @@ export interface Detail {
   reviews: {
     nodes: {
       id: string;
+      /** GitHub's number for it, as `#pullrequestreview-…` names it. Absent in a detail stored before it was read. */
+      databaseId?: number | null;
       author: Author | null;
       state: string;
       body: string;
@@ -463,7 +467,8 @@ const SEARCH_QUERY = `query($q: String!, $n: Int!, $after: String) {
   }
 }`;
 const AUTHOR = "author { login ... on Actor { avatarUrl(size: 80) } }";
-const COMMENT = `id ${AUTHOR} body createdAt`;
+/** `databaseId` is GitHub's number in a link to the comment (`#discussion_r…`, `#issuecomment-…`): jai/prhub#218. */
+const COMMENT = `id databaseId ${AUTHOR} body createdAt`;
 const MERGE_RULE_FIELDS = `isInMergeQueue isMergeQueueEnabled
   mergeBase: baseRef {
     refUpdateRule {
@@ -498,7 +503,7 @@ const FIELDS = `fragment Fields on PullRequest {
   } }
   overall: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   comments(first: 100) { nodes { ${COMMENT} } }
-  reviews(last: 50) { nodes { id ${AUTHOR} state body submittedAt commit { oid } } }
+  reviews(last: 50) { nodes { id databaseId ${AUTHOR} state body submittedAt commit { oid } } }
   reviewThreads(last: 100) {
     nodes {
       id isResolved isOutdated path line diffSide
