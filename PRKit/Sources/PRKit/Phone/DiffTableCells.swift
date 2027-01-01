@@ -418,7 +418,7 @@
         /// A touch on the reach, above the header: it does nothing, because the header folds and opens its menu only
         /// from itself.
         func isBehindTheClock(_ point: CGPoint) -> Bool {
-            !reach.isHidden && reach.frame.contains(point)
+            !reach.isHidden && reach.point(inside: convert(point, to: reach), with: nil)
         }
 
         @objc private func tapped(_ tap: UITapGestureRecognizer) {
