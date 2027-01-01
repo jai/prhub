@@ -76,6 +76,8 @@ interface Author {
 
 interface Comment {
   id: string;
+  /** GitHub's number for it, as a link to it names it. Absent in a detail stored before it was read. */
+  databaseId?: number | null;
   author: Author | null;
   body: string;
   createdAt: string;
@@ -182,6 +184,8 @@ export interface Detail {
   reviews: {
     nodes: {
       id: string;
+      /** GitHub's number for it, as `#pullrequestreview-…` names it. Absent in a detail stored before it was read. */
+      databaseId?: number | null;
       author: Author | null;
       state: string;
       body: string;
@@ -406,8 +410,8 @@ interface Node extends MergeEvidence, Pick<PeopleNode, "peopleComments" | "commi
   /** On its own, as search reads it: GitHub answers a different `state` when `contexts` is asked for beside it. */
   overall: { nodes: { commit: { statusCheckRollup: { state: string } | null } }[] };
   commits: { nodes: { commit: { statusCheckRollup: Rollup | null } }[] };
-  comments: Detail["comments"];
-  reviews: Detail["reviews"];
+  comments: { nodes: FromGitHub<Comment>[] };
+  reviews: { nodes: FromGitHub<Detail["reviews"]["nodes"][number]>[] };
   reviewThreads: { nodes: ThreadNode[] };
   /** The viewer's review not yet sent (`VIEWER_FIELDS`); absent when the owner's own read did not answer. */
   pendingReviews?: { nodes: PendingReviewNode[] };
@@ -417,8 +421,25 @@ interface Node extends MergeEvidence, Pick<PeopleNode, "peopleComments" | "commi
 
 /** A thread as GitHub answers it: a comment's `state` is `PENDING` until its review is sent. */
 type ThreadNode = Omit<Detail["reviewThreads"]["nodes"][number], "comments"> & {
-  comments: { nodes: (Comment & { state?: string })[] };
+  comments: { nodes: (FromGitHub<Comment> & { state?: string })[] };
 };
+
+/** A comment or review as GitHub answers it: its number is `fullDatabaseId`, a BigInt that GraphQL sends as a string. */
+type FromGitHub<Node extends { databaseId?: number | null }> = Omit<Node, "databaseId"> & {
+  fullDatabaseId?: string | null;
+};
+
+/**
+ * The detail's `databaseId` from GitHub's `fullDatabaseId`: a number, as the app reads it. Left out when GitHub sends
+ * none, or one a JSON number can't hold exactly (GitHub's are far below 2^53).
+ */
+function numbered<Node extends { fullDatabaseId?: string | null }>(
+  node: Node,
+): Omit<Node, "fullDatabaseId"> & { databaseId?: number } {
+  const { fullDatabaseId, ...rest } = node;
+  const number = /^[1-9][0-9]*$/.test(fullDatabaseId ?? "") ? Number(fullDatabaseId) : Number.NaN;
+  return Number.isSafeInteger(number) ? { ...rest, databaseId: number } : rest;
+}
 
 interface PendingReviewNode {
   id: string;
@@ -463,7 +484,11 @@ const SEARCH_QUERY = `query($q: String!, $n: Int!, $after: String) {
   }
 }`;
 const AUTHOR = "author { login ... on Actor { avatarUrl(size: 80) } }";
-const COMMENT = `id ${AUTHOR} body createdAt`;
+/**
+ * `fullDatabaseId` is GitHub's number in a link to the comment (`#discussion_r…`, `#issuecomment-…`): jai/prhub#218.
+ * Not `databaseId`: GitHub deprecates it on review comments and reviews, and its 32 bits are short of today's numbers.
+ */
+const COMMENT = `id fullDatabaseId ${AUTHOR} body createdAt`;
 const MERGE_RULE_FIELDS = `isInMergeQueue isMergeQueueEnabled
   mergeBase: baseRef {
     refUpdateRule {
@@ -498,7 +523,7 @@ const FIELDS = `fragment Fields on PullRequest {
   } }
   overall: commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
   comments(first: 100) { nodes { ${COMMENT} } }
-  reviews(last: 50) { nodes { id ${AUTHOR} state body submittedAt commit { oid } } }
+  reviews(last: 50) { nodes { id fullDatabaseId ${AUTHOR} state body submittedAt commit { oid } } }
   reviewThreads(last: 100) {
     nodes {
       id isResolved isOutdated path line diffSide
@@ -1443,8 +1468,11 @@ export function pullRequest(
         .map((file) => file.path),
       labels: node.labels.nodes,
       checks: verdict.checks,
-      comments: node.comments,
-      reviews: { nodes: node.reviews.nodes.filter((review) => review.state !== "PENDING") },
+      // GraphQL may answer `null` for a node the token can't read: left out, so the rest is still read.
+      comments: { nodes: node.comments.nodes.filter((comment) => comment != null).map(numbered) },
+      reviews: {
+        nodes: node.reviews.nodes.filter((review) => review.state !== "PENDING").map(numbered),
+      },
       reviewThreads: postedThreads(node.reviewThreads.nodes),
       pendingReview: pendingReviewOf(
         node.pendingReviews?.nodes[0] ?? null,
@@ -1465,7 +1493,7 @@ function postedThreads(threads: ThreadNode[]): Detail["reviewThreads"] {
       if (posted.length === 0 && thread.comments.nodes.length > 0) {
         return [];
       }
-      const comments = posted.map(({ state: _state, ...comment }) => comment);
+      const comments = posted.map(({ state: _state, ...comment }) => numbered(comment));
       return [{ ...thread, comments: { nodes: comments } }];
     }),
   };
