@@ -31,6 +31,11 @@
         var isKeyboardUp = false
         var isSettlingBars = false
         var hasPlacedTop = false
+        /// The window's top inset, the status bar alone, for the screen (`reportWindowTopInset`).
+        var onWindowTopInset: (CGFloat) -> Void = { _ in }
+        var reportedWindowTopInset: CGFloat?
+        /// With the bars gone the pinned header's fill reaches up through the status bar (`reachHeaders`).
+        var headerReachesTop = false
         /// Wrapped rows' heights, by line and piece, at `wrapWidth`: measured once each.
         private var wrapHeights: [WrapKey: CGFloat] = [:]
         private var wrapWidth: CGFloat = 0
@@ -167,6 +172,7 @@
                 }
                 table.layoutIfNeeded()
             }
+            reachHeaders()
             settleBars()
         }
 
@@ -298,6 +304,8 @@
             for case let header as DiffFileHeader in table.subviews {
                 header.pin(toVisibleWidth: bounds.width, offsetX: contentOffset.x)
             }
+            reportWindowTopInset()
+            reachHeaders()
             for cell in table.visibleCells where cell.reuseIdentifier == Self.hostedIdentifier {
                 pinToScreen(cell)
             }
@@ -406,6 +414,8 @@
             header.onTap = { [weak self] in self?.toggleFile(section) }
             header.onViewed = { [weak self] in self?.actions.setViewed($0, file.path) }
             header.onWhole = { [weak self] in self?.actions.hidden.setWholeFile($0, file.path) }
+            // A reused header may have been the pinned one: the next scroll says whether this one is.
+            header.setReach(0)
             header.pin(toVisibleWidth: bounds.width, offsetX: contentOffset.x)
             return header
         }

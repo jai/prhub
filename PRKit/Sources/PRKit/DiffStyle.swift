@@ -19,6 +19,11 @@ enum DiffStyle {
     static let lineNumberGap: CGFloat = 6
     static let signGap: CGFloat = Space.xxs
     static let selectedLine = PlatformColor.systemOrange.withAlphaComponent(0.22)
+    #if os(iOS)
+        /// The file header's fill. Pinned with the bars gone, the header reaches up through the status bar with it, so it
+        /// starts at the screen's top edge with its content below the clock (jai/prhub#212).
+        static let fileHeaderBackground = UIColor.secondarySystemBackground
+    #endif
 
     static func signColor(_ kind: DiffDocument.Kind) -> PlatformColor {
         switch kind {

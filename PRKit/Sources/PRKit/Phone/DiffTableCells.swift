@@ -209,6 +209,9 @@
         static let identifier = "file"
         private static let fadeWidth: CGFloat = 18
         private let bar = UIView()
+        /// The header's fill above it, up through the status bar, while it is pinned with the bars gone (jai/prhub#212).
+        private let reach = UIView()
+        private var reachHeight: CGFloat = 0
         private let separator = UIView()
         private let chevron = UIImageView(image: UIImage(systemName: "chevron.down"))
         /// The path's room: the header's button for accessibility, holding the scroll the path moves in. A scroll view
@@ -234,7 +237,9 @@
         override init(reuseIdentifier: String?) {
             super.init(reuseIdentifier: reuseIdentifier)
             contentView.backgroundColor = .clear
-            bar.backgroundColor = .secondarySystemBackground
+            bar.backgroundColor = DiffStyle.fileHeaderBackground
+            reach.backgroundColor = DiffStyle.fileHeaderBackground
+            reach.isHidden = true
             separator.backgroundColor = .separator
             chevron.tintColor = .secondaryLabel
             // Drawn at its symbol size, never scaled to its box: turned, the box would hand it the row's height.
@@ -252,6 +257,7 @@
             for view in [chevron, pathRoom, change, viewed, separator] {
                 bar.addSubview(view)
             }
+            contentView.addSubview(reach)
             contentView.addSubview(bar)
             addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
             addInteraction(UIContextMenuInteraction(delegate: self))
@@ -352,6 +358,22 @@
                 pathScroll.contentOffset = CGPoint(x: width - room, y: 0)
             }
             updatePathFade()
+            layoutReach()
+        }
+
+        /// How far the header's fill reaches above it: the top inset while it is the pinned one with the bars gone, else
+        /// nothing. The same view as the header under the same system effects, so the two can't differ.
+        func setReach(_ height: CGFloat) {
+            guard height != reachHeight else {
+                return
+            }
+            reachHeight = height
+            UIView.performWithoutAnimation { layoutReach() }
+        }
+
+        private func layoutReach() {
+            reach.isHidden = reachHeight <= 0
+            reach.frame = CGRect(x: bar.frame.minX, y: -reachHeight, width: bar.frame.width, height: reachHeight)
         }
 
         func scrollViewDidScroll(_ scrollView: UIScrollView) {
@@ -473,6 +495,8 @@
         let composing: Int?
         let topInset: CGFloat
         var bottomInset: CGFloat = 0
+        var onWindowTopInset: (CGFloat) -> Void = { _ in }
+        var headerReachesTop = false
         let font: DiffFont
         var lineNumbers: DiffLineNumbers = .standard
         let onContent: () -> Void
@@ -483,6 +507,7 @@
                 document: document, rows: rows, viewed: viewed, font: font, onContent: onContent, actions: actions
             )
             container.update(font: font, lineNumbers: lineNumbers)
+            container.onWindowTopInset = onWindowTopInset
             return container
         }
 
@@ -493,7 +518,9 @@
             uiView.update(font: font, lineNumbers: lineNumbers)
             uiView.update(document: document, rows: rows)
             uiView.update(viewed: viewed)
+            uiView.onWindowTopInset = onWindowTopInset
             uiView.update(topInset: topInset)
+            uiView.update(headerReachesTop: headerReachesTop)
             // Only the table extends under the home indicator. The controls stay in the safe area.
             let clearance = DiffStyle.controlsClearance + bottomInset
             if uiView.table.contentInset.bottom != clearance {
