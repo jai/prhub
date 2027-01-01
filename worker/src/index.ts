@@ -357,7 +357,13 @@ async function write(
   const action = parseWrite(input);
   const started = Date.now();
   const timing: WriteTiming = {};
-  const response = await applyWrite(repo, number, input, env, timing);
+  let response: Response;
+  try {
+    response = await applyWrite(repo, number, input, env, timing);
+  } catch (error) {
+    console.info("write_result", writeResult(action, null, timing, started, Date.now()));
+    throw error;
+  }
   if (
     isSet(userId) &&
     (action?.kind === "review" || action?.kind === "pending_submit") &&
@@ -369,31 +375,33 @@ async function write(
   return response;
 }
 
-/** When the GitHub call ran, filled in by `applyWrite`: absent when a limit or a replayed receipt answered first. */
+/** Filled in by `applyWrite` as it goes: absent when a limit, a busy or replayed receipt, or a throw came first. */
 interface WriteTiming {
+  /** The GitHub call or calls for the write, whether GitHub took it, refused it or the call threw. */
   githubMs?: number;
-  /** When GitHub took it; absent when GitHub refused or was not called. */
-  githubTookAt?: number;
+  /** When GitHub had taken the write and its receipt was saved: what follows is what an earlier answer would skip. */
+  rereadFrom?: number;
 }
 
 /**
- * Every write's outcome, for failure counts by kind and the split between GitHub's answer and the PR re-read after it
- * (jai/prhub#109). Counts only: the kind and review event are fixed words; no account, repository, PR number or text.
- * `reread_ms` is null unless GitHub took the write; `github_ms` is null when GitHub was not called.
+ * Every write's outcome, for failure counts by kind and the time the answer waits after GitHub took the write
+ * (jai/prhub#109). Its fields are counts only: the kind is a fixed word, with no review verdict (that stays behind the
+ * review diagnostics opt-in), account or text. Workers Logs keeps it with the request's URL, which names the repository
+ * and PR. A null status is a throw, logged as 500 with `outcome: "threw"` before the error goes on.
  */
 function writeResult(
   action: ReturnType<typeof parseWrite>,
-  status: number,
+  status: number | null,
   timing: WriteTiming,
   started: number,
   finished: number,
 ) {
   return {
     kind: action?.kind ?? "invalid",
-    event: action && "event" in action ? action.event : null,
-    status,
+    status: status ?? 500,
+    outcome: status === null ? "threw" : "answered",
     github_ms: action ? (timing.githubMs ?? null) : null,
-    reread_ms: timing.githubTookAt === undefined ? null : finished - timing.githubTookAt,
+    reread_ms: timing.rereadFrom === undefined ? null : finished - timing.rereadFrom,
     total_ms: finished - started,
   };
 }
@@ -428,11 +436,11 @@ async function applyWrite(
     return limited;
   }
   const sentAt = Date.now();
-  const failure = await writeToGitHub(repo, number, input, env);
-  const answeredAt = Date.now();
-  timing.githubMs = answeredAt - sentAt;
-  if (failure === null) {
-    timing.githubTookAt = answeredAt;
+  let failure: Response | null;
+  try {
+    failure = await writeToGitHub(repo, number, input, env);
+  } finally {
+    timing.githubMs = Date.now() - sentAt;
   }
   if (receipt) {
     await prIndex(env).finishWrite(receipt, failure === null, Date.now());
@@ -440,6 +448,7 @@ async function applyWrite(
   if (failure) {
     return failure;
   }
+  timing.rereadFrom = Date.now();
   const id = prId(repo, number);
   const index = prIndex(env);
   const [wasAsked, viewerContext] = await Promise.all([

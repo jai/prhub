@@ -28,10 +28,14 @@ and PR number, and the Worker's own events, which carry no repository names, PR 
 (25d9e42). Both Worker configs drop query strings, so one-time sign-in and setup codes, search terms and file paths
 stay out (f2b6e25).
 
-Every write logs `write_result` (jai/prhub#109): the write's kind (`review`, `comment`, `merge`, … or `invalid`), the
-review event for a review, the HTTP status, `github_ms` (the GitHub call), `reread_ms` (reading the PR back after
-GitHub took it) and `total_ms`. It has no account, repository, PR number or text. `github_ms` is null when a limit or a
-replayed receipt answered first; `reread_ms` is null unless GitHub took the write.
+Every write with a JSON body logs `write_result` (jai/prhub#109): the kind (`review`, `comment`, `merge`, … or
+`invalid`), the HTTP status, `outcome` (`answered`, or `threw` with status 500 when the write threw), `github_ms` (the
+GitHub call or calls, including a pending review's several calls and its retry), `reread_ms` (everything after GitHub
+took the write and its receipt was saved: the PR re-read and storing it) and `total_ms`. Its own fields hold no
+review verdict, account or text, but Workers Logs keeps the line with the request's URL, which names the repository
+and PR. `github_ms` is null when a limit, a busy or replayed receipt, or a body that is no write answered first.
+`reread_ms` is null unless GitHub took the write; a 404 with a `reread_ms` is a write GitHub took whose PR the re-read
+then did not find.
 
 ## Develop
 

@@ -54,8 +54,9 @@ through the PRHub GitHub App. The service stores these items:
   redacts sensitive values such as authorization headers. It also records uncaught exceptions, which can include
   error messages and stack traces.
   The Worker logs operational details such as your GitHub user ID, error codes, counts and timings.
-  For each write to a PR it logs the kind of write (for example a review or a comment), the review's verdict,
-  the response status and how long GitHub and the PR refresh took, with no user ID, repository, PR number or text.
+  For each write to a PR it logs the kind of write (for example a review or a comment), the response status and
+  how long GitHub and the PR refresh took. That line holds no user ID, review verdict or text, but Cloudflare keeps
+  it with the request's URL, which includes the repository and PR number.
   AI logs can include the feature, model, tools, token counts, estimated cost and Ask turn ID.
   Approval diagnostics require a separate choice in Settings.
 - **PostHog** receives the app's anonymous usage data, below. PostHog processes it for Jai in its EU region
@@ -102,14 +103,14 @@ below.
 
 ## How long data is kept
 
-| Data | Kept until |
-|---|---|
-| GitHub tokens and Anthropic key | You sign out of your last phone, revoke the PRHub App on GitHub, or delete your account |
-| A session | You sign out of that phone, or 180 days pass |
-| Copies of a pull request and its AI answers | 30 days after the pull request leaves your list, while you are signed in |
-| Activity records | 5,000 newer events replace them |
-| Sign-in attempt counts | The one-minute window ends |
-| Anonymous usage data, at PostHog | One year after it is sent |
+| Data                                        | Kept until                                                                              |
+| ------------------------------------------- | --------------------------------------------------------------------------------------- |
+| GitHub tokens and Anthropic key             | You sign out of your last phone, revoke the PRHub App on GitHub, or delete your account |
+| A session                                   | You sign out of that phone, or 180 days pass                                            |
+| Copies of a pull request and its AI answers | 30 days after the pull request leaves your list, while you are signed in                |
+| Activity records                            | 5,000 newer events replace them                                                         |
+| Sign-in attempt counts                      | The one-minute window ends                                                              |
+| Anonymous usage data, at PostHog            | One year after it is sent                                                               |
 
 When you sign out of your last phone, the service drops your tokens, your Anthropic and Linear keys and your push tokens. It keeps
 your copies of pull requests, so that they are there when you sign in again. To remove them, delete your account.
