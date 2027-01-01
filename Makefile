@@ -2,7 +2,7 @@
 #
 #   make fix FILES="<files>"      each lint tool's own fixes on those files (the pre-commit hook passes the staged ones)
 #   make lint-ios                 SwiftFormat, SwiftLint with the DESIGN.md token rules, the design-token check, apple-lint,
-#                                 shellcheck, gitleaks
+#                                 shellcheck, gitleaks, the PRKit UI plans' device check (they live in app/)
 #   make lint-prkit               SwiftFormat, SwiftLint with the DESIGN.md token rules, typography check, apple-lint, gitleaks,
 #                                 each UI test on a declared device (scripts/ui_test_devices.py)
 #   make lint-worker              oxfmt, oxlint, tsc, shellcheck, gitleaks (needs `npm ci` in worker/ and agent/)
@@ -73,6 +73,7 @@ lint-ios:
 	$(GITLEAKS) app
 	$(GITLEAKS) DESIGN.md
 	$(SCRIPT_TESTS)
+	python3 -I scripts/ui_test_devices.py check
 	$(call test-pyramid,ios)
 
 lint-prkit:

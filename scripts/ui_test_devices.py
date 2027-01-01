@@ -21,25 +21,31 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SOURCES = ROOT / "PRKit/Tests/PRKitUITests"
+# The PRKitUITests target also compiles this file (app/project.yml), so a test in it would run too.
+SHARED_SOURCES = (ROOT / "app/PRHubUITests/UITestSupport.swift",)
 IPHONE_PLAN = "PRKitUITests"
 IPAD_PLAN = "PRKitUITests-iPad"
 PLANS = {IPHONE_PLAN: "iPhone", IPAD_PLAN: "iPad"}
 
-# A type at the top level, then the test methods XCTest runs: `func test…()` with no arguments and not private.
-TYPE = re.compile(r"^(?:@\w+\s+)*(?:(?:final|public|internal)\s+)*(?:class|extension)\s+(\w+)", re.M)
-TEST = re.compile(r"^    (?:@\w+\s+)*(?:override\s+)?func\s+(test\w*)\s*\(\s*\)", re.M)
+# A type at the top level, then the test methods XCTest runs: an instance `func test…()` with no arguments, with any
+# attributes (with or without arguments) and modifiers except private, fileprivate, static and class. A test this misses
+# is in neither plan and runs on no device, so the match is wide and the func line's modifiers are filtered after.
+ATTRIBUTE = r"@\w+(?:\([^)\n]*\))?\s+"
+TYPE = re.compile(rf"^(?:{ATTRIBUTE})*(?:\w+\s+)*(?:class|extension)\s+(\w+)", re.M)
+TEST = re.compile(rf"^[ \t]+(?:{ATTRIBUTE})*((?:\w+[ \t]+)*)func\s+(test\w*)\s*\(\s*\)", re.M)
+NOT_A_TEST = {"private", "fileprivate", "static", "class"}
 
 
-def source_tests(sources: Path = SOURCES) -> set[str]:
-    """Every UI test in the sources, as `Class/test()`, the form a test plan uses."""
+def source_tests(sources: Path = SOURCES, shared: tuple[Path, ...] = SHARED_SOURCES) -> set[str]:
+    """Every UI test in the sources and their subfolders, as `Class/test()`, the form a test plan uses."""
     found = set()
-    for path in sorted(sources.glob("*.swift")):
+    for path in [*sorted(sources.rglob("*.swift")), *(path for path in shared if path.exists())]:
         text = path.read_text()
         types = [(match.start(), match.group(1)) for match in TYPE.finditer(text)]
         for match in TEST.finditer(text):
             owner = [name for start, name in types if start < match.start()]
-            if owner:
-                found.add(f"{owner[-1]}/{match.group(1)}()")
+            if owner and not NOT_A_TEST & set(match.group(1).split()):
+                found.add(f"{owner[-1]}/{match.group(2)}()")
     return found
 
 
@@ -68,12 +74,16 @@ def check(sources: Path = SOURCES, plans: Path = ROOT / "app") -> list[str]:
 
 
 def plan_for(simulator: str, listing: dict) -> str:
-    """The plan for a Simulator by UDID or name; an iPad's device type runs the iPad plan."""
+    """The plan for a Simulator by UDID or name, from its device type; neither an iPhone nor an iPad fails."""
     for devices in listing.get("devices", {}).values():
         for device in devices:
             if simulator in (device.get("udid"), device.get("name")) and device.get("isAvailable", True):
-                kind = device.get("deviceTypeIdentifier", "")
-                return IPAD_PLAN if ".iPad" in kind else IPHONE_PLAN
+                kind = device.get("deviceTypeIdentifier") or ""
+                if ".SimDeviceType.iPad" in kind:
+                    return IPAD_PLAN
+                if ".SimDeviceType.iPhone" in kind:
+                    return IPHONE_PLAN
+                raise LookupError(f"{simulator!r} is neither an iPhone nor an iPad: device type {kind or 'missing'!r}")
     raise LookupError(f"no available Simulator is {simulator!r}")
 
 
