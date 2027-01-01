@@ -20,6 +20,14 @@ follow [deploy/AGENTS.md](../deploy/AGENTS.md), the deployment guide.
   free tier.
 - Anthropic, if you turn on the AI features: model calls bill to your key. Ask AI stops a PR's session at $2.
 
+## Logs
+
+What Workers Logs keep (jai/prhub#213): request paths, headers and statuses, where a path can include a repository
+and PR number, and the Worker's own events, which carry no repository names, PR numbers or free-form errors
+(a6b1d9a). Approval diagnostics, logged only when a device turns them on, add the repository and PR number
+(25d9e42). Both Worker configs drop query strings, so one-time sign-in and setup codes, search terms and file paths
+stay out (f2b6e25).
+
 ## Develop
 
 ```sh
