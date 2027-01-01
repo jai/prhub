@@ -16,7 +16,10 @@ import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { test } from "vitest";
 
-const CONFIGS = ["../../../../deploy/hosted/wrangler.jsonc", "../../../../deploy/wrangler.template.jsonc"];
+const CONFIGS = [
+  "../../../../deploy/hosted/wrangler.jsonc",
+  "../../../../deploy/wrangler.template.jsonc",
+];
 
 /** The JSON in a JSONC file: comments and trailing commas removed, strings left alone. */
 function parseJsonc(text: string): unknown {

@@ -48,10 +48,11 @@ through the PRHub GitHub App. The service stores these items:
   use an AI feature. The calls run on your key and in your Anthropic organization, and Anthropic's terms cover them.
 - **Apple** receives the pushes for your phone through its push service.
 - **Cloudflare** hosts the service and stores the data above. Cloudflare keeps the service's logs for up to 7 days.
-  Cloudflare records request methods, URLs, headers and response statuses. A URL can include a private
-  repository's owner and name, PR number, commit ID, file path or search terms. Headers can include your IP
-  address. Cloudflare redacts sensitive values such as authorization headers. It also records uncaught
-  exceptions, which can include error messages and stack traces.
+  Cloudflare records request methods, URLs, headers and response statuses. The service removes query strings
+  from the recorded URLs, so search terms, file paths, commit IDs and sign-in codes stay out. A URL can still
+  include a private repository's owner and name and PR number. Headers can include your IP address. Cloudflare
+  redacts sensitive values such as authorization headers. It also records uncaught exceptions, which can include
+  error messages and stack traces.
   The Worker logs operational details such as your GitHub user ID, error codes, counts and timings.
   AI logs can include the feature, model, tools, token counts, estimated cost and Ask turn ID.
   Approval diagnostics require a separate choice in Settings.
