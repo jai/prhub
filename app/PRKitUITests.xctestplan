@@ -17,6 +17,7 @@
       "selectedTests": [
         "PRKitDiffBarsUITests/testIssue212DiffReachesBothEdgesInDarkMode()",
         "PRKitDiffBarsUITests/testIssue212DiffReachesBothEdgesInLightMode()",
+        "PRKitDiffBarsUITests/testIssue212HeaderStaysBelowTheClockThroughATurn()",
         "PRKitDiffBarsUITests/testIssue212LineComposerSettlesWithBarsHidden()",
         "PRKitDiffBarsUITests/testTheEdgeSwipeGoesBackWhileTheBarsAreHidden()",
         "PRKitDiffBarsUITests/testTheStatusBarBringsTheBarsBack()",
