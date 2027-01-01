@@ -59,6 +59,8 @@ struct PRScreen: View {
                 report: { [session] in session.model.onEvent($0) }, action: { [session] in await session.pullToRefresh() }
             )
         }
+        // Inside the Ask sheet's modifier, so the sheet has its own (`pullRequestActions`).
+        .pullRequestLinks(session, from: .page)
         .id(ObjectIdentifier(session))
         .navigationTitle(session.label)
         .inlineNavigationTitle()
@@ -88,6 +90,7 @@ struct PRDiffScreen: View {
                 )
             }
         }
+        .pullRequestLinks(session, from: .diff)
         .id(ObjectIdentifier(session))
         .navigationTitle("Files changed")
         .navigationSubtitle(session.label)
@@ -180,38 +183,42 @@ private extension View {
     func pullRequestActions(_ session: PRSession, showsAsk: Bool) -> some View {
         sheet(isPresented: Binding(
             get: { showsAsk && session.isShowingAsk }, set: { session.isShowingAsk = $0 }
-        )) { PRAskSheet(session: session) }
-            .task(id: AskHydrationKey(session: ObjectIdentifier(session), isOffered: session.offersAsk, isTop: showsAsk)) {
-                if showsAsk {
-                    await session.hydrateAskIfNeeded()
+        )) {
+            // An answer's links: a comment on this PR closes the sheet onto it (jai/prhub#218).
+            PRAskSheet(session: session)
+                .pullRequestLinks(session, from: .ask)
+        }
+        .task(id: AskHydrationKey(session: ObjectIdentifier(session), isOffered: session.offersAsk, isTop: showsAsk)) {
+            if showsAsk {
+                await session.hydrateAskIfNeeded()
+            }
+        }
+        .toolbar {
+            if session.content != nil, session.offersAsk || session.askSetupProblem != nil {
+                ToolbarItem(placement: .primaryAction) {
+                    PRAskToolbarButton(session: session)
+                }
+                .duoHighPriority()
+            }
+            if let url = session.content.flatMap({ URL(string: $0.detail.url) }) {
+                ToolbarItem(placement: .primaryAction) {
+                    // A tap opens GitHub. A long press, or a click and hold on the Mac, offers the link itself.
+                    Menu {
+                        Button("Copy link", systemImage: AppIcon.copyLink.symbol) { Pasteboard.copy(url.absoluteString) }
+                            .accessibilityIdentifier("pr-link-copy")
+                        ShareLink(item: url)
+                            .accessibilityIdentifier("pr-link-share")
+                    } label: {
+                        Label("Open in GitHub", systemImage: AppIcon.openInGitHub.symbol)
+                    } primaryAction: {
+                        PRPlatform.openExternally(url)
+                    }
+                    .menuIndicator(.hidden)
+                    .accessibilityIdentifier("open-in-github")
+                    .accessibilityValue(url.absoluteString)
                 }
             }
-            .toolbar {
-                if session.content != nil, session.offersAsk || session.askSetupProblem != nil {
-                    ToolbarItem(placement: .primaryAction) {
-                        PRAskToolbarButton(session: session)
-                    }
-                    .duoHighPriority()
-                }
-                if let url = session.content.flatMap({ URL(string: $0.detail.url) }) {
-                    ToolbarItem(placement: .primaryAction) {
-                        // A tap opens GitHub. A long press, or a click and hold on the Mac, offers the link itself.
-                        Menu {
-                            Button("Copy link", systemImage: AppIcon.copyLink.symbol) { Pasteboard.copy(url.absoluteString) }
-                                .accessibilityIdentifier("pr-link-copy")
-                            ShareLink(item: url)
-                                .accessibilityIdentifier("pr-link-share")
-                        } label: {
-                            Label("Open in GitHub", systemImage: AppIcon.openInGitHub.symbol)
-                        } primaryAction: {
-                            PRPlatform.openExternally(url)
-                        }
-                        .menuIndicator(.hidden)
-                        .accessibilityIdentifier("open-in-github")
-                        .accessibilityValue(url.absoluteString)
-                    }
-                }
-            }
+        }
     }
 
     /// The system's Back and Forward on the Mac walk a history, which is not where a PR came from. This is one Back, which

@@ -32,6 +32,8 @@ public enum PRStyle {
     public static let accentStripeWidth: CGFloat = Space.xs
     /// A focused field's ring.
     public static let focusRing: CGFloat = 1
+    /// The outline on the comment a link showed (jai/prhub#218).
+    public static let linkedMarkWidth: CGFloat = 2
     /// The outlined circular label menu button's diameter and stroke.
     public static let labelActionSize: CGFloat = 28
     public static let circleStroke: CGFloat = 1.25
