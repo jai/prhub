@@ -35,6 +35,60 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         testIssue200PasteInsideWord()
     }
 
+    // Trace only: the visible change. The box opens low on the page, the keyboard covers it, and keyboardDidShow's
+    // reveal scrolls it up: animated before the fix, at once after it. Recorded on a Simulator, 10 fps frames.
+    func testIssue200ProofLandscapeBaseline() {
+        traceArguments = ["-PRHubIssue200AnimatedKeyboardReveal"]
+        proofBoxUnderKeyboard(landscape: true)
+    }
+
+    func testIssue200ProofLandscape() {
+        proofBoxUnderKeyboard(landscape: true)
+    }
+
+    func testIssue200ProofLargeTextBaseline() {
+        traceArguments = ["-PRHubIssue200AnimatedKeyboardReveal"]
+        proofBoxUnderKeyboard(landscape: false)
+    }
+
+    func testIssue200ProofLargeText() {
+        proofBoxUnderKeyboard(landscape: false)
+    }
+
+    private func proofBoxUnderKeyboard(landscape: Bool) {
+        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
+        var arguments = ["-PRHubPaired", "-prhubAlertsDeclined", "YES", "-PRHubTraceIdle"] + traceArguments
+        if !landscape {
+            arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
+        }
+        app.launch(arguments, appearance: .light)
+        app.openPR("Show a retry button when checkout fails")
+        let request = app.buttons["pr-review-request-changes"]
+        let send = app.buttons["inline-composer-send"]
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(request.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.reveal(request))
+        app.waitForStill(request)
+        // Bring the row low on the screen, so the box opens where the keyboard will be.
+        let window = app.windows.firstMatch.frame
+        let lift = window.height * 0.78 - request.frame.midY
+        if lift > 8 {
+            let start = app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+            start.press(forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: lift)),
+                        withVelocity: .slow, thenHoldForDuration: 0.5)
+            app.waitForStill(request)
+        }
+        print("Issue 200 proof row before tap", request.frame, "window", window)
+        Thread.sleep(forTimeInterval: 1)
+        request.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        print("Issue 200 proof send at keyboard", send.frame, "keyboard", keyboard.frame)
+        app.waitForStill(send)
+        print("Issue 200 proof send settled", send.frame, "keyboard", keyboard.frame)
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY + 1)
+    }
+
     func testIssue200PasteAfterWord() {
         let field = openReview(largeText: false, inDiff: false)
         defer { UIPasteboard.general.string = nil }
