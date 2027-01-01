@@ -2,6 +2,12 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
+/// Trace only (jai/prhub#200): the app's idle probe records these.
+@MainActor var issue200RevealCount = 0
+func issue200Trace(_ event: String) {
+    NotificationCenter.default.post(name: Notification.Name("PRHubIssue200Trace"), object: event)
+}
+
 /// Title and labels at the top, then the way into the diff and the review buttons, above the fold on a phone; under them
 /// the PR at a glance, its status, the description and every comment, newest first unless the conversation's toggle says
 /// oldest.
@@ -64,6 +70,7 @@ struct PRDescriptionView: View {
             #if os(iOS)
                 // The keyboard's arrival is what covers a box that has just opened, Post and all.
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    issue200Trace("reveal from keyboardDidShow")
                     reveal(in: proxy)
                 }
             #endif
@@ -78,6 +85,7 @@ struct PRDescriptionView: View {
                 .onChange(of: boxHeight) { previous, height in
                     guard height > 0 else { return }
                     let grew = previous > 0 && height > previous
+                    issue200Trace("reveal from boxHeight \(previous) -> \(height)")
                     Task { @MainActor in reveal(in: proxy, grew: grew) }
                 }
         }
@@ -108,7 +116,10 @@ struct PRDescriptionView: View {
 
     /// The whole of the box that is open, its buttons included, above the keyboard.
     private func reveal(in proxy: ScrollViewProxy, grew: Bool = false) {
-        withAnimation(AppMotion.fold) {
+        issue200RevealCount += 1
+        let number = issue200RevealCount
+        issue200Trace("reveal \(number) start grew=\(grew) action=\(action != nil)")
+        withAnimation(AppMotion.fold, completionCriteria: .logicallyComplete) {
             if action != nil {
                 // Aligning to the bottom before the keyboard arrives can scroll away from the
                 // review, then back again. Only move far enough to expose the whole box.
@@ -121,6 +132,8 @@ struct PRDescriptionView: View {
             } else if session.openText(for: .description).wrappedValue != nil {
                 proxy.scrollTo(Self.descriptionEditor, anchor: .bottom)
             }
+        } completion: {
+            issue200Trace("reveal \(number) done")
         }
     }
 
@@ -177,7 +190,10 @@ struct PRDescriptionView: View {
             .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg)
             .padding(.vertical, compactViewport.isShortVertical ? Space.sm : Space.lg)
         }
-        .onReviewViewportChange { reviewViewport = $0 }
+        .onReviewViewportChange {
+            issue200Trace("viewport \(reviewViewport) -> \($0)")
+            reviewViewport = $0
+        }
         #if os(iOS)
             .scrollPosition($scrollPosition)
             .onScrollGeometryChange(for: CGFloat.self) { @Sendable geometry in

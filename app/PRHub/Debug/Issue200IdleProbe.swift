@@ -16,6 +16,7 @@
             private var history: [String] = []
             private var sampling: Task<Void, Never>?
             private var observers: [NSObjectProtocol] = []
+            private var lastShape: [String] = []
 
             override var accessibilityValue: String? {
                 get { history.joined(separator: "\n") }
@@ -50,17 +51,23 @@
                         }
                     })
                 }
+                observers.append(NotificationCenter.default.addObserver(
+                    forName: Notification.Name("PRHubIssue200Trace"), object: nil, queue: .main
+                ) { [weak self] note in
+                    let event = note.object as? String ?? "-"
+                    MainActor.assumeIsolated { self?.record("app " + event) }
+                })
                 sampling = Task { [weak self] in
                     while !Task.isCancelled {
                         self?.sample()
-                        try? await Task.sleep(for: .seconds(1))
+                        try? await Task.sleep(for: .milliseconds(250))
                     }
                 }
             }
 
             private func record(_ line: String) {
                 history.append(String(format: "%.2f ", ProcessInfo.processInfo.systemUptime) + line)
-                if history.count > 80 { history.removeFirst(history.count - 80) }
+                if history.count > 400 { history.removeFirst(history.count - 400) }
             }
 
             private func sample() {
@@ -83,8 +90,10 @@
                 for window in scene.windows {
                     visit(window.layer, owner: String(describing: type(of: window)))
                 }
-                let responder = scene.windows.first(where: \.isKeyWindow).map { String(describing: type(of: $0)) } ?? "-"
-                record("\(lines.count) animated layers, key window \(responder), now \(CACurrentMediaTime())"
+                let shape = lines.map { $0.replacingOccurrences(of: #"begin=[0-9.]+"#, with: "", options: .regularExpression) }
+                guard shape != lastShape else { return }
+                lastShape = shape
+                record("\(lines.count) animated layers, now \(CACurrentMediaTime())"
                     + (lines.isEmpty ? "" : "\n" + lines.joined(separator: "\n")))
             }
         }
