@@ -5,6 +5,7 @@ import SwiftUI
 
 extension PRKeyLines {
     /// v5: an answer that includes the title and description's AI slop check.
+    /// Additive fields (severity, suggestedFix, alternative, proof, tests) need no bump: old answers lack them and decode fine.
     static func cacheKey(for ref: PullRequestRef, head: String, context: Int) -> InboxKey {
         InboxKey("key-lines-v5-\(ref.repo)/\(ref.number)/\(head)/\(context)")
     }
@@ -61,6 +62,30 @@ public struct PRKeyLines: Decodable, Sendable {
         public let side: String
         public let kind: String
         public let why: String
+        /// `blocker`, `should_fix`, `nit`, or `by_design`; nil on older answers.
+        public let severity: String?
+        /// One sentence: what to do about it; nil on older answers.
+        public let suggestedFix: String?
+        /// Decision kind only: the simpler or more standard approach; nil on older answers or non-decision items.
+        public let alternative: String?
+        /// Decision kind only: why the PR chose its path instead; nil on older answers or non-decision items.
+        public let alternativeWhy: String?
+
+        public init(
+            path: String, line: Int, side: String, kind: String, why: String,
+            severity: String? = nil, suggestedFix: String? = nil,
+            alternative: String? = nil, alternativeWhy: String? = nil
+        ) {
+            self.path = path
+            self.line = line
+            self.side = side
+            self.kind = kind
+            self.why = why
+            self.severity = severity
+            self.suggestedFix = suggestedFix
+            self.alternative = alternative
+            self.alternativeWhy = alternativeWhy
+        }
 
         public var id: String {
             "\(path):\(side):\(line)"
@@ -262,12 +287,17 @@ struct PRKeyLineRow: View {
                     isReviewed: isReviewed, toggle: { setReviewed(!isReviewed) },
                     identifier: "key-line-reviewed-\(item.id)"
                 )
-                StatusChip(text: item.kindTitle, tint: item.kindTint)
-                    .opacity(words)
-                    .frame(maxWidth: .infinity, minHeight: PRStyle.rowHeight, alignment: .leading)
-                    .contentShape(.rect)
-                    .onTapGesture(perform: show)
-                    .accessibilityHidden(true)
+                HStack(spacing: Space.xs) {
+                    StatusChip(text: item.kindTitle, tint: item.kindTint)
+                    if let title = item.severityTitle {
+                        StatusChip(text: title, tint: item.severityTint)
+                    }
+                }
+                .opacity(words)
+                .frame(maxWidth: .infinity, minHeight: PRStyle.rowHeight, alignment: .leading)
+                .contentShape(.rect)
+                .onTapGesture(perform: show)
+                .accessibilityHidden(true)
                 if !textSize.isAccessibilitySize {
                     controls
                 }
@@ -300,7 +330,7 @@ struct PRKeyLineRow: View {
             }
             .buttonStyle(.plain)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(item.kindTitle), \(item.path):\(item.line), \(item.why)")
+            .accessibilityLabel("\(item.kindTitle)\(item.severityTitle.map { ", \($0)" } ?? ""), \(item.path):\(item.line), \(item.why)")
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityIdentifier("key-line-\(item.id)")
             .contextMenu {
@@ -487,6 +517,26 @@ extension PRKeyLines.Item {
     var kindTint: Color {
         kind == "risk" ? .toneBad : .secondary
     }
+
+    var severityTitle: String? {
+        switch severity {
+        case "blocker": "Blocker"
+        case "should_fix": "Should fix"
+        case "nit": "Nit"
+        case "by_design": "By design"
+        default: nil
+        }
+    }
+
+    var severityTint: Color {
+        switch severity {
+        case "blocker": .toneBad
+        case "should_fix": .toneWaiting
+        case "nit": .secondary
+        case "by_design": .inkQuiet
+        default: .secondary
+        }
+    }
 }
 
 /// A key line's tick: checked off as reviewed, or not yet. The circle a file's viewed mark is (`PRCheckCircle`), a
@@ -528,7 +578,12 @@ struct PRKeyLineNote: View {
         let added = actions.keyLineDraft.isAdded(item)
         VStack(alignment: .leading, spacing: Space.sm) {
             HStack(spacing: 0) {
-                StatusChip(text: item.kindTitle, tint: item.kindTint)
+                HStack(spacing: Space.xs) {
+                    StatusChip(text: item.kindTitle, tint: item.kindTint)
+                    if let title = item.severityTitle {
+                        StatusChip(text: title, tint: item.severityTint)
+                    }
+                }
                 Spacer(minLength: 0)
                 top("Copy", icon: .copy, id: "key-line-note-copy") { Pasteboard.copy(item.why) }
                 top("Close", icon: .close, id: "key-line-note-close", action: actions.closeNote)
@@ -543,6 +598,44 @@ struct PRKeyLineNote: View {
                 }
                 .textSelection(.enabled)
                 .accessibilityIdentifier("key-line-note")
+            if let fix = item.suggestedFix, !fix.isEmpty {
+                let fixTint: Color = switch item.severity {
+                case "by_design", "nit": .inkQuiet
+                default: .toneWaiting
+                }
+                Label {
+                    Text(fix).foregroundStyle(Color.inkQuiet)
+                } icon: {
+                    Text("Fix:").font(.appCaption2.weight(.semibold)).foregroundStyle(fixTint)
+                }
+                .labelStyle(.iconText)
+                .font(.appCaption)
+                .opacity(style.bodyOpacity)
+                .accessibilityLabel("Suggested fix: \(fix)")
+                .accessibilityIdentifier("key-line-note-fix")
+            }
+            if let alt = item.alternative, !alt.isEmpty {
+                let altText = alt.lowercased() == "none" ? "No simpler alternative found" : alt
+                VStack(alignment: .leading, spacing: Space.xs) {
+                    Label {
+                        Text(altText)
+                            .foregroundStyle(Color.inkQuiet)
+                    } icon: {
+                        Text("Alternative:").font(.appCaption2.weight(.semibold)).foregroundStyle(Color.secondary)
+                    }
+                    .labelStyle(.iconText)
+                    .font(.appCaption)
+                    if let why = item.alternativeWhy, !why.isEmpty {
+                        Text(why)
+                            .font(.appCaption)
+                            .foregroundStyle(Color.inkQuiet)
+                    }
+                }
+                .opacity(style.bodyOpacity)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Alternative: \(altText)\(item.alternativeWhy.map { $0.isEmpty ? "" : ". \($0)" } ?? "")")
+                .accessibilityIdentifier("key-line-note-alternative")
+            }
             // Their words while all fit; then Explain's icon with the others' words; in the largest text their icons
             // alone, words as their labels: there the words broke a few letters to a line ("Ex- plai n", CI's picture,
             // 2026-11-14), and one over the other ran the note down under the stepper.

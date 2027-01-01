@@ -47,6 +47,29 @@ public extension PRKeyLines {
             public let tells: [String]
         }
 
+        /// Does this PR do what it set out to, with evidence from the diff.
+        public struct Proof: Decodable, Sendable {
+            public let holds: Bool
+            public let evidence: String?
+        }
+
+        /// Are the tests real: do they exercise the change, mirror the code, or are they missing.
+        public struct TestQuality: Decodable, Sendable {
+            /// `real`, `mirror`, `missing`, or `not_applicable`.
+            public let quality: String
+            public let evidence: String?
+
+            var title: String? {
+                switch quality {
+                case "real": "Tests exercise the change"
+                case "mirror": "Tests mirror the implementation"
+                case "missing": "Tests missing"
+                case "not_applicable": "Tests not applicable"
+                default: nil
+                }
+            }
+        }
+
         /// `low`, `medium` or `high`.
         public let risk: String
         public let riskWhy: String
@@ -57,6 +80,10 @@ public extension PRKeyLines {
         public let requirements: Requirements?
         /// None on an answer made before the check existed.
         public let slop: Slop?
+        /// None on an answer made before the proof check existed.
+        public let proof: Proof?
+        /// None on an answer made before the test quality check existed.
+        public let tests: TestQuality?
 
         /// The description reads as AI slop: the page's red AI trash chip.
         public var isSlop: Bool {
@@ -131,6 +158,7 @@ struct PRKeyLinesSummaryCard: View {
                 )
             }
             if let summary {
+                proofAndTests(summary)
                 writingAndPoints(summary)
             } else if let pageReview {
                 sectionStatus(
@@ -184,6 +212,31 @@ struct PRKeyLinesSummaryCard: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("key-lines-summary-bug-\(bug.id)")
+            }
+        }
+    }
+
+    @ViewBuilder private func proofAndTests(_ summary: PRKeyLines.Summary) -> some View {
+        if let proof = summary.proof {
+            part(
+                proof.holds ? "Proof holds" : "Proof gaps",
+                icon: proof.holds ? .proofHolds : .proofFails,
+                tone: proof.holds ? .toneGood : .toneBad,
+                id: "key-lines-summary-proof"
+            ) {
+                if let evidence = proof.evidence, !evidence.isEmpty {
+                    line { Text(evidence).foregroundStyle(Color.inkQuiet) }
+                }
+            }
+        }
+        if let tests = summary.tests, let title = tests.title {
+            part(
+                title, icon: testsIcon(tests.quality), tone: testsTone(tests.quality),
+                id: "key-lines-summary-tests"
+            ) {
+                if let evidence = tests.evidence, !evidence.isEmpty {
+                    line { Text(evidence).foregroundStyle(Color.inkQuiet) }
+                }
             }
         }
     }
@@ -277,6 +330,26 @@ struct PRKeyLinesSummaryCard: View {
         case "high": .toneBad
         case "medium": .toneWaiting
         default: .toneGood
+        }
+    }
+
+    private func testsIcon(_ quality: String) -> AppIcon {
+        switch quality {
+        case "real": .testsReal
+        case "mirror": .testsMirror
+        case "missing": .testsMissing
+        case "not_applicable": .testsNotApplicable
+        default: .testsReal
+        }
+    }
+
+    private func testsTone(_ quality: String) -> Color {
+        switch quality {
+        case "real": .toneGood
+        case "mirror": .toneWaiting
+        case "missing": .toneBad
+        case "not_applicable": .inkQuiet
+        default: .inkQuiet
         }
     }
 

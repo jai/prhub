@@ -301,6 +301,7 @@ export class PrIndex extends DurableObject<Env> {
     addMissingColumns(this.sql);
     // Key lines answers moved to `key-lines-v5` (the AI slop check reads only the author's words, not the AI trace):
     // every PR's are made again, at the queue's pace.
+    // Additive fields (severity, suggestedFix, alternative, proof, tests) need no bump.
     if (this.meta("key_lines_version") < KEY_LINES_VERSION) {
       this.sql.exec(
         "UPDATE pull_requests SET key_lines_queued = NULL, key_lines_ready = NULL, key_lines_tried_at = NULL",

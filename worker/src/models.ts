@@ -432,6 +432,7 @@ export function aiKey(job: AiJob): string {
   }
   // v5: key lines with the PR's summary, its ticket's requirements and whether its description reads as AI slop, judged on
   // the author's words without the checklist or the AI trace; answers kept before it are made again when next asked for.
+  // Additive fields (severity, suggestedFix, alternative, proof, tests) need no bump.
   const name = kind === "key_lines" ? `key-lines-v5-${job.context}` : "rewrite";
   return `ai/${repo}/${number}/${head}/${name}${model}.json`;
 }

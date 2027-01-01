@@ -222,9 +222,12 @@ extension PRSampleSet {
 
     private static let checkoutKeyLines = """
     {"items": [{"path": "src/checkout/CheckoutError.tsx", "line": 9, "side": "RIGHT", "kind": "risk",
-                "why": "If retryPayment throws, retrying stays true and the button stays disabled."},
+                "why": "If retryPayment throws, retrying stays true and the button stays disabled.",
+                "severity": "blocker", "suggestedFix": "Wrap retryPayment in try-catch and reset retrying on failure."},
                {"path": "src/checkout/payments.ts", "line": 12, "side": "RIGHT", "kind": "decision",
-                "why": "The retry relies on the server ignoring a second payment. Is that guaranteed?"}],
+                "why": "The retry relies on the server ignoring a second payment. Is that guaranteed?",
+                "severity": "should_fix", "suggestedFix": "Add an idempotency key to the retry request.",
+                "alternative": "Use the Payments SDK built-in retry", "alternativeWhy": "The PR rolls its own retry instead of the SDK method."}],
      "summary": {"risk": "medium", "riskWhy": "A retry can pay twice if the server doesn't ignore repeats.",
                  "points": ["Adds a Retry button when a payment fails", "Retries through a new retryPayment call",
                             "Disables the button while a retry runs"],
@@ -232,7 +235,9 @@ extension PRSampleSet {
                            "why": "A thrown retry leaves the button disabled for good."}],
                  "requirements": {"state": "mismatch", "tickets": ["WEB-31"],
                                   "gaps": ["No limit on how many times a payment can be retried"]},
-                 "slop": {"isSlop": true, "tells": ["Hype words: robust, seamless", "Lists each file it touched"]}},
+                 "slop": {"isSlop": true, "tells": ["Hype words: robust, seamless", "Lists each file it touched"]},
+                 "proof": {"holds": false, "evidence": "The diff adds retryPayment but does not guard against a thrown error."},
+                 "tests": {"quality": "missing", "evidence": "No test file changed in this PR."}},
      "context": 100, "leftOut": []}
     """
 

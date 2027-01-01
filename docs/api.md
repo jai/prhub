@@ -640,8 +640,24 @@ so answers made then are still served. An answer made before then has no `model`
 
 A key lines answer also has `summary`: `risk` (`low`, `medium`, `high`), `riskWhy` (one sentence), `points` (3 to 5
 bullets: what the PR does), `bugs` (`{path, line, side, why}`, each at a line the diff shows; empty when none was
-found), `requirements` and `slop`. Answers are kept under `key-lines-v5-<context>`: one made before the slop check
-left out the AI trace is made again when next asked for.
+found), `requirements`, `slop`, `proof` and `tests`. Answers are kept under `key-lines-v5-<context>`: one made before
+the slop check left out the AI trace is made again when next asked for.
+
+**Key line items.** Each item in `items` has `path`, `line`, `side`, `kind` (`decision`, `risk`, `logic`) and `why`.
+It also has `severity` (`blocker`, `should_fix`, `nit`, `by_design`; absent when the model gave no known value) and
+`suggestedFix` (one-line fix suggestion; absent when the model gave no known value).
+Decision items may have `alternative` (the simpler or more standard approach the author chose over; `"none"` when no
+simpler alternative exists) and `alternativeWhy` (why the PR took its path instead). Items without these fields
+were cached before the field existed.
+
+**Proof.** `proof` is `{holds, evidence}`: whether the change does what its description says. `holds` is `true` when
+it does, `false` when it has a gap. `evidence` is one sentence naming what the model checked. Absent on answers cached
+before the field existed.
+
+**Tests.** `tests` is `{quality, evidence}`: whether the PR's tests are real. `quality` is `real` (tests exercise
+actual behaviour), `mirror` (tests duplicate the implementation), `missing` (should have tests but doesn't) or
+`not_applicable` (no tests needed). `evidence` is one sentence. Absent on answers cached before the field existed,
+or when the model's quality was not one of these.
 
 **AI slop.** `slop` is `{isSlop, tells}`: whether the PR's title and description read as unedited AI writing (hype
 words, "This PR ..." openers, file-by-file boilerplate, emoji headings, em-dash chains). The model reads only the author's part of

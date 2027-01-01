@@ -44,6 +44,8 @@ import {
   type KeyLine,
   parseDiff,
   replaceDescription,
+  SEVERITIES,
+  type Severity,
   writtenDescription,
 } from "./key-lines.ts";
 import { askBudgetOf, limitsOf } from "./limits.ts";
@@ -64,14 +66,28 @@ const LineNote = {
 };
 
 const KeyLineItems = z.array(
-  z.object({ ...LineNote, kind: z.enum(["decision", "risk", "logic"]) }),
+  z.object({
+    ...LineNote,
+    kind: z.enum(["decision", "risk", "logic"]),
+    severity: z.enum(SEVERITIES).catch(undefined as unknown as Severity),
+    suggestedFix: z.string(),
+    alternative: z.string().optional(),
+    alternativeWhy: z.string().optional(),
+  }),
 );
+const TEST_QUALITIES = ["real", "mirror", "missing", "not_applicable"] as const;
+type TestQualityValue = (typeof TEST_QUALITIES)[number];
 const SummaryAnswer = z.object({
   risk: z.enum(["low", "medium", "high"]),
   riskWhy: z.string(),
   points: z.array(z.string()),
   bugs: z.array(z.object(LineNote)),
   slop: z.object({ isSlop: z.boolean(), tells: z.array(z.string()) }),
+  proof: z.object({ holds: z.boolean(), evidence: z.string() }),
+  tests: z.object({
+    quality: z.enum(TEST_QUALITIES).catch(undefined as unknown as TestQualityValue),
+    evidence: z.string(),
+  }),
 });
 const RequirementsAnswer = z.object({ fits: z.boolean(), gaps: z.array(z.string()) });
 
@@ -318,6 +334,18 @@ export interface Requirements {
   gaps: string[];
 }
 
+/** Does this PR do what it set out to, with evidence from the diff. */
+export interface Proof {
+  holds: boolean;
+  evidence: string;
+}
+
+/** Are the tests real: do they exercise the change, mirror the code, or are they missing. */
+export interface TestQuality {
+  quality: "real" | "mirror" | "missing" | "not_applicable";
+  evidence: string;
+}
+
 /**
  * The PR at a glance: what it does, how risky it is and why, the bugs found, each at its line, whether it meets its
  * ticket, and whether its description reads as AI slop. No `requirements` when the PR names no ticket Linear has, or Linear could not be asked.
@@ -329,6 +357,8 @@ export interface PrSummary {
   bugs: Omit<KeyLine, "kind">[];
   requirements?: Requirements;
   slop: Slop;
+  proof?: Proof;
+  tests?: TestQuality;
 }
 
 /** Whether the PR's title and description read as unedited AI writing, and the tells seen (none when they don't). */
@@ -374,6 +404,10 @@ export function summaryOf(
       isSlop: summary.slop.isSlop,
       tells: summary.slop.isSlop ? bullets(summary.slop.tells, 4) : [],
     },
+    proof: { holds: summary.proof.holds, evidence: summary.proof.evidence.trim() },
+    ...(summary.tests.quality
+      ? { tests: { quality: summary.tests.quality, evidence: summary.tests.evidence.trim() } }
+      : {}),
   };
   if (tickets.keys.length > 1) {
     return { ...kept, requirements: { state: "multiple", tickets: tickets.keys, gaps: [] } };
@@ -466,7 +500,19 @@ export async function generateKeyLines(
     { feature: "key_lines" },
   );
   return {
-    items: keepReal(answer.items, files),
+    items: keepReal(answer.items, files).map((item) => {
+      const fix = item.suggestedFix?.trim();
+      const isDecision = item.kind === "decision";
+      const alt = isDecision ? item.alternative?.trim() : undefined;
+      const normalizedAlt = alt && /^none\.?$/i.test(alt) ? "none" : alt || undefined;
+      return {
+        ...item,
+        severity: item.severity || undefined,
+        suggestedFix: fix || undefined,
+        alternative: normalizedAlt,
+        alternativeWhy: isDecision ? item.alternativeWhy?.trim() || undefined : undefined,
+      };
+    }),
     summary: summaryOf(answer.summary, files, tickets),
     context,
     leftOut,

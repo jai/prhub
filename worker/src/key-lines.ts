@@ -12,12 +12,21 @@ export interface DiffFile {
   ranges: [number, number][];
 }
 
+export const SEVERITIES = ["blocker", "should_fix", "nit", "by_design"] as const;
+export type Severity = (typeof SEVERITIES)[number];
+
 export interface KeyLine {
   path: string;
   line: number;
   side: Side;
   kind: "decision" | "risk" | "logic";
   why: string;
+  severity?: Severity;
+  suggestedFix?: string;
+  /** Decision kind only: the simpler or more standard approach the author chose over. */
+  alternative?: string;
+  /** Decision kind only: why the PR took its path instead of the alternative. */
+  alternativeWhy?: string;
 }
 
 /** Past this many characters of input, about 200,000 tokens, the rest of the files are named as left out. */

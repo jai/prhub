@@ -76,6 +76,14 @@ function render(review: KeyLines, lines: Map<string, string> | null, keyLines: n
     summary.slop.isSlop ? "Reads as AI slop: yes." : "Reads as AI slop: no.",
     ...summary.slop.tells.map((tell) => `- ${short(tell, NOTE_KEPT)}`),
   );
+  if (summary.proof) {
+    out.push(
+      `Proof: ${summary.proof.holds ? "holds" : "gaps"}. ${short(summary.proof.evidence, NOTE_KEPT)}`,
+    );
+  }
+  if (summary.tests) {
+    out.push(`Tests: ${summary.tests.quality}. ${short(summary.tests.evidence, NOTE_KEPT)}`);
+  }
   if (summary.points.length > 0) {
     out.push("What this does:", ...summary.points.map((point) => `- ${short(point, NOTE_KEPT)}`));
   }
@@ -83,7 +91,10 @@ function render(review: KeyLines, lines: Map<string, string> | null, keyLines: n
   if (items.length > 0) {
     out.push(
       `Key lines (${items.length}${items.length < review.items.length ? ` of ${review.items.length}` : ""}):`,
-      ...items.map((item) => noted(item, lines, `[${item.kind}] `)),
+      ...items.map(
+        (item) =>
+          `${noted(item, lines, `[${item.kind}${item.severity ? `/${item.severity}` : ""}] `)}${item.suggestedFix ? `\n  Fix: ${short(item.suggestedFix, NOTE_KEPT)}` : ""}`,
+      ),
     );
   }
   if (review.leftOut.length > 0) {
