@@ -35,6 +35,8 @@
         var proposedTopInset: CGFloat = 0
         /// With the bars gone the pinned header's fill reaches up through the status bar (`reachHeaders`).
         var headerReachesTop = false
+        /// The key lines strip, pinned above the file header (`update(strip:)`).
+        let pinnedStrip = DiffPinnedStrip()
         /// Wrapped rows' heights, by line and piece, at `wrapWidth`: measured once each.
         private var wrapHeights: [WrapKey: CGFloat] = [:]
         private var wrapWidth: CGFloat = 0
@@ -304,7 +306,8 @@
             for case let header as DiffFileHeader in table.subviews {
                 header.pin(toVisibleWidth: bounds.width, offsetX: contentOffset.x)
             }
-            // Also what a resized window or its controls moving changes.
+            // Also what a resized window or its controls moving changes, and the strip's height at this width.
+            measureStrip()
             applyTopInset()
             for cell in table.visibleCells where cell.reuseIdentifier == Self.hostedIdentifier {
                 pinToScreen(cell)

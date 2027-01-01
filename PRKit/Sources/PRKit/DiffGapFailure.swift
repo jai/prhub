@@ -46,4 +46,11 @@ enum DiffLineNames {
         let name = line.isOutsideDiff ? "diff-hidden-line-\(line.file)-\(line.newLine)" : "diff-line-\(index)"
         return piece == 0 ? name : "\(name)-piece-\(piece)"
     }
+
+    /// What VoiceOver adds after a line's words: "key line" on each key line, and "selected" on the one whose note is
+    /// open. Nil on any other line.
+    static func value(isKeyLine: Bool, isSelected: Bool) -> String? {
+        let words = [isKeyLine ? "key line" : nil, isSelected ? "selected" : nil].compactMap(\.self)
+        return words.isEmpty ? nil : words.joined(separator: ", ")
+    }
 }
