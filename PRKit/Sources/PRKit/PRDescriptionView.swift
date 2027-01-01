@@ -62,9 +62,12 @@ struct PRDescriptionView: View {
                     withAnimation(AppMotion.fold) { proxy.scrollTo(Self.pendingList, anchor: .top) }
                 }
             #if os(iOS)
-                // The keyboard's arrival is what covers a box that has just opened, Post and all.
+                // The keyboard's arrival is what covers a box that has just opened, Post and all. The keyboard has
+                // already moved the page, so the rest happens at once: a hardware key on an iPad swaps the keyboard
+                // for its bar and back several times a second, and an animated scroll here overlapped the next
+                // change. The app then never went idle again (jai/prhub#200).
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
-                    reveal(in: proxy)
+                    reveal(in: proxy, animated: false)
                 }
             #endif
                 // The next opening must be measured even when it has the same height and no keyboard.
@@ -107,8 +110,10 @@ struct PRDescriptionView: View {
     }
 
     /// The whole of the box that is open, its buttons included, above the keyboard.
-    private func reveal(in proxy: ScrollViewProxy, grew: Bool = false) {
-        withAnimation(AppMotion.fold) {
+    private func reveal(in proxy: ScrollViewProxy, grew: Bool = false, animated: Bool = true) {
+        var transaction = Transaction(animation: animated ? AppMotion.fold : nil)
+        transaction.disablesAnimations = !animated
+        withTransaction(transaction) {
             if action != nil {
                 // Aligning to the bottom before the keyboard arrives can scroll away from the
                 // review, then back again. Only move far enough to expose the whole box.
