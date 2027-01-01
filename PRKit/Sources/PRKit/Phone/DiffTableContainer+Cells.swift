@@ -4,6 +4,35 @@
     import SwiftUI
     import UIKit
 
+    /// Where pinned content sits over the code: the top inset, the file header under it, and whether the header's fill
+    /// reaches up through that inset (the bars gone). A strip pinned under the header starts at `belowHeader`.
+    struct DiffPinnedLayout: Equatable {
+        let topInset: CGFloat
+        let headerHeight: CGFloat
+        let reachesTop: Bool
+
+        var belowHeader: CGFloat {
+            topInset + headerHeight
+        }
+
+        /// How far above the pinned header its fill reaches.
+        var reach: CGFloat {
+            reachesTop ? topInset : 0
+        }
+    }
+
+    extension DiffTableContainer {
+        /// Debug builds: `-PRHubNoReservedRegions` takes the path for systems without reserved regions, to check it on a
+        /// newer Simulator.
+        static let ignoresReservedRegions: Bool = {
+            #if DEBUG
+                ProcessInfo.processInfo.arguments.contains("-PRHubNoReservedRegions")
+            #else
+                false
+            #endif
+        }()
+    }
+
     extension DiffTableContainer {
         /// A line of code, or one piece of a long one where lines wrap: the line's numbers are beside its first.
         func lineCell(_ index: Int, piece: Int = 0, at indexPath: IndexPath) -> UITableViewCell {
@@ -158,8 +187,9 @@
         /// Drawn by the header itself, it sits under the same scroll edge effect as the header (jai/prhub#212).
         func reachHeaders() {
             let pinnedY = table.contentOffset.y + table.contentInset.top
+            let reach = pinnedLayout.reach
             for case let header as DiffFileHeader in table.subviews {
-                header.setReach(headerReachesTop && header.frame.minY <= pinnedY + 0.5 ? topInset : 0)
+                header.setReach(header.frame.minY <= pinnedY + 0.5 ? reach : 0)
             }
         }
 
@@ -235,11 +265,41 @@
 
         /// With the bars gone only the status bar is above the diff, and the window knows how tall it is, read now. SwiftUI's
         /// safe area can still hold the room of a hidden bar: a right-handed iPad's split view keeps the tab pill's
-        /// (jai/prhub#212).
+        /// (jai/prhub#212). An iPad window's controls sit in neither, over the pinned header's path: it goes below them, and
+        /// its reach fills up to the window's top edge behind them.
         func applyTopInset() {
             let windowTop = window?.safeAreaInsets.top ?? proposedTopInset
-            update(topInset: headerReachesTop ? min(proposedTopInset, windowTop) : proposedTopInset)
+            let top = headerReachesTop ? max(min(proposedTopInset, windowTop), windowControlsBottom()) : proposedTopInset
+            update(topInset: top)
             reachHeaders()
+        }
+
+        /// Where pinned content sits over the code, for anything pinned with the file header (`DiffPinnedLayout`).
+        var pinnedLayout: DiffPinnedLayout {
+            DiffPinnedLayout(topInset: topInset, headerHeight: metrics.fileHeaderHeight, reachesTop: headerReachesTop)
+        }
+
+        /// How far down, from the diff's top, a window's controls cover a header pinned under the safe area; 0 with none.
+        private func windowControlsBottom() -> CGFloat {
+            guard let window else {
+                return 0
+            }
+            let band = CGRect(
+                x: bounds.minX, y: bounds.minY, width: bounds.width, height: window.safeAreaInsets.top + metrics.fileHeaderHeight
+            )
+            if #available(iOS 27.1, *), !Self.ignoresReservedRegions {
+                let covering = reservedRegions(kind: .occlusion).filter { $0.frame.intersects(band) }
+                return covering.map { $0.frame.maxY - bounds.minY }.max() ?? 0
+            }
+            // Before iOS 27.1 nothing reports the controls themselves: a window smaller than its screen has them in its top
+            // leading corner, which the diff holds when it starts there, and its safe area adapted to that corner clears them.
+            let origin = convert(bounds.origin, to: window)
+            guard let screen = window.windowScene?.screen, window.bounds.size != screen.bounds.size,
+                  origin.y < 1, origin.x < 1
+            else {
+                return 0
+            }
+            return window.edgeInsets(for: .safeArea(cornerAdaptation: .vertical)).top
         }
 
         /// Soon, not now: a scroll or a fold can come while SwiftUI is updating the table, and the screen holds the bars.
