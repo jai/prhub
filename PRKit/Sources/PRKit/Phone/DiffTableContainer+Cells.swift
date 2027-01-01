@@ -154,14 +154,6 @@
             reachHeaders()
         }
 
-        func update(headerReachesTop next: Bool) {
-            guard next != headerReachesTop else {
-                return
-            }
-            headerReachesTop = next
-            reachHeaders()
-        }
-
         /// The pinned header, and one the next is pushing out, fill the status bar above them while the bars are gone.
         /// Drawn by the header itself, it sits under the same scroll edge effect as the header (jai/prhub#212).
         func reachHeaders() {
@@ -229,14 +221,19 @@
             }
         }
 
-        /// With the bars gone only the status bar is above the diff, and the window knows how tall it is. SwiftUI's safe area
-        /// can still hold the room of a hidden bar: a right-handed iPad's split view keeps the tab pill's (jai/prhub#212).
-        func reportWindowTopInset() {
-            guard let top = window?.safeAreaInsets.top, top != reportedWindowTopInset else {
-                return
-            }
-            reportedWindowTopInset = top
-            DispatchQueue.main.async { [onWindowTopInset] in onWindowTopInset(top) }
+        func update(proposedTopInset next: CGFloat, headerReachesTop reaches: Bool) {
+            proposedTopInset = next
+            headerReachesTop = reaches
+            applyTopInset()
+        }
+
+        /// With the bars gone only the status bar is above the diff, and the window knows how tall it is, read now. SwiftUI's
+        /// safe area can still hold the room of a hidden bar: a right-handed iPad's split view keeps the tab pill's
+        /// (jai/prhub#212).
+        func applyTopInset() {
+            let windowTop = window?.safeAreaInsets.top ?? proposedTopInset
+            update(topInset: headerReachesTop ? min(proposedTopInset, windowTop) : proposedTopInset)
+            reachHeaders()
         }
 
         /// Soon, not now: a scroll or a fold can come while SwiftUI is updating the table, and the screen holds the bars.

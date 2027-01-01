@@ -259,7 +259,7 @@
             }
             contentView.addSubview(reach)
             contentView.addSubview(bar)
-            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped)))
+            addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapped(_:))))
             addInteraction(UIContextMenuInteraction(delegate: self))
             pathRoom.isAccessibilityElement = true
             pathRoom.accessibilityTraits = .button
@@ -410,7 +410,16 @@
             CATransaction.commit()
         }
 
-        @objc private func tapped() {
+        /// The reach covers code lines behind the clock: a touch there lands on the header, not on a line nobody sees.
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            super.point(inside: point, with: event) || (!reach.isHidden && reach.frame.contains(point))
+        }
+
+        @objc private func tapped(_ tap: UITapGestureRecognizer) {
+            // A tap behind the clock does nothing: the header folds only from itself.
+            guard bounds.contains(tap.location(in: self)) else {
+                return
+            }
             onTap()
         }
 
@@ -423,9 +432,9 @@
     /// diff leaves nothing out has no menu.
     extension DiffFileHeader: UIContextMenuInteractionDelegate {
         func contextMenuInteraction(
-            _: UIContextMenuInteraction, configurationForMenuAtLocation _: CGPoint
+            _: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
         ) -> UIContextMenuConfiguration? {
-            guard let file, let isOn = file.showsWhole else {
+            guard bounds.contains(location), let file, let isOn = file.showsWhole else {
                 return nil
             }
             return UIContextMenuConfiguration(actionProvider: { [weak self] _ in
@@ -495,7 +504,6 @@
         let composing: Int?
         let topInset: CGFloat
         var bottomInset: CGFloat = 0
-        var onWindowTopInset: (CGFloat) -> Void = { _ in }
         var headerReachesTop = false
         let font: DiffFont
         var lineNumbers: DiffLineNumbers = .standard
@@ -507,7 +515,6 @@
                 document: document, rows: rows, viewed: viewed, font: font, onContent: onContent, actions: actions
             )
             container.update(font: font, lineNumbers: lineNumbers)
-            container.onWindowTopInset = onWindowTopInset
             return container
         }
 
@@ -518,9 +525,7 @@
             uiView.update(font: font, lineNumbers: lineNumbers)
             uiView.update(document: document, rows: rows)
             uiView.update(viewed: viewed)
-            uiView.onWindowTopInset = onWindowTopInset
-            uiView.update(topInset: topInset)
-            uiView.update(headerReachesTop: headerReachesTop)
+            uiView.update(proposedTopInset: topInset, headerReachesTop: headerReachesTop)
             // Only the table extends under the home indicator. The controls stay in the safe area.
             let clearance = DiffStyle.controlsClearance + bottomInset
             if uiView.table.contentInset.bottom != clearance {

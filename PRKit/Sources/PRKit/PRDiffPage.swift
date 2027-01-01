@@ -14,8 +14,6 @@ struct PRDiffPage: View {
     @State private var reviewAction: PRReviewAction?
     @State private var containerWidth: CGFloat = 0
     @State private var reviewViewport: CGFloat = .greatestFiniteMagnitude
-    /// The window's top inset, the status bar alone, from the table (`topInset(in:)`).
-    @State private var windowTopInset: CGFloat?
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
@@ -163,15 +161,6 @@ struct PRDiffPage: View {
         session.barsHidden && showsFloatingControls
     }
 
-    /// The room above the code. With the bars gone it is the status bar alone, as the window gives it: a right-handed
-    /// iPad's split view keeps the hidden tab pill's 54 points in its safe area, an empty band (jai/prhub#212).
-    private func topInset(in proxy: GeometryProxy) -> CGFloat {
-        guard session.barsHidden, let windowTopInset else {
-            return proxy.safeAreaInsets.top
-        }
-        return min(proxy.safeAreaInsets.top, windowTopInset)
-    }
-
     private var diffTable: some View {
         GeometryReader { proxy in
             table(in: proxy)
@@ -181,7 +170,7 @@ struct PRDiffPage: View {
     private func table(in proxy: GeometryProxy) -> some View {
         let table = DiffTableView(
             document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
-            composing: session.composingLine, topInset: topInset(in: proxy), font: diffFont,
+            composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
             lineNumbers: diffLineNumbers, onContent: { session.timer.contentLaidOut() }, actions: actions
         )
         #if os(iOS)
@@ -189,19 +178,16 @@ struct PRDiffPage: View {
             phoneTable.bottomInset = extendsBelowBars ? proxy.safeAreaInsets.bottom : 0
             // Follows `barsHidden`, which the keyboard sets inside a transaction without animation.
             phoneTable.headerReachesTop = session.barsHidden
-            phoneTable.onWindowTopInset = { top in
-                if windowTopInset != top {
-                    windowTopInset = top
-                }
-            }
             return phoneTable
                 .overlay(alignment: .top) {
                     // The table runs behind the clock. Its inset keeps the pinned header below it. With the bars gone the
                     // pinned header's own fill reaches up behind the clock instead (jai/prhub#212).
                     Rectangle()
                         .fill(.bar)
-                        .frame(height: topInset(in: proxy))
+                        .frame(height: proxy.safeAreaInsets.top)
                         .opacity(session.barsHidden ? 0 : 1)
+                        // In step with the header's reach, which comes and goes at once.
+                        .transaction(value: session.barsHidden) { @Sendable transaction in transaction.animation = nil }
                         .allowsHitTesting(false)
                 }
                 .ignoresSafeArea(.container, edges: extendsBelowBars ? .bottom : [])

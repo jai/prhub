@@ -31,9 +31,8 @@
         var isKeyboardUp = false
         var isSettlingBars = false
         var hasPlacedTop = false
-        /// The window's top inset, the status bar alone, for the screen (`reportWindowTopInset`).
-        var onWindowTopInset: (CGFloat) -> Void = { _ in }
-        var reportedWindowTopInset: CGFloat?
+        /// The screen's top inset, before `applyTopInset` holds it to the window's with the bars gone.
+        var proposedTopInset: CGFloat = 0
         /// With the bars gone the pinned header's fill reaches up through the status bar (`reachHeaders`).
         var headerReachesTop = false
         /// Wrapped rows' heights, by line and piece, at `wrapWidth`: measured once each.
@@ -265,6 +264,13 @@
             if window != nil {
                 setBarsHidden(false)
             }
+            applyTopInset()
+        }
+
+        /// The window's safe area moved: a turn, the status bar, a scene resized.
+        override func safeAreaInsetsDidChange() {
+            super.safeAreaInsetsDidChange()
+            applyTopInset()
         }
 
         /// Runs on every sideways scroll too, which is what keeps the file headers on screen.
@@ -304,7 +310,6 @@
             for case let header as DiffFileHeader in table.subviews {
                 header.pin(toVisibleWidth: bounds.width, offsetX: contentOffset.x)
             }
-            reportWindowTopInset()
             reachHeaders()
             for cell in table.visibleCells where cell.reuseIdentifier == Self.hostedIdentifier {
                 pinToScreen(cell)
