@@ -4,6 +4,8 @@ import SwiftUI
 
 /// Trace only (jai/prhub#200): the app's idle probe records these.
 @MainActor var issue200RevealCount = 0
+/// Trace only: the reveal as it was before the fix, for the baseline runs.
+let issue200AnimatedKeyboardReveal = ProcessInfo.processInfo.arguments.contains("-PRHubIssue200AnimatedKeyboardReveal")
 func issue200Trace(_ event: String) {
     NotificationCenter.default.post(name: Notification.Name("PRHubIssue200Trace"), object: event)
 }
@@ -74,7 +76,7 @@ struct PRDescriptionView: View {
                 // change. The app then never went idle again (jai/prhub#200).
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                     issue200Trace("reveal from keyboardDidShow")
-                    reveal(in: proxy, animated: false)
+                    reveal(in: proxy, animated: issue200AnimatedKeyboardReveal)
                 }
             #endif
                 // The next opening must be measured even when it has the same height and no keyboard.

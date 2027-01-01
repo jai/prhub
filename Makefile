@@ -199,9 +199,8 @@ test-ui-mac:
 # lint-prkit checks that every test is on one (scripts/ui_test_devices.py, jai/prhub#208).
 test-ui-prkit:
 	$(GENERATE_XCODE_PROJECT)
-	$(call XCODEBUILD_TEST,PRKitRenderingTests)
 	plan=$$(xcrun simctl list devices -j | python3 -I scripts/ui_test_devices.py plan '$(if $(SIMULATOR),$(SIMULATOR),$(SIM_NAME))') && \
-		echo "PRKit UI plan: $$plan" && $(call XCODEBUILD_TEST,$$plan) -retry-tests-on-failure -test-iterations 2
+		echo "PRKit UI plan: $$plan" && $(call XCODEBUILD_TEST,$$plan) -test-iterations 8
 
 # Not test-ui-mac: it controls the screen of the Mac it runs on.
 all-tests: test-unit-ios test-integration-ios test-ui-ios test-unit-prkit test-integration-prkit test-ui-prkit test-unit-worker \
