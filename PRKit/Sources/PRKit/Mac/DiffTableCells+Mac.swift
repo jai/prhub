@@ -64,12 +64,25 @@
         let sign = NSTextField(labelWithString: "")
         let oldNumber = NSTextField(labelWithString: "")
         let newNumber = NSTextField(labelWithString: "")
-        /// A key line's number cell, behind its numbers (DESIGN.md, A key line). Drawn, so its colour follows the
-        /// appearance.
+        /// A key line's number cell, behind its numbers (DESIGN.md, A key line): a layer of its own, its colour set
+        /// again whenever the appearance changes. Drawn with `dirtyRect.fill()` it filled the whole row.
         private final class KeyCell: NSView {
-            override func draw(_ dirtyRect: NSRect) {
-                DiffStyle.keyLineMark.setFill()
-                dirtyRect.fill()
+            override init(frame: NSRect) {
+                super.init(frame: frame)
+                wantsLayer = true
+            }
+
+            @available(*, unavailable)
+            required init?(coder _: NSCoder) {
+                fatalError("not used from a storyboard")
+            }
+
+            override var wantsUpdateLayer: Bool {
+                true
+            }
+
+            override func updateLayer() {
+                layer?.backgroundColor = DiffStyle.keyLineMark.cgColor
             }
         }
 
