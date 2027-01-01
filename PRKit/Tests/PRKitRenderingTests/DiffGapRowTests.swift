@@ -223,6 +223,8 @@ struct DiffGapRowTests {
                 header.contextMenuInteraction(interaction, configurationForMenuAtLocation: behindTheClock) == nil,
                 "a long press behind the clock opens no menu"
             )
+            header.setReach(0)
+            #expect(!header.point(inside: behindTheClock, with: nil), "with the bars back, a touch above the header goes to the code")
         }
     #endif
 

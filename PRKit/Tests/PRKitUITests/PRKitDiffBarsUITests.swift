@@ -138,10 +138,11 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         device.orientation = .portrait
         XCTAssertTrue(waitFor { app.windows.firstMatch.frame.width < app.windows.firstMatch.frame.height })
         // A turn can bring the bars back when the layout settles; hidden again, the header must take the new inset.
+        waitForTableToSettle(app.tables.firstMatch)
         if app.tab(.settings).isHittable {
             hideBars()
         }
-        waitForTableToSettle(app.tables.firstMatch)
+        waitForBars(shown: false, "The bars are hidden again after the turn")
         assertBelowTheClock(header.frame.minY - app.windows.firstMatch.frame.minY, "After a turn with the bars hidden")
     }
 
