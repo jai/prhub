@@ -100,11 +100,12 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         let (edge, laterEdge) = seam
         let (mismatch, scrolled) = fill
         // No edge where the status bar ends, on a 0...255 channel scale. The bar's material over the code made a step of
-        // 3.1 to 7.0 at the header's top edge. Two system layers stay over the header's own fill, which reaches the top:
+        // 3.6 to 7.0 at the header's top edge. Two system layers stay over the header's own fill, which reaches the top:
         // the scroll edge effect's material dithers by 1 or 2 from one pixel row to the next (one-point means cancel
-        // it), and the status bar's backdrop ends at its own bottom edge, 32 points on an iPad, a step of up to 1.9 in
-        // dark mode. In dark mode the edge effect also darkens the top of the screen, a smooth gradient.
-        let seamLimit = 2.5
+        // it), and the status bar's backdrop ends at the status bar's bottom, 32 points on an iPad and 62 on an iPhone,
+        // a step of up to about 2.4 in dark mode that changes with the code under it. In dark mode the edge effect also
+        // darkens the top of the screen, a smooth gradient.
+        let seamLimit = 3.0
         XCTAssertGreaterThanOrEqual(edge.bands, 2, "Some of the header's width is clear of the status bar's glyphs")
         XCTAssertLessThanOrEqual(edge.step, seamLimit, "The pinned header's fill reaches the top of the screen")
         XCTAssertLessThanOrEqual(laterEdge.step, seamLimit, "The header's fill stays put while the code moves under it")
