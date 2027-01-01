@@ -158,6 +158,10 @@ final class PRSession: Hashable {
     var composingOffDiff: PRKeyLines.Item?
     /// Asks the PR's page to show its list of pending comments. Each ask is new, so a second one still moves it.
     var pendingListShows = 0
+    /// A comment a tapped link named, for the PR's page to show (`PRSession+Links.swift`, jai/prhub#218).
+    var linkedComment: PRLinkedComment?
+    /// The conversation's entry a link last showed: marked until another link shows one, or the page closes.
+    var linkedEntryID: String?
     /// The nav bar and tab bar have got out of the way of the code.
     var barsHidden = false
     /// Asking the PR's AI agent (`PRSession+Ask.swift`).
@@ -314,10 +318,6 @@ final class PRSession: Hashable {
 
     nonisolated func hash(into hasher: inout Hasher) {
         hasher.combine(ObjectIdentifier(self))
-    }
-
-    var label: String {
-        "\(ref.repo)#\(ref.number)"
     }
 
     var title: String {
@@ -602,6 +602,10 @@ final class PRSession: Hashable {
 }
 
 extension PRSession {
+    var label: String {
+        "\(ref.repo)#\(ref.number)"
+    }
+
     func text(for target: PRComposerTarget) -> Binding<String> {
         Binding { self.writing[target.key] ?? "" } set: { self.writing[target.key] = $0 }
     }

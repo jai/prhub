@@ -107,8 +107,11 @@ struct PullRequestOpener {
         self.replaceWithPullRequest = replaceWithPullRequest
     }
 
+    /// A PR a link names, on its page scrolled to the comment the link names, if any (jai/prhub#218).
     func open(_ link: PRLink, source: PROpenReport.Source = .link) {
-        stack.show(PRRoute.opening(model.session(for: link.ref, source: source), showsDiff: link.showsDiff))
+        let session = model.session(for: link.ref, source: source)
+        session.linkedComment = link.comment.map(PRLinkedComment.init)
+        stack.show(PRRoute.opening(session, showsDiff: link.showsDiff))
     }
 
     /// The Review shortcut: the PR with its diff on top, and the panel open on its key lines.

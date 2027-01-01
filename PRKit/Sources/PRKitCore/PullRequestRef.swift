@@ -21,14 +21,55 @@ public struct PullRequestRef: Hashable, Codable, Sendable {
     }
 }
 
-/// A PR and what of it a link asks to see: GitHub's `/files` and `/changes` pages are its diff, anything else its page.
+/// A comment on a PR, as a GitHub link's fragment names it, by GitHub's number for it (its `databaseId`).
+public enum PRCommentAnchor: Hashable, Sendable {
+    /// A comment on a line: `#discussion_r123` on the PR's page, `#r123` on its files.
+    case reviewComment(Int)
+    /// A comment on the PR itself: `#issuecomment-123`.
+    case issueComment(Int)
+    /// A submitted review: `#pullrequestreview-123`.
+    case review(Int)
+
+    /// The comment `fragment` names, without its `#`. Nil for anything else, a line of the diff (`#diff-…`) included.
+    public init?(fragment: String) {
+        let kinds: [(String, (Int) -> Self)] = [
+            ("discussion_r", Self.reviewComment), ("issuecomment-", Self.issueComment),
+            ("pullrequestreview-", Self.review), ("r", Self.reviewComment),
+        ]
+        for (prefix, kind) in kinds where fragment.hasPrefix(prefix) {
+            let digits = fragment.dropFirst(prefix.count)
+            guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber), let number = Int(digits),
+                  number > 0
+            else {
+                return nil
+            }
+            self = kind(number)
+            return
+        }
+        return nil
+    }
+
+    /// The fragment GitHub links to it with on the PR's page, without its `#`.
+    public var fragment: String {
+        switch self {
+        case let .reviewComment(number): "discussion_r\(number)"
+        case let .issueComment(number): "issuecomment-\(number)"
+        case let .review(number): "pullrequestreview-\(number)"
+        }
+    }
+}
+
+/// A PR and what of it a link asks to see: GitHub's `/files` and `/changes` pages are its diff, anything else its page;
+/// a fragment that names a comment (`PRCommentAnchor`), that comment on its page.
 public struct PRLink: Hashable, Sendable {
     public let ref: PullRequestRef
     public let showsDiff: Bool
+    public let comment: PRCommentAnchor?
 
-    public init(ref: PullRequestRef, showsDiff: Bool = false) {
+    public init(ref: PullRequestRef, showsDiff: Bool = false, comment: PRCommentAnchor? = nil) {
         self.ref = ref
         self.showsDiff = showsDiff
+        self.comment = comment
     }
 
     public init?(url: URL) {
@@ -36,7 +77,46 @@ public struct PRLink: Hashable, Sendable {
             return nil
         }
         let parts = url.pathComponents.filter { $0 != "/" }
-        self.init(ref: ref, showsDiff: parts.count > 4 && ["files", "changes"].contains(parts[4]))
+        let comment = url.fragment.flatMap(PRCommentAnchor.init(fragment:))
+        // A comment is on the PR's page, wherever GitHub showed it: the page is where PRHub shows it.
+        self.init(
+            ref: ref, showsDiff: comment == nil && parts.count > 4 && ["files", "changes"].contains(parts[4]),
+            comment: comment
+        )
+    }
+}
+
+/// Where a link tapped in a PR's words goes, seen from that PR (jai/prhub#218): one of its comments, the PR itself,
+/// another PR, or somewhere that isn't a PR at all.
+public enum PRLinkTarget: Equatable, Sendable {
+    /// A comment on this PR: its page, scrolled to the comment.
+    case comment(PRCommentAnchor)
+    /// This PR, its page or its diff as the link says.
+    case thisPullRequest(showsDiff: Bool)
+    /// A page of this PR that PRHub doesn't show (its commits, a commit, its checks): GitHub's, in the browser.
+    case gitHubPage
+    /// Another PR, in PRHub.
+    case pullRequest(PRLink)
+    /// Not a PR: the system opens it, GitHub's other pages in the browser.
+    case elsewhere
+
+    public init(_ url: URL, from ref: PullRequestRef) {
+        guard let link = PRLink(url: url) else {
+            self = .elsewhere
+            return
+        }
+        guard link.ref.number == ref.number, link.ref.repo.caseInsensitiveCompare(ref.repo) == .orderedSame else {
+            self = .pullRequest(link)
+            return
+        }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        if let comment = link.comment {
+            self = .comment(comment)
+        } else if parts.count == 4 || link.showsDiff {
+            self = .thisPullRequest(showsDiff: link.showsDiff)
+        } else {
+            self = .gitHubPage
+        }
     }
 }
 
