@@ -67,8 +67,12 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         let send = app.buttons["inline-composer-send"]
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.reveal(request))
-        app.waitForStill(request)
+        // app.reveal needs room clear of the bars that iPhone landscape doesn't have.
+        for _ in 0 ..< 6 {
+            guard !app.holdsOnceStill(request, { request.exists && request.isHittable }) else { break }
+            app.swipeUp(velocity: .slow)
+        }
+        XCTAssertTrue(request.isHittable)
         // Bring the row low on the screen, so the box opens where the keyboard will be.
         let window = app.windows.firstMatch.frame
         let lift = window.height * 0.78 - request.frame.midY
