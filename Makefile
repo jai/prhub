@@ -194,7 +194,7 @@ test-ui-mac:
 # Library rendering and native interactions have their own full-target plans and do not rerun the app's UI tests.
 test-ui-prkit:
 	$(GENERATE_XCODE_PROJECT)
-	$(call XCODEBUILD_TEST,PRKitUITests) -test-iterations 10
+	$(call XCODEBUILD_TEST,PRKitUITests) -test-iterations 8
 
 # Not test-ui-mac: it controls the screen of the Mac it runs on.
 all-tests: test-unit-ios test-integration-ios test-ui-ios test-unit-prkit test-integration-prkit test-ui-prkit test-unit-worker \

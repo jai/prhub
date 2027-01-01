@@ -20,6 +20,8 @@
       },
       "parallelizable": false,
       "selectedTests": [
+        "PRKitIssue200OverflowUITests/testIssue200PasteAfterWordBaseline()",
+        "PRKitIssue200OverflowUITests/testIssue200PasteInsideWordBaseline()",
         "PRKitIssue200OverflowUITests/testIssue200PasteAfterWord()",
         "PRKitIssue200OverflowUITests/testIssue200PasteInsideWord()"
       ]

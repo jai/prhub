@@ -18,6 +18,23 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         XCTAssertEqual(draft, "ab \"x\" -- ")
     }
 
+    /// Trace only: the same tests with the reveal as it was before the fix.
+    private var traceArguments: [String] = []
+
+    override func tearDownUI() {
+        dumpIdleTrace("tear down")
+    }
+
+    func testIssue200PasteAfterWordBaseline() {
+        traceArguments = ["-PRHubIssue200AnimatedKeyboardReveal"]
+        testIssue200PasteAfterWord()
+    }
+
+    func testIssue200PasteInsideWordBaseline() {
+        traceArguments = ["-PRHubIssue200AnimatedKeyboardReveal"]
+        testIssue200PasteInsideWord()
+    }
+
     func testIssue200PasteAfterWord() {
         let field = openReview(largeText: false, inDiff: false)
         defer { UIPasteboard.general.string = nil }
@@ -81,7 +98,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     private func openReview(largeText: Bool, inDiff: Bool) -> XCUIElement {
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
-        var arguments = ["-PRHubPaired", "-prhubAlertsDeclined", "YES", "-PRHubTraceIdle"]
+        var arguments = ["-PRHubPaired", "-prhubAlertsDeclined", "YES", "-PRHubTraceIdle"] + traceArguments
         if largeText {
             arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }
