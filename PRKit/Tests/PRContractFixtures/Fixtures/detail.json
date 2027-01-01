@@ -87,7 +87,8 @@
           "avatarUrl": "https://avatars.example/sam"
         },
         "body": "Looks right.",
-        "createdAt": "2026-11-06T04:00:00Z"
+        "createdAt": "2026-11-06T04:00:00Z",
+        "databaseId": 8068529292
       }
     ]
   },
@@ -101,7 +102,8 @@
         },
         "state": "COMMENTED",
         "body": "",
-        "submittedAt": "2026-11-06T04:00:00Z"
+        "submittedAt": "2026-11-06T04:00:00Z",
+        "databaseId": 6531929935
       }
     ]
   },
