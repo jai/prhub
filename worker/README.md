@@ -28,6 +28,11 @@ and PR number, and the Worker's own events, which carry no repository names, PR 
 (25d9e42). Both Worker configs drop query strings, so one-time sign-in and setup codes, search terms and file paths
 stay out (f2b6e25).
 
+Every write logs `write_result` (jai/prhub#109): the write's kind (`review`, `comment`, `merge`, … or `invalid`), the
+review event for a review, the HTTP status, `github_ms` (the GitHub call), `reread_ms` (reading the PR back after
+GitHub took it) and `total_ms`. It has no account, repository, PR number or text. `github_ms` is null when a limit or a
+replayed receipt answered first; `reread_ms` is null unless GitHub took the write.
+
 ## Develop
 
 ```sh

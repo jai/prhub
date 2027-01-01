@@ -354,17 +354,48 @@ async function write(
   }
   const input = body.value;
   const userId = approvalDiagnosticsUser(request, env);
-  const action = userId ? parseWrite(input) : null;
+  const action = parseWrite(input);
+  const started = Date.now();
+  const timing: WriteTiming = {};
+  const response = await applyWrite(repo, number, input, env, timing);
   if (
     isSet(userId) &&
     (action?.kind === "review" || action?.kind === "pending_submit") &&
     action.event === "APPROVE"
   ) {
-    const response = await applyWrite(repo, number, input, env);
     console.info("approval_write", { user_id: userId, repo, number, status: response.status });
-    return response;
   }
-  return applyWrite(repo, number, input, env);
+  console.info("write_result", writeResult(action, response.status, timing, started, Date.now()));
+  return response;
+}
+
+/** When the GitHub call ran, filled in by `applyWrite`: absent when a limit or a replayed receipt answered first. */
+interface WriteTiming {
+  githubMs?: number;
+  /** When GitHub took it; absent when GitHub refused or was not called. */
+  githubTookAt?: number;
+}
+
+/**
+ * Every write's outcome, for failure counts by kind and the split between GitHub's answer and the PR re-read after it
+ * (jai/prhub#109). Counts only: the kind and review event are fixed words; no account, repository, PR number or text.
+ * `reread_ms` is null unless GitHub took the write; `github_ms` is null when GitHub was not called.
+ */
+function writeResult(
+  action: ReturnType<typeof parseWrite>,
+  status: number,
+  timing: WriteTiming,
+  started: number,
+  finished: number,
+) {
+  return {
+    kind: action?.kind ?? "invalid",
+    event: action && "event" in action ? action.event : null,
+    status,
+    github_ms: action ? (timing.githubMs ?? null) : null,
+    reread_ms: timing.githubTookAt === undefined ? null : finished - timing.githubTookAt,
+    total_ms: finished - started,
+  };
 }
 
 async function applyWrite(
@@ -372,6 +403,7 @@ async function applyWrite(
   number: number,
   input: unknown,
   env: Env,
+  timing: WriteTiming = {},
 ): Promise<Response> {
   const ref = clientRefOf(input);
   const receipt = ref && `write:${prId(repo, number)}:${ref}`;
@@ -395,7 +427,13 @@ async function applyWrite(
     }
     return limited;
   }
+  const sentAt = Date.now();
   const failure = await writeToGitHub(repo, number, input, env);
+  const answeredAt = Date.now();
+  timing.githubMs = answeredAt - sentAt;
+  if (failure === null) {
+    timing.githubTookAt = answeredAt;
+  }
   if (receipt) {
     await prIndex(env).finishWrite(receipt, failure === null, Date.now());
   }
