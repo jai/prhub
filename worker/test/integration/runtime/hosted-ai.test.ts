@@ -84,7 +84,8 @@ test("issue213 approval diagnostics require an opt-in for this account on every 
       expect((await post("write", review, consent)).status).toBe(429);
     }
     expect((await post("approval-event", "open", userId)).status).toBe(429);
-    expect(log.mock.calls).toEqual([]);
+    // Only the counts-only write_result (jai/prhub#109): no approval diagnostics without this account's consent.
+    expect(log.mock.calls.map(([event]) => event)).toEqual(["write_result", "write_result"]);
   } finally {
     log.mockRestore();
   }
@@ -163,12 +164,21 @@ test("issue213 logs each approval response without the review or a client-suppli
     const pending = { kind: "pending_submit", event: "APPROVE", body: "private note" };
     expect((await post(pending)).status).toBe(429);
     expect((await post({ ...review, event: "COMMENT" })).status).toBe(429);
-    expect(log.mock.calls).toEqual(
-      [review, pending].map(() => [
-        "approval_write",
-        { user_id: userId, repo: "example/project", number: 7, status: 429 },
-      ]),
-    );
+    const limited = (kind: string, event: string) => [
+      "write_result",
+      { kind, event, status: 429, github_ms: null, reread_ms: null, total_ms: expect.any(Number) },
+    ];
+    const approval = [
+      "approval_write",
+      { user_id: userId, repo: "example/project", number: 7, status: 429 },
+    ];
+    expect(log.mock.calls).toEqual([
+      approval,
+      limited("review", "APPROVE"),
+      approval,
+      limited("pending_submit", "APPROVE"),
+      limited("review", "COMMENT"),
+    ]);
   } finally {
     log.mockRestore();
   }
@@ -213,12 +223,85 @@ test("issue213 logs the response status for accepted and rejected approvals only
     refused = true;
     expect((await post(true)).status).toBe(403);
     expect((await post(false)).status).toBe(403);
-    expect(log.mock.calls).toEqual(
+    expect(log.mock.calls.filter(([event]) => event === "approval_write")).toEqual(
       [200, 403].map((status) => [
         "approval_write",
         { user_id: userId, repo: "acme/app", number: 7, status },
       ]),
     );
+    expect(log.mock.calls.map(([event]) => event)).toEqual([
+      "approval_write",
+      "write_result",
+      "approval_write",
+      "write_result",
+      "write_result",
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+    log.mockRestore();
+  }
+});
+
+test("issue109 logs each write's kind, status and timing split, with no account, PR or words", async () => {
+  const { userId, requestEnv } = hostedFixture();
+  const log = vi.spyOn(console, "info").mockImplementation(() => {});
+  const post = (body: unknown) =>
+    worker.fetch(
+      new Request("https://worker.example/prs/acme/app/7/write", {
+        method: "POST",
+        headers: { authorization: `Bearer ${userId}.${"a".repeat(43)}` },
+        body: JSON.stringify(body),
+      }),
+      requestEnv,
+      {} as ExecutionContext,
+    );
+  let refused = false;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (url.endsWith("/pulls/7/reviews") || url.endsWith("/issues/7/comments")) {
+      return refused
+        ? Response.json({ message: "private refusal" }, { status: 403 })
+        : Response.json({ id: 1 }, { status: 201 });
+    }
+    if (url.endsWith("/graphql")) {
+      return Response.json({ data: { p0: { pullRequest: prNode() } } });
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  try {
+    const approve = { kind: "review", event: "APPROVE", commit: "c", body: "private note" };
+    expect((await post(approve)).status).toBe(200);
+    expect((await post({ kind: "comment", body: "private comment" })).status).toBe(200);
+    refused = true;
+    expect((await post(approve)).status).toBe(403);
+    expect((await post({ kind: "not_a_write", body: "private words" })).status).toBe(400);
+    const timed = { github_ms: expect.any(Number), total_ms: expect.any(Number) };
+    expect(log.mock.calls).toEqual([
+      [
+        "write_result",
+        { kind: "review", event: "APPROVE", status: 200, ...timed, reread_ms: expect.any(Number) },
+      ],
+      [
+        "write_result",
+        { kind: "comment", event: null, status: 200, ...timed, reread_ms: expect.any(Number) },
+      ],
+      [
+        "write_result",
+        { kind: "review", event: "APPROVE", status: 403, ...timed, reread_ms: null },
+      ],
+      [
+        "write_result",
+        {
+          kind: "invalid",
+          event: null,
+          status: 400,
+          github_ms: null,
+          reread_ms: null,
+          total_ms: expect.any(Number),
+        },
+      ],
+    ]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/acme|app\/|private|1002|octocat/);
   } finally {
     vi.unstubAllGlobals();
     log.mockRestore();
