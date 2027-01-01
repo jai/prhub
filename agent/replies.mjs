@@ -80,11 +80,36 @@ export function draftReviewHandler(onDraft) {
 }
 
 /**
+ * Why a `line` action isn't sent (jai/prhub#222), or null. A `line` is a standalone review of its own: GitHub notifies
+ * the author for each one. So a turn sends one at most, and none after its review: comments that go together go in
+ * one `review`'s `comments`, or in the pending review with `pending_add` and then `pending_submit`.
+ */
+export function heldLine(action, sent) {
+  if (action?.kind !== "line") {
+    return null;
+  }
+  if (sent.some((kind) => kind === "review" || kind === "pending_submit")) {
+    return "Not sent: this turn's review is already submitted, and a line comment now is a separate notification to the author. Say that the comment wasn't posted, and offer to post it in a new review with the others.";
+  }
+  if (sent.includes("line")) {
+    return 'Not sent: each line comment is its own notification to the author. Send all of this turn\'s inline comments together in one {"kind":"review","event":"COMMENT",…,"comments":[…]}, or add each with pending_add and then pending_submit.';
+  }
+  return null;
+}
+
+/**
  * github_act: when the Worker accepts live calls (`askGitHub`), executes the action immediately as the reviewer and
- * returns the live GitHub result/URL; otherwise queues it for the Worker to run after the turn.
+ * returns the live GitHub result/URL; otherwise queues it for the Worker to run after the turn. A turn's line comments
+ * that would each notify the author are held (`heldLine`).
  */
 export function actHandler(onAct, askGitHub = null) {
+  const sent = [];
   return async ({ action }) => {
+    const held = heldLine(action, sent);
+    if (held) {
+      return reply(held, null, true);
+    }
+    sent.push(action?.kind);
     if (askGitHub) {
       try {
         const { text, isError } = await askGitHub({ action }, "github_act");

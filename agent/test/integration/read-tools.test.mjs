@@ -95,6 +95,11 @@ test("the git tool runs a read in the checkout, refuses a write itself, and keep
   assert.match(githubActDesc, /REQUEST_CHANGES/);
   assert.match(githubActDesc, /label_add/);
   assert.match(githubActDesc, /pending_submit/);
+  // jai/prhub#222: comments that go together go in one review, not as `line`s that each notify the author.
+  assert.match(
+    githubActDesc,
+    /Several inline comments, or comments that go with a review, go in one review's "comments"/,
+  );
   for (const name of ["linear_issue", "linear_search", "linear_api"]) {
     assert.equal(server.instance._registeredTools[name], undefined, `${name} needs the Worker`);
   }
