@@ -194,14 +194,11 @@ test-ui-mac:
 		$(call UI_TIMEOUTS,120) \
 		CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= PROVISIONING_PROFILE_SPECIFIER= CODE_SIGN_ENTITLEMENTS=
 
-# Library rendering and native interactions have their own plans and do not rerun the app's UI tests. Interactions run
-# PRKitUITests on an iPhone and PRKitUITests-iPad on an iPad, by the Simulator's device type; each lists its tests, and
-# lint-prkit checks that every test is on one (scripts/ui_test_devices.py, jai/prhub#208).
+# Library rendering and native interactions have their own full-target plans and do not rerun the app's UI tests.
 test-ui-prkit:
 	$(GENERATE_XCODE_PROJECT)
 	$(call XCODEBUILD_TEST,PRKitRenderingTests)
-	plan=$$(xcrun simctl list devices -j | python3 -I scripts/ui_test_devices.py plan '$(if $(SIMULATOR),$(SIMULATOR),$(SIM_NAME))') && \
-		echo "PRKit UI plan: $$plan" && $(call XCODEBUILD_TEST,$$plan) -retry-tests-on-failure -test-iterations 2
+	$(call XCODEBUILD_TEST,PRKitUITests) -retry-tests-on-failure -test-iterations 2
 
 # Not test-ui-mac: it controls the screen of the Mac it runs on.
 all-tests: test-unit-ios test-integration-ios test-ui-ios test-unit-prkit test-integration-prkit test-ui-prkit test-unit-worker \

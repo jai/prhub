@@ -161,7 +161,6 @@ targets:
         - path: PRHubRenderingTests.xctestplan
         - path: PRHubMacUITests.xctestplan
         - path: PRKitUITests.xctestplan
-        - path: PRKitUITests-iPad.xctestplan
         - path: PRKitRenderingTests.xctestplan
         - path: PRHubE2EPairingTests.xctestplan
         - path: PRHubE2ETests.xctestplan
