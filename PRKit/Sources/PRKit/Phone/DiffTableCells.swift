@@ -10,6 +10,8 @@
         let sign = UILabel()
         let oldNumber = UILabel()
         let newNumber = UILabel()
+        /// A key line's number cell, behind its numbers (DESIGN.md, A key line).
+        private let keyCell = UIView()
         private var numberWidth: CGFloat = 0
         private var signWidth: CGFloat = 0
         private var lineNumbers: DiffLineNumbers = .standard
@@ -29,6 +31,9 @@
             selectionStyle = .none
             label.lineBreakMode = .byClipping
             sign.textAlignment = .center
+            keyCell.backgroundColor = DiffStyle.keyLineMark
+            keyCell.isHidden = true
+            contentView.addSubview(keyCell)
             for number in [oldNumber, newNumber] {
                 number.textAlignment = .right
                 number.textColor = .secondaryLabel
@@ -115,6 +120,19 @@
             setNeedsLayout()
         }
 
+        /// Marks the row a key line's, or not: the orange cell behind its numbers, which turn `on-accent` and bold.
+        /// After `configure`, which sets the numbers' font.
+        func setKeyLine(_ isKeyLine: Bool) {
+            keyCell.isHidden = !isKeyLine
+            for number in [oldNumber, newNumber] {
+                number.textColor = isKeyLine ? DiffStyle.keyLineNumber : .secondaryLabel
+                if isKeyLine, let font = number.font {
+                    number.font = DiffStyle.keyLineNumberFont(font)
+                }
+            }
+            setNeedsLayout()
+        }
+
         override func layoutSubviews() {
             super.layoutSubviews()
             let inset = DiffStyle.lineInset
@@ -143,6 +161,7 @@
                 signX = inset + numberWidth * 2 + DiffStyle.lineNumberInnerGap + DiffStyle.lineNumberGap
             }
             sign.frame = CGRect(x: signX, y: 0, width: signWidth, height: numberHeight)
+            keyCell.frame = CGRect(x: 0, y: 0, width: DiffStyle.keyLineCellWidth(signX: signX), height: numberHeight)
             let codeX = signX + signWidth + DiffStyle.signGap
             label.frame = CGRect(x: codeX, y: 0, width: max(0, contentView.bounds.width - codeX - inset), height: contentView.bounds.height)
         }
@@ -505,6 +524,8 @@
         let topInset: CGFloat
         var bottomInset: CGFloat = 0
         var headerReachesTop = false
+        /// The key lines strip, pinned above the file header (`DiffTableContainer.update(strip:)`).
+        var strip: AnyView?
         let font: DiffFont
         var lineNumbers: DiffLineNumbers = .standard
         let onContent: () -> Void
@@ -525,6 +546,7 @@
             uiView.update(font: font, lineNumbers: lineNumbers)
             uiView.update(document: document, rows: rows)
             uiView.update(viewed: viewed)
+            uiView.update(strip: strip)
             uiView.update(proposedTopInset: topInset, headerReachesTop: headerReachesTop)
             // Only the table extends under the home indicator. The controls stay in the safe area.
             let clearance = DiffStyle.controlsClearance + bottomInset

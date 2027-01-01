@@ -4,20 +4,33 @@
     import SwiftUI
     import UIKit
 
-    /// Where pinned content sits over the code: the top inset, the file header under it, and whether the header's fill
-    /// reaches up through that inset (the bars gone). A strip pinned under the header starts at `belowHeader`.
+    /// Where pinned content sits over the code: the top inset, the file header under it, and whether the topmost pinned
+    /// thing's fill reaches up through the inset (the bars gone). The key lines strip, when there is one, is the topmost:
+    /// it is the inset's last `stripHeight` points, right above the header (DESIGN.md, The key lines strip). A strip
+    /// pinned under the header starts at `belowHeader`.
     struct DiffPinnedLayout: Equatable {
         let topInset: CGFloat
         let headerHeight: CGFloat
         let reachesTop: Bool
+        var stripHeight: CGFloat = 0
 
         var belowHeader: CGFloat {
             topInset + headerHeight
         }
 
-        /// How far above the pinned header its fill reaches.
+        /// Where the key lines strip starts: the top the header would have without it.
+        var stripTop: CGFloat {
+            topInset - stripHeight
+        }
+
+        /// How far above the pinned header its fill reaches: none under a strip, which reaches instead.
         var reach: CGFloat {
-            reachesTop ? topInset : 0
+            reachesTop && stripHeight == 0 ? topInset : 0
+        }
+
+        /// How far above the key lines strip its fill reaches.
+        var stripReach: CGFloat {
+            reachesTop ? stripTop : 0
         }
     }
 
@@ -54,6 +67,8 @@
                 )
             }
             mark(cell, line: index, at: indexPath)
+            // The number cell sits beside the line's first piece, where its numbers are.
+            (cell as? DiffLineCell)?.setKeyLine(piece == 0 && rows.keyLines.contains(index))
             cell.accessibilityIdentifier = DiffLineNames.identifier(line, index: index, piece: piece)
             return cell
         }
@@ -99,12 +114,14 @@
             return cell
         }
 
-        /// Yellow for the line being commented on and the key line being looked at.
+        /// Yellow for the line being commented on. A key line keeps its own ground: its number cell marks it, and the
+        /// one being looked at has its note under it.
         func mark(_ cell: UITableViewCell, line index: Int, at _: IndexPath) {
-            let isKeyLine = index == rows.noteLine
-            let isSelected = index == composing || isKeyLine
+            let isSelected = index == composing
             cell.backgroundColor = isSelected ? DiffStyle.selectedLine : DiffStyle.background(document.lines[index].kind)
-            cell.accessibilityValue = isKeyLine ? "selected" : nil
+            cell.accessibilityValue = DiffLineNames.value(
+                isKeyLine: rows.keyLines.contains(index), isSelected: index == rows.noteLine
+            )
         }
 
         /// `id` keeps a reused cell's SwiftUI state from following it: a half-typed reply would show under another thread.
@@ -144,6 +161,7 @@
             }
             return hostedCell(at: indexPath, id: note.id) {
                 PRKeyLineNote(item: note, actions: actions)
+                    .keyLineEdge(inset: DiffStyle.threadInset)
             }
         }
     }
@@ -270,13 +288,16 @@
         func applyTopInset() {
             let windowTop = window?.safeAreaInsets.top ?? proposedTopInset
             let top = headerReachesTop ? max(min(proposedTopInset, windowTop), windowControlsBottom()) : proposedTopInset
-            update(topInset: top)
+            update(topInset: top + stripHeight)
             reachHeaders()
+            placeStrip()
         }
 
         /// Where pinned content sits over the code, for anything pinned with the file header (`DiffPinnedLayout`).
         var pinnedLayout: DiffPinnedLayout {
-            DiffPinnedLayout(topInset: topInset, headerHeight: metrics.fileHeaderHeight, reachesTop: headerReachesTop)
+            DiffPinnedLayout(
+                topInset: topInset, headerHeight: metrics.fileHeaderHeight, reachesTop: headerReachesTop, stripHeight: stripHeight
+            )
         }
 
         /// How far down, from the diff's top, a window's controls cover a header pinned under the safe area; 0 with none.
