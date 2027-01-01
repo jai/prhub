@@ -54,6 +54,9 @@ through the PRHub GitHub App. The service stores these items:
   redacts sensitive values such as authorization headers. It also records uncaught exceptions, which can include
   error messages and stack traces.
   The Worker logs operational details such as your GitHub user ID, error codes, counts and timings.
+  For each write to a PR it logs the kind of write (for example a review or a comment), the response status and
+  how long GitHub and the PR refresh took. That line holds no user ID, review verdict or text, but Cloudflare keeps
+  it with the request's URL, which includes the repository and PR number.
   AI logs can include the feature, model, tools, token counts, estimated cost and Ask turn ID.
   Approval diagnostics require a separate choice in Settings.
 - **PostHog** receives the app's anonymous usage data, below. PostHog processes it for Jai in its EU region
