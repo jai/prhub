@@ -308,10 +308,11 @@ struct PRHeightCap: Layout {
         let size = view.sizeThatFits(capped(proposal))
         guard size.height > limit else { return size }
         // Offered no height, as in the page's scroll view, and taller than the limit: its size at the limit.
-        return CGSize(width: view.sizeThatFits(ProposedViewSize(width: proposal.width, height: limit)).width, height: limit)
+        let atLimit = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: limit))
+        return CGSize(width: atLimit.width, height: limit)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
         subviews.first?.place(
             at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
         )
