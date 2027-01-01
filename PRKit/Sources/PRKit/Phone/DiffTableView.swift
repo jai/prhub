@@ -304,7 +304,8 @@
             for case let header as DiffFileHeader in table.subviews {
                 header.pin(toVisibleWidth: bounds.width, offsetX: contentOffset.x)
             }
-            reachHeaders()
+            // Also what a resized window or its controls moving changes.
+            applyTopInset()
             for cell in table.visibleCells where cell.reuseIdentifier == Self.hostedIdentifier {
                 pinToScreen(cell)
             }
