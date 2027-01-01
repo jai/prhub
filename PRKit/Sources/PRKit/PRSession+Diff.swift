@@ -14,6 +14,18 @@ extension PRSession {
         set { scrollState.diffAnchor = newValue }
     }
 
+    /// Another context's list may not hold the key line being looked at: it closes. A new list redraws each key line's
+    /// number cell in the diff (DESIGN.md, A key line).
+    func keyLinesChanged(from old: PRKeyLinesState) {
+        if case let .ready(lines) = keyLines, let selected = selectedKeyLine,
+           !lines.items.contains(where: { $0.id == selected.id })
+        {
+            closeKeyLine()
+        } else if old.itemIDs != keyLines.itemIDs {
+            rebuildRows()
+        }
+    }
+
     /// Key lines ordered deterministically top-to-bottom to match the diff's file order and line numbers. Both the Key
     /// lines sidebar list and the bottom prev/next stepper read from this single ordered list.
     var keyLineItems: [PRKeyLines.Item] {

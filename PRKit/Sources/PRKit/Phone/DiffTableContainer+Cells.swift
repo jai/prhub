@@ -25,6 +25,8 @@
                 )
             }
             mark(cell, line: index, at: indexPath)
+            // The number cell sits beside the line's first piece, where its numbers are.
+            (cell as? DiffLineCell)?.setKeyLine(piece == 0 && rows.keyLines.contains(index))
             cell.accessibilityIdentifier = DiffLineNames.identifier(line, index: index, piece: piece)
             return cell
         }
@@ -70,12 +72,14 @@
             return cell
         }
 
-        /// Yellow for the line being commented on and the key line being looked at.
+        /// Yellow for the line being commented on. A key line keeps its own ground: its number cell marks it, and the
+        /// one being looked at has its note under it.
         func mark(_ cell: UITableViewCell, line index: Int, at _: IndexPath) {
-            let isKeyLine = index == rows.noteLine
-            let isSelected = index == composing || isKeyLine
+            let isSelected = index == composing
             cell.backgroundColor = isSelected ? DiffStyle.selectedLine : DiffStyle.background(document.lines[index].kind)
-            cell.accessibilityValue = isKeyLine ? "selected" : nil
+            cell.accessibilityValue = DiffLineNames.value(
+                isKeyLine: rows.keyLines.contains(index), isSelected: index == rows.noteLine
+            )
         }
 
         /// `id` keeps a reused cell's SwiftUI state from following it: a half-typed reply would show under another thread.
@@ -115,6 +119,7 @@
             }
             return hostedCell(at: indexPath, id: note.id) {
                 PRKeyLineNote(item: note, actions: actions)
+                    .keyLineEdge(inset: DiffStyle.threadInset)
             }
         }
     }

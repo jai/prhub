@@ -19,6 +19,36 @@ enum DiffStyle {
     static let lineNumberGap: CGFloat = 6
     static let signGap: CGFloat = Space.xxs
     static let selectedLine = PlatformColor.systemOrange.withAlphaComponent(0.22)
+    /// A key line's number cell, its note's edge and its number in the key lines strip: the host's accent, as the
+    /// open PR's card edge is (DESIGN.md, A key line).
+    static let keyLineMark = PlatformColor(named: "AccentColor") ?? .systemOrange
+    #if os(iOS)
+        /// A key line's numbers on its cell: `on-accent`, white in light and black in dark.
+        static let keyLineNumber = UIColor { $0.userInterfaceStyle == .dark ? .black : .white }
+    #else
+        /// A key line's numbers on its cell: `on-accent`, white in light and black in dark.
+        static let keyLineNumber = NSColor(name: nil) {
+            $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
+        }
+    #endif
+    /// The bar down a key line's note, from the cell's leading edge: the card edge's width.
+    static let keyLineEdgeWidth = PRStyle.accentStripeWidth
+
+    /// The number cell's font: the line's numbers, bold, in whatever font the diff uses.
+    @MainActor
+    static func keyLineNumberFont(_ font: PlatformFont) -> PlatformFont {
+        #if os(iOS)
+            font.fontDescriptor.withSymbolicTraits(.traitBold).map { UIFont(descriptor: $0, size: font.pointSize) } ?? font
+        #else
+            NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
+        #endif
+    }
+
+    /// How far a line's number cell reaches from the leading edge: through its numbers to halfway into the gap before
+    /// the sign, and at least the card edge's width where numbers are off.
+    static func keyLineCellWidth(signX: CGFloat) -> CGFloat {
+        max(signX - lineNumberGap / 2, keyLineEdgeWidth)
+    }
 
     static func signColor(_ kind: DiffDocument.Kind) -> PlatformColor {
         switch kind {

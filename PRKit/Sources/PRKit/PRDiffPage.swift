@@ -14,6 +14,8 @@ struct PRDiffPage: View {
     @State private var reviewAction: PRReviewAction?
     @State private var containerWidth: CGFloat = 0
     @State private var reviewViewport: CGFloat = .greatestFiniteMagnitude
+    /// The key lines strip's height, measured: the table's pinned file header sits under it.
+    @State private var stripHeight: CGFloat = 0
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
@@ -134,6 +136,10 @@ struct PRDiffPage: View {
             // Stack the review/composer strip below the table on macOS: safeAreaBar overlaps the table's bottom
             // overlay there, which pushed the floating key-line stepper on top of Request changes.
             VStack(spacing: 0) {
+                if showsStrip {
+                    keyLinesStrip
+                        .background(Color.groundCard)
+                }
                 diffTable
                     .overlay(alignment: .bottom) {
                         if showsFloatingControls {
@@ -170,7 +176,7 @@ struct PRDiffPage: View {
     private func table(in proxy: GeometryProxy) -> some View {
         let table = DiffTableView(
             document: document, rows: rows, viewed: session.viewedFiles, jump: session.jump,
-            composing: session.composingLine, topInset: proxy.safeAreaInsets.top, font: diffFont,
+            composing: session.composingLine, topInset: proxy.safeAreaInsets.top + stripRoom, font: diffFont,
             lineNumbers: diffLineNumbers, onContent: { session.timer.contentLaidOut() }, actions: actions
         )
         #if os(iOS)
@@ -183,6 +189,11 @@ struct PRDiffPage: View {
                         .fill(.bar)
                         .frame(height: proxy.safeAreaInsets.top)
                         .allowsHitTesting(false)
+                }
+                .overlay(alignment: .top) {
+                    if showsStrip {
+                        pinnedStrip(below: proxy.safeAreaInsets.top)
+                    }
                 }
                 .ignoresSafeArea(.container, edges: extendsBelowBars ? .bottom : [])
                 // A line comment can remove the bottom extension just as UIKit raises the keyboard.
@@ -503,6 +514,49 @@ private extension PRDiffPage {
         .frame(width: PRPanelPlacement.columnWidth(in: containerWidth))
         .transition(.move(edge: edge).combined(with: .opacity))
     }
+}
+
+/// The key lines strip (PRKeyLinesStrip): where it sits, and the room the table keeps for it.
+private extension PRDiffPage {
+    /// The key lines strip, once there are key lines (PRKeyLinesStrip).
+    var showsStrip: Bool {
+        !session.keyLineItems.isEmpty
+    }
+
+    var keyLinesStrip: some View {
+        PRKeyLinesStrip(
+            items: session.keyLineItems, selected: session.selectedKeyLine?.id,
+            isReviewed: { session.isReviewed($0) }, show: { session.show($0) }, isRegularWidth: isRegularWidth
+        )
+    }
+
+    /// Room the table keeps above its pinned file header for the strip, which is over the table on a phone and
+    /// above it on the Mac.
+    var stripRoom: CGFloat {
+        #if os(iOS)
+            showsStrip ? stripHeight : 0
+        #else
+            0
+        #endif
+    }
+
+    #if os(iOS)
+        /// The strip under the bars, over the table, whose inset keeps the pinned file header under it. With the bars
+        /// gone its fill reaches up behind the clock, as the topmost pinned thing. It moves with the table's inset,
+        /// which changes at once: an animated strip would slide over the header (jai/prhub#212).
+        func pinnedStrip(below top: CGFloat) -> some View {
+            keyLinesStrip
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stripHeight = $0 }
+                .background(alignment: .top) {
+                    Color.groundCard
+                        .padding(.top, session.barsHidden ? -top : 0)
+                        .allowsHitTesting(false)
+                }
+                .padding(.top, top)
+                .transaction(value: top) { @Sendable transaction in transaction.animation = nil }
+                .transaction(value: session.barsHidden) { @Sendable transaction in transaction.animation = nil }
+        }
+    #endif
 }
 
 private struct KeyLinesAsk: Hashable {

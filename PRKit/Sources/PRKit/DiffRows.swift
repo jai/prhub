@@ -110,6 +110,8 @@ struct DiffRows: Sendable {
     /// The key line being looked at, and the line of the document it sits on, if this diff shows it.
     let note: PRKeyLines.Item?
     let noteLine: Int?
+    /// Every key line this diff shows, by the line of the document it sits on: each gets its orange number cell.
+    let keyLines: Set<Int>
     /// The runs of lines the diff leaves out that have a row here (`DiffGaps.swift`).
     let gaps: [Gap]
 
@@ -117,8 +119,8 @@ struct DiffRows: Sendable {
     /// the lines the diff leaves out are shown; a file's are rows only once `document` has its text.
     init(
         document: DiffDocument, threads: [PullRequestDetail.Thread], pending: [PRPendingComment] = [],
-        changedLinesOnly: Bool = false, note: PRKeyLines.Item? = nil, longLines: LongLines = LongLines(),
-        hidden: Hidden = Hidden()
+        changedLinesOnly: Bool = false, note: PRKeyLines.Item? = nil, keyLines: [PRKeyLines.Item] = [],
+        longLines: LongLines = LongLines(), hidden: Hidden = Hidden()
     ) {
         wraps = longLines.wraps
         self.threads = threads
@@ -127,10 +129,11 @@ struct DiffRows: Sendable {
         let (anchored, anchors) = Self.anchor(threads: threads, pending: pending)
         var builder = Builder(
             document: document, anchored: anchored, changedLinesOnly: changedLinesOnly, note: note,
-            longLines: longLines, hidden: hidden
+            keyAnchors: Set(keyLines.map(Anchor.init)), longLines: longLines, hidden: hidden
         )
         files = builder.files()
         noteLine = builder.noteLine
+        self.keyLines = builder.keyLines
         cut = builder.cut
         gaps = builder.gaps
         placed = Set(anchors.filter { builder.shown.contains($0.value) }.keys)
@@ -144,17 +147,20 @@ private struct Builder {
     let anchored: [DiffRows.Anchor: [DiffRows.Row]]
     let changedLinesOnly: Bool
     let note: PRKeyLines.Item?
+    /// Where the key lines are: a line on one of them is marked, and kept by `changedLinesOnly`.
+    let keyAnchors: Set<DiffRows.Anchor>
     let longLines: DiffRows.LongLines
     let hidden: DiffRows.Hidden
     var shown: Set<DiffRows.Anchor> = []
     var cut: Set<Int> = []
     var noteLine: Int?
+    var keyLines: Set<Int> = []
     var gaps: [DiffRows.Gap] = []
     /// How many gaps each file has so far, with a row or not: a gap's place among its file's is the same in every build.
     private var gapCounts: [Int] = []
     /// The line after the last hunk met of each file: 1 before its first.
     private var hunkEnds: [Int] = []
-    /// The files with a comment or the key line's note on one of their lines, by the file's index.
+    /// The files with a comment, a key line or the key line's note on one of their lines, by the file's index.
     private var carries: [Bool] = []
     /// Lines wrap and one at least opens cut: such a line has rows of its own under it.
     private var cutsLines = false
@@ -164,7 +170,7 @@ private struct Builder {
         var headers = byFile
         gapCounts = [Int](repeating: 0, count: document.files.count)
         hunkEnds = [Int](repeating: 1, count: document.files.count)
-        let paths = Set(anchored.keys.map(\.path) + (note.map { [$0.path] } ?? []))
+        let paths = Set(anchored.keys.map(\.path) + keyAnchors.map(\.path) + (note.map { [$0.path] } ?? []))
         carries = document.files.map(paths.contains)
         cutsLines = longLines.wraps && !document.pieces.isEmpty
         var nextHunk = 0
@@ -213,8 +219,13 @@ private struct Builder {
         let carriesNote = note.map { note in
             note.path == path && note.line == (note.side == "RIGHT" ? line.newLine : line.oldLine)
         } ?? false
-        if changedLinesOnly, line.kind == .context, comments.isEmpty, !carriesNote {
+        let isKeyLine = (line.newLine > 0 && keyAnchors.contains(newAnchor))
+            || (line.oldLine > 0 && keyAnchors.contains(oldAnchor))
+        if changedLinesOnly, line.kind == .context, comments.isEmpty, !carriesNote, !isKeyLine {
             return
+        }
+        if isKeyLine {
+            keyLines.insert(index)
         }
         if newSide != nil {
             shown.insert(newAnchor)
@@ -322,6 +333,13 @@ private struct Builder {
             return nil
         }
         return hidden.files.contains(document.files[file])
+    }
+}
+
+private extension DiffRows.Anchor {
+    /// A key line's place: its side says which of a line's numbers it counts, as the note's does.
+    init(_ item: PRKeyLines.Item) {
+        self.init(path: item.path, line: item.line, isNewSide: item.side == PRDiffSide.right.rawValue)
     }
 }
 
