@@ -68,10 +68,13 @@ struct PRDescriptionView: View {
                     withAnimation(AppMotion.fold) { proxy.scrollTo(Self.pendingList, anchor: .top) }
                 }
             #if os(iOS)
-                // The keyboard's arrival is what covers a box that has just opened, Post and all.
+                // The keyboard's arrival is what covers a box that has just opened, Post and all. The keyboard has
+                // already moved the page, so the rest happens at once: a hardware key on an iPad swaps the keyboard
+                // for its bar and back several times a second, and an animated scroll here overlapped the next
+                // change. The app then never went idle again (jai/prhub#200).
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                     issue200Trace("reveal from keyboardDidShow")
-                    reveal(in: proxy)
+                    reveal(in: proxy, animated: false)
                 }
             #endif
                 // The next opening must be measured even when it has the same height and no keyboard.
@@ -115,10 +118,11 @@ struct PRDescriptionView: View {
     }
 
     /// The whole of the box that is open, its buttons included, above the keyboard.
-    private func reveal(in proxy: ScrollViewProxy, grew: Bool = false) {
+    private func reveal(in proxy: ScrollViewProxy, grew: Bool = false, animated: Bool = true) {
         issue200RevealCount += 1
         let number = issue200RevealCount
-        var transaction = Transaction(animation: AppMotion.fold)
+        var transaction = Transaction(animation: animated ? AppMotion.fold : nil)
+        transaction.disablesAnimations = !animated
         issue200Trace("reveal \(number) start animated=\(transaction.animation != nil && !transaction.disablesAnimations) grew=\(grew)")
         transaction.addAnimationCompletion { issue200Trace("reveal \(number) done") }
         withTransaction(transaction) {
