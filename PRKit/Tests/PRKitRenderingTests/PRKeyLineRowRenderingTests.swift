@@ -132,12 +132,13 @@ struct PRKeyLineRowRenderingTests {
         #expect(looksTicked, "a ticked line looks ticked")
     }
 
-    /// The sample acme/web#412's first key line as the panel's list draws it, with Copy, Add to review and Explain.
+    /// The widest chip pair, Decision and Should fix, with the sample's first line's words.
     private static func sampleRow(isAdded: Bool) -> PRKeyLineRow {
         PRKeyLineRow(
             item: PRKeyLines.Item(
-                path: "src/checkout/CheckoutError.tsx", line: 9, side: "RIGHT", kind: "risk",
-                why: "If retryPayment throws, retrying stays true and the button stays disabled."
+                path: "src/checkout/CheckoutError.tsx", line: 9, side: "RIGHT", kind: "decision",
+                why: "If retryPayment throws, retrying stays true and the button stays disabled.",
+                severity: "should_fix", suggestedFix: "Add an idempotency key to the retry request."
             ),
             isSelected: false, isReviewed: false, show: {}, explain: {}, setReviewed: { _ in }, isAdded: isAdded,
             addToReview: {}

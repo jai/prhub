@@ -64,6 +64,8 @@ const summary = {
   points: [],
   bugs: [],
   slop: { isSlop: false, tells: [] },
+  proof: { holds: true, evidence: "Matches the description." },
+  tests: { quality: "not_applicable" as const, evidence: "No testable change." },
 };
 
 function hostedEnv(userId: string, ownKey: string | null, askReady = true): Env {

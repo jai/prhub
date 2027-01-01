@@ -75,11 +75,23 @@ enum PRSamplePage {
             "If retryPayment throws, retrying stays true and the button stays disabled.",
             "The retry relies on the server ignoring a second payment. Is that guaranteed?",
         ]
+        let severities = ["blocker", "should_fix", "nit", "by_design", "blocker", "nit"]
         let items = (0 ..< 6).map { index in
             let path = index.isMultiple(of: 2) ? "src/checkout/CheckoutError.tsx" : "src/checkout/payments.ts"
             let kind = index.isMultiple(of: 2) ? "risk" : "decision"
-            return #"{"path": "\#(path)", "line": \#(9 + index), "side": "RIGHT", "kind": "\#(kind)", "#
-                + #""why": "\#(whys[index % 2])"}"#
+            let fixes = [
+                "Wrap retryPayment in try-catch and reset retrying on failure.",
+                "Add an idempotency key to the retry request.",
+            ]
+            var json = #"{"path": "\#(path)", "line": \#(9 + index), "side": "RIGHT", "kind": "\#(kind)", "#
+                + #""why": "\#(whys[index % 2])", "severity": "\#(severities[index])", "#
+                + #""suggestedFix": "\#(fixes[index % 2])""#
+            if kind == "decision" {
+                json += #", "alternative": "Use the Payments SDK built-in retry""#
+                json += #", "alternativeWhy": "The PR rolls its own retry instead of the SDK method.""#
+            }
+            json += "}"
+            return json
         }
         return """
         {"items": [\(items.joined(separator: ","))],
@@ -89,7 +101,9 @@ enum PRSamplePage {
                      "bugs": [{"path": "src/checkout/CheckoutError.tsx", "line": 9, "side": "RIGHT",
                                "why": "A thrown retry leaves the button disabled for good."}],
                      "requirements": {"state": "mismatch", "tickets": ["WEB-31"],
-                                      "gaps": ["No limit on how many times a payment can be retried"]}},
+                                      "gaps": ["No limit on how many times a payment can be retried"]},
+                     "proof": {"holds": false, "evidence": "The diff adds retryPayment but does not guard against a thrown error."},
+                     "tests": {"quality": "missing", "evidence": "No test file changed in this PR."}},
          "context": 100, "leftOut": []}
         """
     }()

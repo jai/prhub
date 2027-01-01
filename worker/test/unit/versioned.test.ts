@@ -220,6 +220,8 @@ const SUMMARY = {
   points: ["One", "Two", "Three", "Four", "Five", "Six"],
   bugs: [{ path: "x", line: 99, side: "RIGHT", why: "Off by one." }],
   slop: { isSlop: false, tells: ["ignored"] },
+  proof: { holds: true, evidence: "The change matches its description." },
+  tests: { quality: "real", evidence: "Tests cover the changed path." },
 };
 
 test("testIssue168KeyLinesReportsAnthropicBillingAndRedactsTheKey", async () => {

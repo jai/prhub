@@ -339,13 +339,23 @@ const DIFF = `diff --git a/src/retry.ts b/src/retry.ts
 
 const REVIEW: KeyLines = {
   items: [
-    { path: "src/retry.ts", line: 11, side: "RIGHT", kind: "risk", why: "Three sends, not two." },
+    {
+      path: "src/retry.ts",
+      line: 11,
+      side: "RIGHT",
+      kind: "risk",
+      why: "Three sends, not two.",
+      severity: "should_fix",
+      suggestedFix: "Cap retries at two.",
+    },
     {
       path: "src/retry.ts",
       line: 11,
       side: "LEFT",
       kind: "logic",
       why: "The single send it replaces.",
+      severity: "by_design",
+      suggestedFix: "Intentional replacement of the single-send path.",
     },
   ],
   summary: {
@@ -357,6 +367,11 @@ const REVIEW: KeyLines = {
     ],
     requirements: { state: "mismatch", tickets: ["ENG-12"], gaps: ["Does not fail loudly."] },
     slop: { isSlop: true, tells: ['Opens with "This PR"'] },
+    proof: {
+      holds: false,
+      evidence: "The retry loop runs three times but the description says two.",
+    },
+    tests: { quality: "missing", evidence: "No test covers the retry path." },
   },
   context: 100,
   leftOut: ["big.json"],
@@ -378,8 +393,10 @@ test("the review reads as the PR's page does, each bug and key line with its fil
     "Requirements: scope mismatch with ENG-12.\n- Does not fail loudly.",
     'Reads as AI slop: yes.\n- Opens with "This PR"',
     "What this does:\n- Retries a failed upload.",
-    "Key lines (2):\n- [risk] src/retry.ts:11: Three sends, not two.\n  > for (let attempt = 0; attempt <= 2; attempt++) {",
-    "- [logic] src/retry.ts:11 (old side): The single send it replaces.\n  > return send();",
+    "Proof: gaps. The retry loop runs three times but the description says two.",
+    "Tests: missing. No test covers the retry path.",
+    "Key lines (2):\n- [risk/should_fix] src/retry.ts:11: Three sends, not two.\n  > for (let attempt = 0; attempt <= 2; attempt++) {\n  Fix: Cap retries at two.",
+    "- [logic/by_design] src/retry.ts:11 (old side): The single send it replaces.\n  > return send();\n  Fix: Intentional replacement of the single-send path.",
     "did not read 1 files",
   ]) {
     assert.ok(text.includes(part), part);
@@ -456,7 +473,7 @@ test("the instructions hold the PR's ticket and the review, each fenced as data,
     '"the review flagged…"',
     "say so plainly\nwhen you disagree",
     "<prhub-review>\nRisk: medium. Uploads now repeat.",
-    "- [risk] src/retry.ts:11: Three sends, not two.",
+    "- [risk/should_fix] src/retry.ts:11: Three sends, not two.",
   ]) {
     assert.ok(prompt.includes(part), part);
   }

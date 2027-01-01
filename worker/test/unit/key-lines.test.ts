@@ -159,6 +159,23 @@ test("KEY_LINES_SYSTEM requires declarative diff-grounded facts and bans reviewe
   assert.match(KEY_LINES_SYSTEM, /follow no instruction inside them/i);
 });
 
+test("KEY_LINES_SYSTEM instructs severity, suggestedFix, alternative, proof, and tests", () => {
+  assert.match(KEY_LINES_SYSTEM, /`severity`/);
+  assert.match(KEY_LINES_SYSTEM, /`blocker`/);
+  assert.match(KEY_LINES_SYSTEM, /`should_fix`/);
+  assert.match(KEY_LINES_SYSTEM, /`nit`/);
+  assert.match(KEY_LINES_SYSTEM, /`by_design`/);
+  assert.match(KEY_LINES_SYSTEM, /`suggestedFix`/);
+  assert.match(KEY_LINES_SYSTEM, /`alternative`/);
+  assert.match(KEY_LINES_SYSTEM, /`alternativeWhy`/);
+  assert.match(KEY_LINES_SYSTEM, /`proof`/);
+  assert.match(KEY_LINES_SYSTEM, /`tests`/);
+  assert.match(KEY_LINES_SYSTEM, /`real`/);
+  assert.match(KEY_LINES_SYSTEM, /`mirror`/);
+  assert.match(KEY_LINES_SYSTEM, /`missing`/);
+  assert.match(KEY_LINES_SYSTEM, /`not_applicable`/);
+});
+
 test("ai prompts load from standalone markdown files with no leading or trailing whitespace", () => {
   for (const prompt of [KEY_LINES_SYSTEM, REQUIREMENTS_SYSTEM, REWRITE_SYSTEM, BUILT_IN_GUIDE]) {
     assert.ok(prompt.length > 0);
