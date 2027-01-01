@@ -21,28 +21,42 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     func testIssue200PasteAfterWord() {
         let field = openReview(largeText: false, inDiff: false)
         defer { UIPasteboard.general.string = nil }
-        traceIdle("shift") { field.typeKey(.shift, modifierFlags: []) }
-        traceIdle("type a") { field.typeText("a") }
-        traceIdle("paste") { paste("x", into: field) }
+        settles("Shift") { field.typeKey(.shift, modifierFlags: []) }
+        settles("typing") { field.typeText("a") }
+        settles("Paste") { paste("x", into: field) }
         XCTAssertEqual(field.value as? String, "ax")
-        traceTeardownIdle()
+        settlesForTearDown()
     }
 
     func testIssue200PasteInsideWord() {
         let field = openReview(largeText: false, inDiff: false)
         defer { UIPasteboard.general.string = nil }
         // The simulator can drop the first hardware key after launch.
-        traceIdle("shift") { field.typeKey(.shift, modifierFlags: []) }
-        traceIdle("type ab") { field.typeText("ab") }
-        traceIdle("left arrow") { field.typeKey(.leftArrow, modifierFlags: []) }
-        traceIdle("paste") { paste("foo(bar)", into: field) }
+        settles("Shift") { field.typeKey(.shift, modifierFlags: []) }
+        settles("typing") { field.typeText("ab") }
+        settles("Left Arrow") { field.typeKey(.leftArrow, modifierFlags: []) }
+        settles("Paste") { paste("foo(bar)", into: field) }
         XCTAssertEqual(field.value as? String, "afoo(bar)b")
-        traceTeardownIdle()
+        settlesForTearDown()
     }
 
     private func paste(_ text: String, into field: XCUIElement) {
         UIPasteboard.general.string = text
         field.typeKey("v", modifierFlags: [.command])
+    }
+
+    /// XCTest waits up to a minute for the app to idle on either side of an action, then goes on. On an iPad a
+    /// hardware key swaps the keyboard for its bar and back, and an animation started during that never let the app
+    /// idle again (jai/prhub#200). Time the actions themselves so the test catches it even when the words are right.
+    private func settles(_ step: String, _ action: () -> Void) {
+        let start = ProcessInfo.processInfo.systemUptime
+        action()
+        XCTAssertLessThan(ProcessInfo.processInfo.systemUptime - start, 30, "The review must idle after \(step)")
+    }
+
+    /// The tear-down's first step, the launch appearance again, waits for the app to idle after the last key.
+    private func settlesForTearDown() {
+        settles("the last key") { XCUIDevice.shared.appearance = .light }
     }
 
     func testIssue200PasteAndScroll() throws {
