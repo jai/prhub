@@ -112,16 +112,19 @@ final class PRKitIssue220ReviewBoxUITests: PRHubUITestCase {
         }
     }
 
-    /// The key that goes to the next keyboard: Next keyboard (the globe), ABC on the emoji keyboard, else Emoji.
+    /// The key that goes to the next keyboard: Next keyboard (the globe), ABC on the emoji keyboard, else Emoji. The
+    /// row under the keys, where the Emoji key sits, is not always inside the keyboard's element: the app's too.
     private func switchKey(in keyboard: XCUIElement) -> XCUIElement {
-        for name in ["Next keyboard", "ABC", "Emoji"] {
-            let button = keyboard.buttons[name]
-            if button.exists {
-                return button
-            }
-            let key = keyboard.keys[name]
-            if key.exists {
-                return key
+        for scope in [keyboard, app] {
+            for name in ["Next keyboard", "ABC", "Emoji"] {
+                let button = scope.buttons[name].firstMatch
+                if button.exists {
+                    return button
+                }
+                let key = scope.keys[name].firstMatch
+                if key.exists {
+                    return key
+                }
             }
         }
         return keyboard.buttons["Next keyboard"]
