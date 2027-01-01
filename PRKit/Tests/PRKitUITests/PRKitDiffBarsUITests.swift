@@ -43,7 +43,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         XCTAssertTrue(files.isHittable)
         let screen = app.windows.firstMatch.frame
         let shot = XCUIScreen.main.screenshot()
-        // The fixture is all additions. Compare the edges with the same column of unobstructed code.
+        // The fixture is all additions. Compare the bottom edge with the same column of unobstructed code.
         let image = try screenImage(shot)
         let scale = CGFloat(image.width) / screen.width
         // The iPad can have a navigator column beside the diff.
@@ -53,20 +53,24 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         let bandHeight: CGFloat = 6
         let openCodeY = screen.height / 2
         let headerTop = header.frame.minY - screen.minY
-        let top = CGRect(x: left, y: headerTop - edgeInset, width: width, height: bandHeight)
+        let transform = CGAffineTransform(scaleX: scale, y: scale)
+        // Just above the header's top edge, below the Dynamic Island and the clock, and just inside it, above its path.
+        let fill = HeaderFill(
+            status: CGRect(x: left, y: headerTop - 6, width: width, height: 4).applying(transform),
+            header: CGRect(x: left, y: headerTop + 2, width: width, height: 4).applying(transform)
+        )
         let middle = CGRect(x: left, y: openCodeY, width: width, height: bandHeight)
         let bottom = CGRect(x: left, y: screen.height - edgeInset, width: width, height: bandHeight)
-        let transform = CGAffineTransform(scaleX: scale, y: scale)
-        let above = try greenTint(in: image, band: top.applying(transform))
+        let mismatch = try fill.mismatch(in: image)
         let reference = try greenTint(in: image, band: middle.applying(transform))
         let below = try greenTint(in: image, band: bottom.applying(transform))
         let viewport = table.frame
-        let bar = CGRect(x: viewport.minX - screen.minX, y: 0, width: viewport.width, height: headerTop)
-        let (change, first, next) = try barChange(afterScrolling: table, from: image, band: bar.applying(transform))
+        let (scrolled, first, next) = try fill.mismatch(afterScrolling: table, test: self)
         let attachment = XCTAttachment(screenshot: shot)
         let mode = appearance == .dark ? "dark" : "light"
-        let delta = String(format: "%.3f", change)
-        attachment.name = "issue-212-\(mode)-top-\(above)-code-\(reference)-bottom-\(below)-change-\(delta)-lines-\(first)-\(next)"
+        let top = String(format: "%.1f", headerTop)
+        attachment.name = "issue-212-\(mode)-header-\(top)-fill-\(mismatch)-\(scrolled)-code-\(reference)-bottom-\(below)"
+            + "-lines-\(first)-\(next)"
         attachment.lifetime = .keepAlways
         add(attachment)
         continueAfterFailure = true
@@ -74,15 +78,64 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         XCTAssertEqual(viewport.minY, screen.minY, accuracy: 1)
         XCTAssertEqual(viewport.maxY, screen.maxY, accuracy: 1)
         XCTAssertGreaterThan(reference, 0, "The code has the tint of added lines")
-        // Halfway between the plain gap (zero) and the faintest bar in five runs per layout (3 of 22).
-        let minimumBarTint = 0.5 * (3.0 / 22.0)
-        XCTAssertGreaterThanOrEqual(Double(above), minimumBarTint * Double(reference), "The status bar shows the diff")
         XCTAssertGreaterThanOrEqual(Double(below), 0.3 * Double(reference), "The additions reach the home indicator")
-        // Mean absolute change on a 0...255 channel scale. A solid fill stays at zero.
-        XCTAssertGreaterThanOrEqual(change, 0.02, "The status bar shows the code moving behind it")
+        // Largest difference of one averaged color channel, 0...255. One solid fill is zero; the bar's material over the
+        // code was 5 or more in both appearances.
+        let sameFill = 2
+        XCTAssertLessThanOrEqual(mismatch, sameFill, "The pinned header's fill reaches the top of the screen")
+        XCTAssertLessThanOrEqual(scrolled, sameFill, "The header's fill stays put while the code moves under it")
+        // Nothing but the clock above the header: the safe area's top is the status bar, at most 32 points on an iPad and
+        // 62 on an iPhone with the Dynamic Island. The right-handed iPad kept 54 more, empty.
+        let statusBar: CGFloat = UIDevice.current.userInterfaceIdiom == .pad ? 40 : 64
+        XCTAssertLessThanOrEqual(headerTop, statusBar, "The pinned header starts right below the status bar")
     }
 
-    private func screenImage(_ shot: XCUIScreenshot) throws -> CGImage {
+    /// The status bar's band against the pinned header's own fill, in screenshot pixels.
+    private struct HeaderFill {
+        let status: CGRect
+        let header: CGRect
+
+        func mismatch(in image: CGImage) throws -> Int {
+            let above = try averageColor(in: image, band: status)
+            let inside = try averageColor(in: image, band: header)
+            return zip(above, inside).map { abs(Int($0) - Int($1)) }.max() ?? .max
+        }
+
+        /// Again after a short drag that brings a different part of the fixture under the header.
+        @MainActor
+        func mismatch(
+            afterScrolling table: XCUIElement, test: PRKitDiffBarsUITests
+        ) throws -> (mismatch: Int, first: Int, next: Int) {
+            let first = try test.firstVisibleLineIndex(in: table)
+            let start = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+            let end = start.withOffset(CGVector(dx: 0, dy: -42))
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
+            test.waitForTableToSettle(table)
+            test.waitForBars(shown: false, "the bars stay hidden while scrolling down")
+            let nextLine = try test.firstVisibleLineIndex(in: table)
+            // The fixture repeats every five lines. A whole repeat can look identical through the bar.
+            let linesPerMember = 5
+            XCTAssertNotEqual((nextLine - first) % linesPerMember, 0, "The drag must reveal a different part of the fixture")
+            let next = try test.screenImage(XCUIScreen.main.screenshot())
+            return (try mismatch(in: next), first, nextLine)
+        }
+
+        private func averageColor(in image: CGImage, band: CGRect) throws -> [UInt8] {
+            let strip = try XCTUnwrap(image.cropping(to: band.integral))
+            var pixel = [UInt8](repeating: 0, count: 4)
+            try pixel.withUnsafeMutableBytes { buffer in
+                let context = try XCTUnwrap(CGContext(
+                    data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                context.interpolationQuality = .high
+                context.draw(strip, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            return Array(pixel.prefix(3))
+        }
+    }
+
+    func screenImage(_ shot: XCUIScreenshot) throws -> CGImage {
         let image = try XCTUnwrap(UIImage(data: shot.pngRepresentation))
         guard image.imageOrientation != .up else { return try XCTUnwrap(image.cgImage) }
         // Landscape screenshots store portrait pixels with an orientation tag.
@@ -94,7 +147,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         return try XCTUnwrap(upright.cgImage)
     }
 
-    private func waitForTableToSettle(_ table: XCUIElement) {
+    func waitForTableToSettle(_ table: XCUIElement) {
         // The viewport can be still while its rows are moving.
         let line = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'")).firstMatch
         var previous: (CGRect, String, CGRect)?
@@ -111,7 +164,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         }, "The diff table and its first code row must settle before sampling")
     }
 
-    private func firstVisibleLineIndex(in table: XCUIElement) throws -> Int {
+    func firstVisibleLineIndex(in table: XCUIElement) throws -> Int {
         let top = app.buttons["file-header-0"].frame.maxY
         let bottom = table.frame.maxY
         let lines = table.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'"))
@@ -123,47 +176,6 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
         // A cell can also have a suffix, such as diff-line-40-rest.
         let index = id.dropFirst("diff-line-".count).prefix(while: \.isNumber)
         return try XCTUnwrap(Int(index), "Expected a line index in \(id)")
-    }
-
-    private func barChange(
-        afterScrolling table: XCUIElement, from image: CGImage, band: CGRect
-    ) throws -> (change: Double, first: Int, next: Int) {
-        let first = try firstVisibleLineIndex(in: table)
-        let start = table.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
-        let end = start.withOffset(CGVector(dx: 0, dy: -42))
-        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.2)
-        waitForTableToSettle(table)
-        waitForBars(shown: false, "the bars stay hidden while scrolling down")
-        let nextLine = try firstVisibleLineIndex(in: table)
-        // The fixture repeats every five lines. A whole repeat can look identical through the bar.
-        let linesPerMember = 5
-        XCTAssertNotEqual((nextLine - first) % linesPerMember, 0, "The drag must reveal a different part of the fixture")
-        let shot = XCUIScreen.main.screenshot()
-        let next = try screenImage(shot)
-        let before = try barPixels(in: image, band: band)
-        let after = try barPixels(in: next, band: band)
-        // Average the absolute change in each color channel over every pixel, skipping alpha.
-        var total = 0
-        for offset in stride(from: 0, to: before.count, by: 4) {
-            for channel in offset ..< offset + 3 {
-                total += abs(Int(before[channel]) - Int(after[channel]))
-            }
-        }
-        return (Double(total) / Double(before.count / 4 * 3), first, nextLine)
-    }
-
-    private func barPixels(in image: CGImage, band: CGRect) throws -> [UInt8] {
-        let strip = try XCTUnwrap(image.cropping(to: band.integral))
-        var pixels = [UInt8](repeating: 0, count: strip.width * strip.height * 4)
-        try pixels.withUnsafeMutableBytes { buffer in
-            let context = try XCTUnwrap(CGContext(
-                data: buffer.baseAddress, width: strip.width, height: strip.height, bitsPerComponent: 8,
-                bytesPerRow: strip.width * 4, space: CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            context.draw(strip, in: CGRect(x: 0, y: 0, width: strip.width, height: strip.height))
-        }
-        return pixels
     }
 
     private func greenTint(in image: CGImage, band: CGRect) throws -> Int {
@@ -238,7 +250,7 @@ final class PRKitDiffBarsUITests: PRHubUITestCase {
 
     /// The Settings tab stands for both bars, a phone's tab bar or an iPad's tabs at the top: they leave and come back
     /// together.
-    private func waitForBars(shown: Bool, _ message: String) {
+    func waitForBars(shown: Bool, _ message: String) {
         let settings = app.tab(.settings)
         XCTAssertTrue(waitFor { (settings.exists && settings.isHittable) == shown }, message)
     }
