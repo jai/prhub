@@ -21,21 +21,23 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     func testIssue200PasteAfterWord() {
         let field = openReview(largeText: false, inDiff: false)
         defer { UIPasteboard.general.string = nil }
-        field.typeKey(.shift, modifierFlags: [])
-        field.typeText("a")
-        paste("x", into: field)
+        traceIdle("shift") { field.typeKey(.shift, modifierFlags: []) }
+        traceIdle("type a") { field.typeText("a") }
+        traceIdle("paste") { paste("x", into: field) }
         XCTAssertEqual(field.value as? String, "ax")
+        traceTeardownIdle()
     }
 
     func testIssue200PasteInsideWord() {
         let field = openReview(largeText: false, inDiff: false)
         defer { UIPasteboard.general.string = nil }
         // The simulator can drop the first hardware key after launch.
-        field.typeKey(.shift, modifierFlags: [])
-        field.typeText("ab")
-        field.typeKey(.leftArrow, modifierFlags: [])
-        paste("foo(bar)", into: field)
+        traceIdle("shift") { field.typeKey(.shift, modifierFlags: []) }
+        traceIdle("type ab") { field.typeText("ab") }
+        traceIdle("left arrow") { field.typeKey(.leftArrow, modifierFlags: []) }
+        traceIdle("paste") { paste("foo(bar)", into: field) }
         XCTAssertEqual(field.value as? String, "afoo(bar)b")
+        traceTeardownIdle()
     }
 
     private func paste(_ text: String, into field: XCUIElement) {
@@ -65,7 +67,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     private func openReview(largeText: Bool, inDiff: Bool) -> XCUIElement {
         let pad = UIDevice.current.userInterfaceIdiom == .pad
         XCUIDevice.shared.orientation = pad ? .landscapeLeft : .portrait
-        var arguments = ["-PRHubPaired", "-prhubAlertsDeclined", "YES"]
+        var arguments = ["-PRHubPaired", "-prhubAlertsDeclined", "YES", "-PRHubTraceIdle"]
         if largeText {
             arguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXL"]
         }
@@ -88,6 +90,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         app.waitForStill(keyboard)
         app.waitForStill(send)
+        dumpIdleTrace("review open")
         return field
     }
 
