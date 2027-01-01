@@ -72,17 +72,20 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         app.launch(arguments, appearance: .light)
         app.openPR("Show a retry button when checkout fails")
         if inDiff {
-            let diff = app.buttons["pr-files-changed"]
-            XCTAssertTrue(app.reveal(diff))
+            let diff = app.buttons["pr-files-changed"].firstMatch
+            XCTAssertTrue(diff.waitForExistence(timeout: 10))
             diff.tap()
             XCTAssertTrue(app.buttons["file-header-0"].waitForExistence(timeout: 10))
         }
-        let request = app.buttons["pr-review-request-changes"]
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-        let send = app.buttons["inline-composer-send"]
+        let request = app.buttons["pr-review-request-changes"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
+        let send = app.buttons["inline-composer-send"].firstMatch
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(request.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.reveal(request))
+        // The diff's review bar stays below the code. Only the PR page needs scrolling.
+        if !inDiff {
+            XCTAssertTrue(app.reveal(request))
+        }
         request.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
@@ -93,14 +96,13 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
 
     private func checkOverflow(largeText: Bool, inDiff: Bool = false, pasteForty: Bool = false) throws {
         let field = openReview(largeText: largeText, inDiff: inDiff)
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         let keyboard = app.keyboards.firstMatch
         let initialHeight = field.frame.height
         let heading = app.staticTexts["pr-request-changes-heading"].firstMatch
         if inDiff {
             XCTAssertTrue(heading.waitForExistence(timeout: 5))
             recordScreenshot("overflow-diff-large-empty")
-            print("Overflow diff empty", field.frame, heading.frame, send.frame, keyboard.frame)
             XCTAssertLessThan(initialHeight, 2 * heading.frame.height, "The empty box is one line high")
         }
         let lastNumber = pasteForty ? 39 : (inDiff ? 15 : 14)
@@ -111,56 +113,55 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         field.press(forDuration: 0.8)
         let paste = app.menuItems["Paste"].firstMatch
         let pasteButton = app.buttons["Paste"].firstMatch
-        XCTAssertTrue(waitFor { paste.exists || pasteButton.exists }, "The edit menu offers Paste")
-        (paste.exists ? paste : pasteButton).tap()
+        var action: XCUIElement?
+        XCTAssertTrue(waitFor {
+            if paste.exists {
+                action = paste
+            } else if pasteButton.exists {
+                action = pasteButton
+            }
+            return action != nil
+        }, "The edit menu offers Paste")
+        try XCTUnwrap(action).tap()
         XCTAssertTrue(waitFor { field.value as? String == draft })
         _ = waitFor { send.frame.maxY <= keyboard.frame.minY && send.isHittable }
         app.waitForStill(send)
-        XCTAssertGreaterThan(field.frame.height, initialHeight)
-        if inDiff {
-            let cancel = app.buttons["Cancel"]
-            recordScreenshot("overflow-diff-large-pasted")
-            print("Overflow diff 16 lines", field.frame, send.frame, cancel.frame, keyboard.frame)
-            XCTAssertGreaterThanOrEqual(field.frame.minY, heading.frame.maxY)
-            XCTAssertTrue(app.windows.firstMatch.frame.contains(field.frame))
-            XCTAssertTrue(send.isHittable && cancel.isHittable)
-            XCTAssertLessThanOrEqual(max(send.frame.maxY, cancel.frame.maxY), keyboard.frame.minY)
-            return
-        }
+        let before = field.frame
+        XCTAssertGreaterThan(before.height, initialHeight)
         if pasteForty {
-            let ends = try visibleEnds(in: field, named: "overflow-phone-forty-paste")
-            print("Overflow 40 pasted", field.frame, send.frame, keyboard.frame, ends)
+            let ends = try visibleEnds(in: before, named: "overflow-phone-forty-paste")
+            print("Overflow 40 pasted", before, send.frame, keyboard.frame, ends)
             XCTAssertTrue(ends.last && !ends.first, "Paste must keep the last line visible before any swipe")
             XCTAssertTrue(send.isHittable && app.buttons["Cancel"].isHittable)
             XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY)
             return
         }
-        let before = field.frame
-        let label = largeText ? "large" : "regular"
-        try checkScrolling(field: field, draft: draft, label: label)
+        let label = inDiff ? "diff-large" : (largeText ? "large" : "regular")
+        // The diff hides the navigation bar when the keyboard comes up.
+        let top = inDiff ? heading.frame.maxY : app.navigationBars.firstMatch.frame.maxY
+        try checkScrolling(field: field, before: before, draft: draft, label: label, top: top)
         if UIDevice.current.userInterfaceIdiom == .phone {
             try checkFortyLines(field: field, draft: draft, cappedHeight: before.height)
         }
     }
 
-    private func checkScrolling(field: XCUIElement, draft: String, label: String) throws {
-        let send = app.buttons["inline-composer-send"]
+    private func checkScrolling(field: XCUIElement, before: CGRect, draft: String, label: String, top: CGFloat) throws {
+        let send = app.buttons["inline-composer-send"].firstMatch
         let cancel = app.buttons["Cancel"]
         let keyboard = app.keyboards.firstMatch
-        let pasted = try visibleEnds(in: field, named: "overflow-\(label)-pasted")
-        let before = field.frame
+        let pasted = try visibleEnds(in: before, named: "overflow-\(label)-pasted")
         let button = send.frame
-        let top = app.navigationBars.firstMatch.frame.maxY
         let bottom = keyboard.frame.minY
-        let controlsVisible = send.isHittable && cancel.isHittable && button.maxY <= bottom && cancel.frame.maxY <= bottom
-        print("Overflow 15 lines, controls visible \(controlsVisible), Cancel \(cancel.frame)")
+        let cancelFrame = cancel.frame
+        let controlsVisible = send.isHittable && cancel.isHittable && button.maxY <= bottom && cancelFrame.maxY <= bottom
+        print("Overflow \(label), controls visible \(controlsVisible), Cancel \(cancelFrame)")
         print("Overflow \(label) editor \(before), Send \(button), visible band \(top)...\(bottom), text \(pasted)")
-        let first = try scrollToEnd(field, send: send, label: label, first: true)
-        let last = try scrollToEnd(field, send: send, label: label, first: false)
-        print("Overflow first \(first), last \(last), frame \(field.frame)")
+        let first = try scrollToEnd(field, send: send, start: before, button: button, label: label, first: true)
+        let last = try scrollToEnd(field, send: send, start: before, button: button, label: label, first: false)
+        print("Overflow first \(first), last \(last)")
         XCTAssertTrue(app.windows.firstMatch.frame.contains(before), "The editor extends beyond the window")
         XCTAssertTrue(controlsVisible && send.isHittable && cancel.isHittable, "Cancel and Submit must remain tappable")
-        XCTAssertGreaterThanOrEqual(before.minY, top - 1, "The editor fits above the keyboard")
+        XCTAssertGreaterThanOrEqual(before.minY, top - 1, "The editor clears the heading or navigation bar")
         assertStill(field.frame, before, "The page stayed still while scrolling to the last line")
         assertStill(send.frame, button, "Submit stayed in place")
         XCTAssertTrue(pasted.last && !pasted.first, "Paste keeps the insertion point visible")
@@ -170,10 +171,8 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     }
 
     private func scrollToEnd(
-        _ field: XCUIElement, send: XCUIElement, label: String, first: Bool
+        _ field: XCUIElement, send: XCUIElement, start: CGRect, button: CGRect, label: String, first: Bool
     ) throws -> (first: Bool, last: Bool) {
-        let start = field.frame
-        let button = send.frame
         let end = first ? "first" : "last"
         var visible = (first: false, last: false)
         for _ in 0 ..< 4 {
@@ -183,9 +182,10 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
                 field.swipeUp(velocity: .fast)
             }
             app.waitForStill(send)
-            assertStill(field.frame, start, "The page stayed still while scrolling to the \(end) line")
+            let frame = field.frame
+            assertStill(frame, start, "The page stayed still while scrolling to the \(end) line")
             assertStill(send.frame, button, "Submit stayed in place")
-            visible = try visibleEnds(in: field, named: "overflow-\(label)-\(end)")
+            visible = try visibleEnds(in: frame, named: "overflow-\(label)-\(end)")
             if first ? visible.first : visible.last {
                 break
             }
@@ -202,17 +202,18 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
     }
 
     private func checkFortyLines(field: XCUIElement, draft: String, cappedHeight: CGFloat) throws {
-        let send = app.buttons["inline-composer-send"]
+        let send = app.buttons["inline-composer-send"].firstMatch
         let cancel = app.buttons["Cancel"]
         let keyboard = app.keyboards.firstMatch
         let more = (16 ... 39).map { "\($0)" } + ["Last review line"]
         let extra = "\n" + more.joined(separator: "\n")
         type(extra, into: field)
         app.waitForStill(send)
-        let ends = try visibleEnds(in: field, named: "overflow-phone-forty")
-        print("Overflow 40 lines, editor \(field.frame), Send \(send.frame), keyboard \(keyboard.frame)")
+        let frame = field.frame
+        let ends = try visibleEnds(in: frame, named: "overflow-phone-forty")
+        print("Overflow 40 lines, editor \(frame), Send \(send.frame), keyboard \(keyboard.frame)")
         XCTAssertEqual(field.value as? String, draft + extra, "All 40 lines remain in the draft")
-        XCTAssertEqual(field.frame.height, cappedHeight, accuracy: 1, "The editor stopped growing")
+        XCTAssertEqual(frame.height, cappedHeight, accuracy: 1, "The editor stopped growing")
         XCTAssertTrue(ends.last && !ends.first, "The last line stays visible while typing")
         XCTAssertTrue(keyboard.exists && send.frame.maxY <= keyboard.frame.minY)
         XCTAssertTrue(send.isHittable && cancel.isHittable, "Cancel and Submit remain tappable at 40 lines")
@@ -220,7 +221,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
 
     /// Only the two end lines reach this far across the field. Inspect the rendered field,
     /// since the accessibility value contains every line even when it is scrolled away.
-    private func visibleEnds(in field: XCUIElement, named name: String) throws -> (first: Bool, last: Bool) {
+    private func visibleEnds(in bounds: CGRect, named name: String) throws -> (first: Bool, last: Bool) {
         let screenshot = XCUIScreen.main.screenshot()
         let attachment = XCTAttachment(screenshot: screenshot)
         attachment.name = name
@@ -231,7 +232,7 @@ final class PRKitIssue200OverflowUITests: PRHubUITestCase {
         // before we sample the editor, so the same pixels appear in the attachment and the check.
         let image = try XCTUnwrap(UIImage(data: screenshot.pngRepresentation))
         let screen = app.frame
-        let frame = field.frame.offsetBy(dx: -screen.minX, dy: -screen.minY)
+        let frame = bounds.offsetBy(dx: -screen.minX, dy: -screen.minY)
         let crop = UIGraphicsImageRenderer(size: frame.size).image { _ in
             image.draw(in: CGRect(x: -frame.minX, y: -frame.minY, width: screen.width, height: screen.height))
         }

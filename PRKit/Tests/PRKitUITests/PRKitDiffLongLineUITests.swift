@@ -59,7 +59,7 @@ final class PRKitDiffLongLineUITests: PRHubUITestCase {
             appearance: .light
         )
         app.openPR(Self.title)
-        let files = app.buttons["pr-files-changed"]
+        let files = app.buttons["pr-files-changed"].firstMatch
         XCTAssertTrue(app.reveal(files), "Files changed, on the PR's page")
         files.tap()
         XCTAssertTrue(app.buttons["file-header-0"].waitForExistence(timeout: 10))

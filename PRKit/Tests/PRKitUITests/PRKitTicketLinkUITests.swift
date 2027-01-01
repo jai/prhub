@@ -19,7 +19,7 @@ final class PRKitTicketLinkUITests: PRHubUITestCase {
 
     func testATapOnAPRsTicketOpensItOverThePR() {
         app.openPR(checkout)
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 10))
         let tickets = app.descendants(matching: .any)["pr-tickets"].firstMatch
         XCTAssertTrue(tickets.waitForExistence(timeout: 5), "the PR's page lists its tickets")
         let ticket = tickets.buttons.firstMatch
@@ -35,7 +35,7 @@ final class PRKitTicketLinkUITests: PRHubUITestCase {
     }
 
     func testATapOnARowsTicketOpensItOverTheList() {
-        let row = app.staticTexts[checkout]
+        let row = app.staticTexts[checkout].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 30))
         let spoken = NSPredicate(format: "identifier == 'list-pr-row' AND label BEGINSWITH 'Open, acme/web#412, '")
         XCTAssertTrue(app.buttons.matching(spoken).firstMatch.exists, "the row says its state and whole reference first")
@@ -49,10 +49,10 @@ final class PRKitTicketLinkUITests: PRHubUITestCase {
         XCTAssertGreaterThanOrEqual(ticket.frame.height, rowHeight, "a finger's height at least")
 
         // A wide screen may already have a PR beside the list.
-        let hadPR = app.buttons["pr-review-changes"].exists
+        let hadPR = app.buttons["pr-review-changes"].firstMatch.exists
         ticket.tap()
         assertTheTicketIsOpenOverPRHub()
-        XCTAssertEqual(app.buttons["pr-review-changes"].exists, hadPR, "the ticket's tap is not the row's: no PR opened")
+        XCTAssertEqual(app.buttons["pr-review-changes"].firstMatch.exists, hadPR, "the ticket's tap is not the row's: no PR opened")
         recordScreenshot("pr-row-ticket-open")
     }
 

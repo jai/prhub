@@ -41,20 +41,20 @@ final class PRKitPRPageUITests: PRHubUITestCase {
     func testAReviewsSendButtonStaysAboveTheKeyboard() throws {
         launch([])
         openCheckout()
-        let request = app.buttons["pr-review-request-changes"]
+        let request = app.buttons["pr-review-request-changes"].firstMatch
         for _ in 0 ..< 5 {
-            guard !app.holdsOnceStill(request, { request.exists && request.isHittable }) else { break }
+            guard !app.holdsOnceStill(request, { request.isHittable }) else { break }
             app.swipeUp(velocity: .slow)
         }
         request.tap()
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         field.typeText("line one\nline two\nline three\nline four\nline five\nline six")
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "the software keyboard must be visible for this layout check")
-        let send = app.buttons["inline-composer-send"]
-        XCTAssertTrue(waitFor { send.exists && send.isHittable && send.frame.maxY <= keyboard.frame.minY },
+        let send = app.buttons["inline-composer-send"].firstMatch
+        XCTAssertTrue(waitFor { send.isHittable && send.frame.maxY <= keyboard.frame.minY },
                       "the send button remains above the software keyboard")
         try picture("review-box-keyboard-up")
         XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY, "the send button overlaps the keyboard")
@@ -65,13 +65,13 @@ final class PRKitPRPageUITests: PRHubUITestCase {
     func testIssue185ReviewWordsStayWhenTheReviewTypeChanges() throws {
         launch([])
         openCheckout()
-        let approve = app.buttons["pr-review-approve"]
+        let approve = app.buttons["pr-review-approve"].firstMatch
         for _ in 0 ..< 5 {
-            guard !app.holdsOnceStill(approve, { approve.exists && approve.isHittable }) else { break }
+            guard !app.holdsOnceStill(approve, { approve.isHittable }) else { break }
             app.swipeUp(velocity: .slow)
         }
         approve.tap()
-        let field = app.descendants(matching: .any)["inline-composer-field"].firstMatch
+        let field = app.textFields["inline-composer-field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
         let words = "Looks good, one nit"
@@ -79,12 +79,11 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCTAssertTrue(waitFor { (field.value as? String) == words }, "the words are in the Approve box")
 
         for (button, name) in [("pr-review-request-changes", "Request changes"), ("pr-review-comment", "Comment")] {
-            app.buttons[button].tap()
-            let box = app.descendants(matching: .any)["inline-composer-field"].firstMatch
-            XCTAssertTrue(box.waitForExistence(timeout: 5), "the \(name) box is open")
-            XCTAssertTrue(waitFor { (box.value as? String) == words }, "the words stay after switching to \(name)")
+            app.buttons[button].firstMatch.tap()
+            XCTAssertTrue(field.waitForExistence(timeout: 5), "the \(name) box is open")
+            XCTAssertTrue(waitFor { (field.value as? String) == words }, "the words stay after switching to \(name)")
         }
-        app.buttons["pr-review-approve"].tap()
+        app.buttons["pr-review-approve"].firstMatch.tap()
         XCTAssertTrue(waitFor { (field.value as? String) == words }, "the words stay after switching back to Approve")
         try picture("issue-185-review-words-kept")
     }
@@ -96,35 +95,38 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         openCheckout()
         let buttons = [
             "pr-files-changed", "pr-review-changes", "pr-review-approve", "pr-review-request-changes", "pr-review-comment",
-        ].map { app.buttons[$0] }
+        ].map { app.buttons[$0].firstMatch }
         app.waitForStill(buttons[0])
         try picture("pr-page-top")
         for button in buttons {
             XCTAssertTrue(app.isClearOfBars(button), "\(button) is on screen without scrolling")
         }
-        XCTAssertLessThanOrEqual(buttons[0].frame.maxY, buttons[2].frame.minY, "Files changed, then the review buttons")
-        let actionsEnd = try XCTUnwrap(buttons.map(\.frame.maxY).max())
+        let frames = buttons.map(\.frame)
+        XCTAssertLessThanOrEqual(frames[0].maxY, frames[2].minY, "Files changed, then the review buttons")
+        let actionsEnd = try XCTUnwrap(frames.map(\.maxY).max())
         let summary = app.descendants(matching: .any)["pr-summary"].firstMatch
         XCTAssertTrue(summary.exists)
         XCTAssertLessThanOrEqual(actionsEnd, summary.frame.minY, "the PR at a glance is under them")
 
         // The page is lazy: the description is made as it comes near, so it is measured against what is still drawn.
-        let checks = app.buttons["checks-header"]
+        let checks = app.buttons["checks-header"].firstMatch
         XCTAssertTrue(app.reveal(checks))
+        let checksTop = checks.frame.minY
         for button in buttons where button.exists {
-            XCTAssertLessThan(button.frame.maxY, checks.frame.minY, "the status is under them")
+            XCTAssertLessThan(button.frame.maxY, checksTop, "the status is under them")
         }
-        let description = app.buttons["pr-edit-description"]
+        let description = app.buttons["pr-edit-description"].firstMatch
         for _ in 0 ..< 5 {
             guard !description.exists else { break }
             app.swipeUp(velocity: .slow)
         }
         XCTAssertTrue(description.exists)
+        let descriptionTop = description.frame.minY
         for button in buttons where button.exists {
-            XCTAssertLessThan(button.frame.maxY, description.frame.minY, "the description is under them")
+            XCTAssertLessThan(button.frame.maxY, descriptionTop, "the description is under them")
         }
         if checks.exists {
-            XCTAssertLessThan(checks.frame.maxY, description.frame.minY, "the status is still over the description")
+            XCTAssertLessThan(checks.frame.maxY, descriptionTop, "the status is still over the description")
         }
         try picture("pr-page-description")
     }
@@ -139,14 +141,15 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         XCTAssertTrue(app.buttons["pr-link-copy"].waitForExistence(timeout: 5))
         try picture("open-in-github-menu")
         app.buttons["pr-link-copy"].tap()
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5), "still on the PR, not in a browser")
+        let review = app.buttons["pr-review-changes"].firstMatch
+        XCTAssertTrue(review.waitForExistence(timeout: 5), "still on the PR, not in a browser")
     }
 
     /// The checks list starts collapsed even when checks are failing, and expands/collapses when its header is tapped.
     func testChecksListStartsCollapsedWhenFailingAndExpandsOnTap() throws {
         launch()
         openPR(rateLimit)
-        let checks = app.buttons["checks-header"]
+        let checks = app.buttons["checks-header"].firstMatch
         XCTAssertTrue(app.reveal(checks), "the checks summary row is reachable")
         XCTAssertEqual(checks.value as? String, "collapsed", "the checks list starts collapsed even when failing")
         let group = app.buttons["check-group-visual proof"]
@@ -195,7 +198,7 @@ final class PRKitPRPageUITests: PRHubUITestCase {
         let indicator = app.descendants(matching: .any)["pr-review-generating"].firstMatch
         XCTAssertTrue(indicator.waitForExistence(timeout: 5), "the AI review card appears while work is pending")
         assertAIReviewStatuses("Generating…")
-        XCTAssertTrue(app.buttons["pr-files-changed"].isHittable, "generation leaves the diff accessible")
+        XCTAssertTrue(app.buttons["pr-files-changed"].firstMatch.isHittable, "generation leaves the diff accessible")
     }
 
     func testAIReviewShowsFailureForAllSections() {
@@ -245,7 +248,7 @@ final class PRKitPRPageUITests: PRHubUITestCase {
 
     private func openPR(_ title: String) {
         app.openPR(title)
-        XCTAssertTrue(app.buttons["pr-review-changes"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["pr-review-changes"].firstMatch.waitForExistence(timeout: 5))
     }
 
     private func picture(_ name: String) throws {

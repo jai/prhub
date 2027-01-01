@@ -14,7 +14,7 @@ final class PRKitKeyLinesPanelUITests: PRHubUITestCase {
     func testTheLastKeyLineAndTheFilesFootAreClearOfTheTabBar() {
         app.launch(["-PRHubPaired", "-prhubAlertsDeclined", "YES"], appearance: .dark)
         app.openPR("Show a retry button when checkout fails")
-        let review = app.buttons["pr-review-changes"]
+        let review = app.buttons["pr-review-changes"].firstMatch
         XCTAssertTrue(app.reveal(review), "Review changes, under the PR's summary")
         review.tap()
         let context = app.buttons["key-lines-context-100"]
@@ -27,8 +27,9 @@ final class PRKitKeyLinesPanelUITests: PRHubUITestCase {
             .withOffset(CGVector(dx: context.frame.midX, dy: app.windows.firstMatch.frame.height * 0.6))
         var place = CGRect.null
         for _ in 0 ..< 40 {
-            guard !row.exists || row.frame != place else { break }
-            place = row.exists ? row.frame : .null
+            let current = row.exists ? row.frame : .null
+            guard current.isNull || current != place else { break }
+            place = current
             finger.press(
                 forDuration: 0.05, thenDragTo: finger.withOffset(CGVector(dx: 0, dy: -400)), withVelocity: .fast,
                 thenHoldForDuration: 0.2
