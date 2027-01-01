@@ -103,14 +103,14 @@ below.
 
 ## How long data is kept
 
-| Data                                        | Kept until                                                                              |
-| ------------------------------------------- | --------------------------------------------------------------------------------------- |
-| GitHub tokens and Anthropic key             | You sign out of your last phone, revoke the PRHub App on GitHub, or delete your account |
-| A session                                   | You sign out of that phone, or 180 days pass                                            |
-| Copies of a pull request and its AI answers | 30 days after the pull request leaves your list, while you are signed in                |
-| Activity records                            | 5,000 newer events replace them                                                         |
-| Sign-in attempt counts                      | The one-minute window ends                                                              |
-| Anonymous usage data, at PostHog            | One year after it is sent                                                               |
+| Data | Kept until |
+|---|---|
+| GitHub tokens and Anthropic key | You sign out of your last phone, revoke the PRHub App on GitHub, or delete your account |
+| A session | You sign out of that phone, or 180 days pass |
+| Copies of a pull request and its AI answers | 30 days after the pull request leaves your list, while you are signed in |
+| Activity records | 5,000 newer events replace them |
+| Sign-in attempt counts | The one-minute window ends |
+| Anonymous usage data, at PostHog | One year after it is sent |
 
 When you sign out of your last phone, the service drops your tokens, your Anthropic and Linear keys and your push tokens. It keeps
 your copies of pull requests, so that they are there when you sign in again. To remove them, delete your account.

@@ -92,11 +92,11 @@ Auth: `Authorization: Bearer <device secret>`. The secret need not be known yet:
 
 Errors, each `{"error": {"code", "message"}}`:
 
-| Status | `code`                 | When                                                                    |
-| ------ | ---------------------- | ----------------------------------------------------------------------- |
-| 400    | `validation_error`     | `code` is missing or is not 8 characters of the alphabet                |
-| 401    | `unauthorized`         | No bearer, or one outside 16–512 characters                             |
-| 401    | `pairing_code_invalid` | The code is unknown, already used or expired; one message for all three |
+| Status | `code` | When |
+|---|---|---|
+| 400 | `validation_error` | `code` is missing or is not 8 characters of the alphabet |
+| 401 | `unauthorized` | No bearer, or one outside 16–512 characters |
+| 401 | `pairing_code_invalid` | The code is unknown, already used or expired; one message for all three |
 
 The app does not retry a `401`: it asks for a new code. A paired secret works at once, everywhere.
 
@@ -137,16 +137,8 @@ Auth: a paired secret or `APP_TOKEN`. `Cache-Control: no-store`. The app reads i
       "key_lines": {
         "default": { "model": "claude-sonnet-5-5", "effort": "high" },
         "allowed": [
-          {
-            "model": "claude-haiku-5-5",
-            "label": "Haiku 5.5",
-            "efforts": ["low", "medium", "high"]
-          },
-          {
-            "model": "claude-sonnet-5-5",
-            "label": "Sonnet 5.5",
-            "efforts": ["low", "medium", "high"]
-          },
+          { "model": "claude-haiku-5-5", "label": "Haiku 5.5", "efforts": ["low", "medium", "high"] },
+          { "model": "claude-sonnet-5-5", "label": "Sonnet 5.5", "efforts": ["low", "medium", "high"] },
           { "model": "claude-opus-5-5", "label": "Opus 5.5", "efforts": ["low", "medium", "high"] }
         ]
       },
@@ -157,22 +149,22 @@ Auth: a paired secret or `APP_TOKEN`. `Cache-Control: no-store`. The app reads i
 }
 ```
 
-| Field                   | True when                                                                                                                                                                      | The app                                                                                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `features.ask_ai`       | `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT`, or `ASK_AGENT_ID`, `ASK_ENVIRONMENT_ID`, `ASK_VAULT_ID`, `ASK_CREDENTIAL_ID` and a key (`ASK_ANTHROPIC_API_KEY` or `ANTHROPIC_API_KEY`) | Shows Ask on a PR and a line                                                                                                                                 |
-| `features.key_lines`    | `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT`, or `ANTHROPIC_API_KEY` with `AI_ON_API_KEY=on`                                                                                          | Shows the Key lines panel and capsule                                                                                                                        |
-| `features.rewrite`      | `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT`, or `ANTHROPIC_API_KEY` with `AI_ON_API_KEY=on`                                                                                          | Shows Rewrite on the description                                                                                                                             |
-| `features.feedback`     | `FEEDBACKKIT_URL`, `FEEDBACKKIT_APP` and `FEEDBACKKIT_TOKEN` ([Feedback](#feedback))                                                                                           | Shows Feedback                                                                                                                                               |
-| `features.push`         | direct APNs (`APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_P8`, `APNS_BUNDLE_ID`), or Agent Pager (`AGENT_PAGER_URL`, `AGENT_PAGER_PUSH_TOKEN`)                                     | Registers for push; off: syncs on open and foreground only                                                                                                   |
-| `features.webhooks`     | `WEBHOOK_SECRET`                                                                                                                                                               | Diagnostics only: updates in seconds rather than about a minute ([Webhook reads](#webhook-reads))                                                            |
-| `login`                 | the GitHub login the Worker acts as; `null` if GitHub could not be asked                                                                                                       | "Your PRs", and whose review a row shows                                                                                                                     |
-| `orgs`                  | `GITHUB_ORGS`, comma-separated; absent when unset                                                                                                                              | The PR filter's default selection                                                                                                                            |
-| `ai.features.<feature>` | one entry per AI feature that is on (`key_lines`, `rewrite`, `ask`); `ai` is absent when none is                                                                               | The model picker: `default` is what runs when the app sends no choice; `allowed` is every model and effort it may send ([AI model choice](#ai-model-choice)) |
-| `ai_key_required`       | `true` when a signed-in hosted account needs its own Anthropic key to use AI and has no subscription available. Omitted otherwise                                              | Shows how to add the key in Settings                                                                                                                         |
-| `limits`                | always: each limit in force on this Worker, by name, in the unit its name ends with; `null` is off ([Limits](#limits))                                                         | Explains a `429 limit_reached`                                                                                                                               |
-| `feedback_direct`       | `{url}`: FeedbackKit's root, when `FEEDBACKKIT_APP_KEY` and `FEEDBACKKIT_PUBLIC_URL` are set too ([Feedback](#feedback))                                                       | Sends feedback to FeedbackKit itself with a token from `POST /feedback/token`                                                                                |
-| `app_latest`            | the newest PRHub build each TestFlight group can install, `{internal?, public?}`, each `{version, build}`; absent when it could not be read ([App updates](#app-updates))      | Update available, when its group's build is newer than the running one                                                                                       |
-| `metrickit`             | `true` when `METRICKIT=on`, or on the hosted Worker the person's login is in `METRICKIT_LOGINS`; absent otherwise ([MetricKit reports](#metrickit-reports))                    | Sends each MetricKit payload to `POST /device/metrics`                                                                                                       |
+| Field | True when | The app |
+|---|---|---|
+| `features.ask_ai` | `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT`, or `ASK_AGENT_ID`, `ASK_ENVIRONMENT_ID`, `ASK_VAULT_ID`, `ASK_CREDENTIAL_ID` and a key (`ASK_ANTHROPIC_API_KEY` or `ANTHROPIC_API_KEY`) | Shows Ask on a PR and a line |
+| `features.key_lines` | `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT`, or `ANTHROPIC_API_KEY` with `AI_ON_API_KEY=on` | Shows the Key lines panel and capsule |
+| `features.rewrite` | `CLAUDE_CODE_OAUTH_TOKEN` and `AGENT`, or `ANTHROPIC_API_KEY` with `AI_ON_API_KEY=on` | Shows Rewrite on the description |
+| `features.feedback` | `FEEDBACKKIT_URL`, `FEEDBACKKIT_APP` and `FEEDBACKKIT_TOKEN` ([Feedback](#feedback)) | Shows Feedback |
+| `features.push` | direct APNs (`APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_KEY_P8`, `APNS_BUNDLE_ID`), or Agent Pager (`AGENT_PAGER_URL`, `AGENT_PAGER_PUSH_TOKEN`) | Registers for push; off: syncs on open and foreground only |
+| `features.webhooks` | `WEBHOOK_SECRET` | Diagnostics only: updates in seconds rather than about a minute ([Webhook reads](#webhook-reads)) |
+| `login` | the GitHub login the Worker acts as; `null` if GitHub could not be asked | "Your PRs", and whose review a row shows |
+| `orgs` | `GITHUB_ORGS`, comma-separated; absent when unset | The PR filter's default selection |
+| `ai.features.<feature>` | one entry per AI feature that is on (`key_lines`, `rewrite`, `ask`); `ai` is absent when none is | The model picker: `default` is what runs when the app sends no choice; `allowed` is every model and effort it may send ([AI model choice](#ai-model-choice)) |
+| `ai_key_required` | `true` when a signed-in hosted account needs its own Anthropic key to use AI and has no subscription available. Omitted otherwise | Shows how to add the key in Settings |
+| `limits` | always: each limit in force on this Worker, by name, in the unit its name ends with; `null` is off ([Limits](#limits)) | Explains a `429 limit_reached` |
+| `feedback_direct` | `{url}`: FeedbackKit's root, when `FEEDBACKKIT_APP_KEY` and `FEEDBACKKIT_PUBLIC_URL` are set too ([Feedback](#feedback)) | Sends feedback to FeedbackKit itself with a token from `POST /feedback/token` |
+| `app_latest` | the newest PRHub build each TestFlight group can install, `{internal?, public?}`, each `{version, build}`; absent when it could not be read ([App updates](#app-updates)) | Update available, when its group's build is newer than the running one |
+| `metrickit` | `true` when `METRICKIT=on`, or on the hosted Worker the person's login is in `METRICKIT_LOGINS`; absent otherwise ([MetricKit reports](#metrickit-reports)) | Sends each MetricKit payload to `POST /device/metrics` |
 
 The example leaves out `limits`; [`device-config.json`](../PRKit/Tests/PRContractFixtures/Fixtures/device-config.json) and
 [`device-config-hosted.json`](../PRKit/Tests/PRContractFixtures/Fixtures/device-config-hosted.json) show it for each mode. In the example, `rewrite`
@@ -192,13 +184,8 @@ one. `GET /device/config` then says `"metrickit": true`, and the app sends each 
 Auth: a paired or session secret. Body, at most 2 MB:
 
 ```json
-{
-  "kind": "metric",
-  "payload": "<MetricKit's jsonRepresentation(), as a string>",
-  "build": "301",
-  "os": "iPhone OS 27.2 (24C101)",
-  "device": "iPhone13,3"
-}
+{ "kind": "metric", "payload": "<MetricKit's jsonRepresentation(), as a string>", "build": "301",
+  "os": "iPhone OS 27.2 (24C101)", "device": "iPhone13,3" }
 ```
 
 `kind` is `metric` or `diagnostic`. The Worker keeps it in R2 at `metrickit/<day>/<kind>-<hash>.json` (on the hosted
@@ -237,13 +224,13 @@ the three, the routes answer `404`.
 
 App routes (app auth):
 
-| Route                  | Body                                   | Answer                                                                      |
-| ---------------------- | -------------------------------------- | --------------------------------------------------------------------------- |
-| `GET /feedback`        |                                        | `{threads: [{id, title, createdAt}], builderOnline, notice?}`, newest first |
-| `POST /feedback`       | `{text, build?, images?, client_ref?}` | the new chat                                                                |
-| `GET /feedback/{id}`   |                                        | the chat; `404` none                                                        |
-| `POST /feedback/{id}`  | as above                               | the chat, with the message added                                            |
-| `PATCH /feedback/{id}` | `{title}`                              | the chat, renamed as the person's (Rename…): no agent's title replaces it   |
+| Route | Body | Answer |
+|---|---|---|
+| `GET /feedback` | | `{threads: [{id, title, createdAt}], builderOnline, notice?}`, newest first |
+| `POST /feedback` | `{text, build?, images?, client_ref?}` | the new chat |
+| `GET /feedback/{id}` | | the chat; `404` none |
+| `POST /feedback/{id}` | as above | the chat, with the message added |
+| `PATCH /feedback/{id}` | `{title}` | the chat, renamed as the person's (Rename…): no agent's title replaces it |
 
 - A chat: `{id, messages: [{id, role: "you" \| "agent", text, anchor: null, images, status?}], isWorking, activity, problem,
   costCents: null, model: null, effort: null, builderOnline, thread}`. `thread` is `{host, id}`, the agent's Agents
@@ -269,9 +256,9 @@ question with no answer yet: FeedbackKit's `needsAttentionCount`, from the list'
 `asks`), on either path and with no route of its own. The list is read at launch, at each foreground and every
 5 minutes, and a feedback chat's push in front or tapped counts at once.
 
-| Route                  | Body | Answer                                                         |
-| ---------------------- | ---- | -------------------------------------------------------------- |
-| `POST /feedback/token` |      | `{token, expires_at, url}`; `404` while the direct path is off |
+| Route | Body | Answer |
+|---|---|---|
+| `POST /feedback/token` | | `{token, expires_at, url}`; `404` while the direct path is off |
 
 - `token`: a JWT, HS256 over `FEEDBACKKIT_APP_KEY`, with `iss` `FEEDBACKKIT_APP`, `sub` the GitHub login this Worker
   acts for, `aud` `feedbackkit`, and `iat`/`exp` 15 minutes apart ([jai/feedbackkit `docs/api.md`, "Tokens"](https://github.com/jai/feedbackkit/blob/main/docs/api.md#tokens)).
@@ -376,13 +363,13 @@ app reads the file when the reader expands the rest, and unchanged lines are the
   nobody is served from another person's copy. Copies go with the PR's diffs
   (`closed_pull_request_retention_days`, `DELETE /account`).
 
-| Status | `error.code`       | When                                                                                                                   |
-| ------ | ------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| `400`  | `validation_error` | A `path` or `head` as above                                                                                            |
-| `404`  | `not_found`        | GitHub has no such PR, or nothing at that path at that commit, or what is there is no file: a directory or a submodule |
-| `409`  | `head_moved`       | `head` is not the PR's head commit                                                                                     |
-| `413`  | `too_large`        | The file is over 1 MB (1,048,576 bytes)                                                                                |
-| `415`  | `binary_file`      | A NUL byte in the file's first 8 KB: it is not text                                                                    |
+| Status | `error.code` | When |
+|---|---|---|
+| `400` | `validation_error` | A `path` or `head` as above |
+| `404` | `not_found` | GitHub has no such PR, or nothing at that path at that commit, or what is there is no file: a directory or a submodule |
+| `409` | `head_moved` | `head` is not the PR's head commit |
+| `413` | `too_large` | The file is over 1 MB (1,048,576 bytes) |
+| `415` | `binary_file` | A NUL byte in the file's first 8 KB: it is not text |
 
 Errors are `{"error": {"code", "message"}}`. Any other answer of GitHub's (a `403`, a `429` while its rate limit asks
 for a wait, a `5xx`) is passed on as the diff route passes it. A refused or failed read keeps nothing. An older Worker
@@ -420,13 +407,7 @@ Suggested people and teams that can be requested to review this PR, and whether 
 ```json
 {
   "reviewers": [
-    {
-      "login": "alice",
-      "name": "Alice Nguyen",
-      "avatarUrl": "https://…",
-      "team": false,
-      "recent": true
-    },
+    { "login": "alice", "name": "Alice Nguyen", "avatarUrl": "https://…", "team": false, "recent": true },
     { "login": "core-team", "name": "Core Team", "avatarUrl": null, "team": true, "recent": false }
   ],
   "canEdit": true
@@ -468,29 +449,29 @@ otherwise GitHub's status with `{"error": "…"}` in GitHub's own words where it
 Every write logs `write_result` with its kind, status, outcome and times, and no verdict, account or text
 ([worker/README.md](../worker/README.md#logs)).
 
-| `kind`            | Fields                                                                                                        | What it does                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `comment`         | `body`                                                                                                        | A comment on the PR                                                                                                      |
-| `review`          | `event` (`APPROVE`, `REQUEST_CHANGES`, `COMMENT`), `body`, `commit`, `comments?` (`{path, line, side, body}`) | A whole review in one post. An approval needs no words                                                                   |
-| `line`            | `body`, `commit`, `path`, `line`, `side`                                                                      | One comment on a line, posted at once                                                                                    |
-| `reply`           | `thread`, `body`                                                                                              | A reply to a thread, posted at once                                                                                      |
-| `resolve`         | `thread`, `resolved`                                                                                          | Resolves a thread, or opens it again                                                                                     |
-| `viewed`          | `pullRequest` (the detail's `id`), `path`, `viewed`                                                           | Marks a file viewed, or not                                                                                              |
-| `update_branch`   | `commit`                                                                                                      | Updates the branch from its base, if the head is still `commit`                                                          |
-| `remove_request`  |                                                                                                               | Takes the person off the requested reviewers                                                                             |
-| `checkbox`        | `index`, `checked`, `task?`                                                                                   | Ticks one task in the description, read from GitHub now                                                                  |
-| `edit_body`       | `body`, `base?`                                                                                               | Replaces the description; `409` when it is no longer `base`                                                              |
-| `merge`           | `method` (`merge`, `squash`, `rebase`), `commit`                                                              | Merges, if the head is still `commit`                                                                                    |
-| `label_add`       | `name`                                                                                                        | Puts one of the repo's labels on the PR                                                                                  |
-| `label_remove`    | `name`                                                                                                        | Takes a label off the PR. One that is not on it counts as done                                                           |
-| `reviewer_add`    | `reviewer`, `team?`                                                                                           | Requests review from a user login (or team slug when `team: true`), including re-requesting someone who already reviewed |
-| `reviewer_remove` | `reviewer`, `team?`                                                                                           | Removes a pending review request for a user login (or team slug when `team: true`)                                       |
-| `pending_add`     | `pullRequest` (the detail's `id`), `path`, `body`, and `line` with `side`, or `file: true`                    | Adds a comment to the unsent review, and starts that review when there is none                                           |
-| `pending_reply`   | `thread`, `body`                                                                                              | A reply to a posted thread that waits in the unsent review, started when there is none                                   |
-| `pending_edit`    | `comment`, `body`                                                                                             | Changes the words of a comment in the unsent review                                                                      |
-| `pending_delete`  | `comment`                                                                                                     | Deletes a comment in the unsent review                                                                                   |
-| `pending_submit`  | `event`, `body?`                                                                                              | Sends the unsent review. With none started, posts a review of these words alone                                          |
-| `pending_discard` |                                                                                                               | Deletes the unsent review and its comments. None there counts as done                                                    |
+| `kind` | Fields | What it does |
+|---|---|---|
+| `comment` | `body` | A comment on the PR |
+| `review` | `event` (`APPROVE`, `REQUEST_CHANGES`, `COMMENT`), `body`, `commit`, `comments?` (`{path, line, side, body}`) | A whole review in one post. An approval needs no words |
+| `line` | `body`, `commit`, `path`, `line`, `side` | One comment on a line, posted at once |
+| `reply` | `thread`, `body` | A reply to a thread, posted at once |
+| `resolve` | `thread`, `resolved` | Resolves a thread, or opens it again |
+| `viewed` | `pullRequest` (the detail's `id`), `path`, `viewed` | Marks a file viewed, or not |
+| `update_branch` | `commit` | Updates the branch from its base, if the head is still `commit` |
+| `remove_request` | | Takes the person off the requested reviewers |
+| `checkbox` | `index`, `checked`, `task?` | Ticks one task in the description, read from GitHub now |
+| `edit_body` | `body`, `base?` | Replaces the description; `409` when it is no longer `base` |
+| `merge` | `method` (`merge`, `squash`, `rebase`), `commit` | Merges, if the head is still `commit` |
+| `label_add` | `name` | Puts one of the repo's labels on the PR |
+| `label_remove` | `name` | Takes a label off the PR. One that is not on it counts as done |
+| `reviewer_add` | `reviewer`, `team?` | Requests review from a user login (or team slug when `team: true`), including re-requesting someone who already reviewed |
+| `reviewer_remove` | `reviewer`, `team?` | Removes a pending review request for a user login (or team slug when `team: true`) |
+| `pending_add` | `pullRequest` (the detail's `id`), `path`, `body`, and `line` with `side`, or `file: true` | Adds a comment to the unsent review, and starts that review when there is none |
+| `pending_reply` | `thread`, `body` | A reply to a posted thread that waits in the unsent review, started when there is none |
+| `pending_edit` | `comment`, `body` | Changes the words of a comment in the unsent review |
+| `pending_delete` | `comment` | Deletes a comment in the unsent review |
+| `pending_submit` | `event`, `body?` | Sends the unsent review. With none started, posts a review of these words alone |
+| `pending_discard` | | Deletes the unsent review and its comments. None there counts as done |
 
 **Labels.** `name` is trimmed, and must then be 1 to 200 characters with no control character, else `400`. GitHub's
 own limit is 50; the Worker takes more because an emoji may be sent by its shortcode (`:rocket:`), and GitHub decides.
@@ -583,36 +564,36 @@ Required: `GITHUB_TOKEN` (secret), and the `DIFFS` R2 bucket, `PR_INDEX` and `AI
 one-minute cron, as `deploy/wrangler.template.jsonc` binds them. Everything else is optional; an empty
 var reads as unset.
 
-| Name                                                                                              | Kind              | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `GITHUB_TOKEN`                                                                                    | secret            | The person's PAT: classic with `repo`, or fine-grained (permissions in [deploy/AGENTS.md](../deploy/AGENTS.md))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `GITHUB_LOGIN`                                                                                    | var               | Their login; unset reads it from the token. The searches name it, not `@me`, so they stay this person's with `GITHUB_READ_TOKEN` set. Set it beside that token: unset, each isolate spends a `GITHUB_TOKEN` call reading it                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `GITHUB_READ_TOKEN`                                                                               | secret            | A second account's PAT that makes the reads (searches, PR reads, diffs, files, `.policy.yml` and team checks), so they cost that account's rate limit. Writes, and the reads that ask about the viewer (viewed files, draft reviews, what they may resolve, the repo list), stay on `GITHUB_TOKEN`. The account needs read access to every repo the Worker lists. Ignored when `HOSTED=on`                                                                                                                                                                                                                                                             |
-| `GITHUB_READ_APP_ID`, `GITHUB_READ_APP_KEY`                                                       | var, secret       | A GitHub App whose installation tokens make the PR index's reads (searches, PR reads, checks, `.policy.yml`), one token per installation, kept until five minutes before its hour ends, so they cost each installation's rate limit. Each read goes once per installation for the PRs its account owns, and the answers merge. Owners without an installation on all their repos, writes and the viewer's own reads go as with `GITHUB_READ_TOKEN` unset (or set). The App needs read access to contents, pull requests, issues, checks, actions, statuses and metadata. The key is PKCS#8 (`openssl pkcs8 -topk8 -nocrypt`). Ignored when `HOSTED=on` |
-| `GITHUB_ORGS`                                                                                     | var               | Default filter for the app, and the owners `GET /repos` lists                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `APP_LATEST_URL`                                                                                  | var               | Where `app_latest` is read ([App updates](#app-updates)); unset: PRHub's own, `off`: none                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `PR_ALERTS`                                                                                       | var               | Visible alerts: `review_requested`, `approved`, `changes_requested`, comma-separated, or `off`. Unset: `review_requested`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `ANTHROPIC_API_KEY`                                                                               | secret            | Key lines, rewrites; Ask's key when `ASK_ANTHROPIC_API_KEY` is unset                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `AI_ON_API_KEY`                                                                                   | var               | `on`: key lines, rewrites and Ask may run on an API key (the Worker's or a hosted person's). Unset or anything else: on the subscription alone, and an API key turns no AI on                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `CLAUDE_CODE_OAUTH_TOKEN`                                                                         | secret            | A Claude subscription token (`claude setup-token`), or several tokens separated by commas. With `AGENT` bound, it serves key lines, rewrites and Ask ([AI on a subscription](#ai-on-a-subscription)). In hosted mode, only the service user can use it while they have no enabled API key. A self-hosted Worker prefers the subscription when both paths are configured. If one subscription cannot run, the Worker tries the next configured subscription                                                                                                                                                                                             |
-| `AGENT`                                                                                           | container binding | `AgentContainer`, the Agent SDK container built from `agent/Dockerfile`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `SERVICE_USER_ID`                                                                                 | secret            | Hosted only: numeric GitHub user ID allowed to use service delegation and the shared Claude subscription. Unset or invalid configuration disables shared access                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| `METRICKIT`                                                                                       | var               | `on`: the phone sends its MetricKit reports ([MetricKit reports](#metrickit-reports)). Unset: off                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `METRICKIT_LOGINS`                                                                                | var               | Hosted only: the GitHub logins, comma-separated, whose phones send MetricKit reports. Unset: nobody's                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| `ASK_AGENT_ID`, `ASK_ENVIRONMENT_ID`, `ASK_VAULT_ID`, `ASK_CREDENTIAL_ID`                         | var               | From `npm run ask-agent`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `ASK_GITHUB_TOKEN`                                                                                | secret            | A read-only PAT for Ask's agent; unset, it gets `GITHUB_READ_TOKEN`, else `GITHUB_TOKEN`. On a subscription, only it or the Ask App lets the agent clone other repos and read GitHub's API                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `ASK_GITHUB_APP_ID`, `ASK_GITHUB_APP_KEY`                                                         | secret            | A GitHub App that mints a read-only token per question; wins over the PATs. The key is PKCS#8 (`BEGIN PRIVATE KEY`); GitHub's download is PKCS#1, so pipe it through `openssl pkcs8 -topk8 -nocrypt`                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `AI_MODELS_ALLOWED`                                                                               | var               | Models the app may pick, comma-separated, from `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`. Unset: all three                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| `AI_EFFORT_MAX`                                                                                   | var               | Highest effort offered: `low`, `medium` or `high`. Unset: `high`; nothing goes above it                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| `AI_DEFAULTS`                                                                                     | var               | Each feature's default, `key_lines=claude-sonnet-5-5:high,rewrite=…,ask=…`, or JSON. Unset: Sonnet 5.5 at `high` for key lines and rewrites, Opus 5.5 at `medium` for Ask                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `GUIDE_REPO`, `GUIDE_FILES`                                                                       | var               | The rewrite's writing guide: `owner/repo@ref` (no ref: default branch) and comma-separated paths. Unset: a built-in guide                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `REVIEW_SLA_UTC_OFFSET_HOURS`, `REVIEW_SLA_HOURS`, `REVIEW_SLA_WEEKDAYS`                          | var               | The review SLA week, e.g. `7`, `9-18`, `1,2,3,4,5` (Sunday 0). Unset: no row has `reviewDueAt`, and the app works one out from `requestedAt` on the phone's own working week (Monday to Friday, 09:00–18:00 local)                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `WEBHOOK_SECRET`                                                                                  | secret            | Turns on `/github/webhook`; unset, it answers 404                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `SETUP_STATE`                                                                                     | secret            | Turns on `/github/setup` and `/github/callback` for making a webhook App                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| `GITHUB_APP_OWNER`, `GITHUB_APP_NAME`                                                             | var               | The org that owns the webhook App (unset: the person's account) and its name (unset: `<login>-pr-review`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `PR_INDEX_LOCATION`                                                                               | var               | Durable Object location hint for the index                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
-| `BOT_AUTHORS`                                                                                     | var               | Accounts GitHub calls users that open PRs for someone else, comma-separated logins. Their PRs say they are a bot's (`authorIsBot`) and name who asked (`requestedBy`). Unset: only GitHub Apps and `[bot]` logins                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| `APP_TOKEN`, `HUB_TOKEN`, `APNS_*`, `AGENT_PAGER_URL`, `AGENT_PAGER_PUSH_TOKEN`, `LINEAR_API_KEY` |                   | Jai's Worker; not set on a self-hosted one. With both `AGENT_PAGER_*` set, every push goes to that Worker's `POST /pr-push` instead of a device; unset, pager mode is off (`LINEAR_API_KEY` works for anyone with Linear)                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Name | Kind | Value |
+|---|---|---|
+| `GITHUB_TOKEN` | secret | The person's PAT: classic with `repo`, or fine-grained (permissions in [deploy/AGENTS.md](../deploy/AGENTS.md)) |
+| `GITHUB_LOGIN` | var | Their login; unset reads it from the token. The searches name it, not `@me`, so they stay this person's with `GITHUB_READ_TOKEN` set. Set it beside that token: unset, each isolate spends a `GITHUB_TOKEN` call reading it |
+| `GITHUB_READ_TOKEN` | secret | A second account's PAT that makes the reads (searches, PR reads, diffs, files, `.policy.yml` and team checks), so they cost that account's rate limit. Writes, and the reads that ask about the viewer (viewed files, draft reviews, what they may resolve, the repo list), stay on `GITHUB_TOKEN`. The account needs read access to every repo the Worker lists. Ignored when `HOSTED=on` |
+| `GITHUB_READ_APP_ID`, `GITHUB_READ_APP_KEY` | var, secret | A GitHub App whose installation tokens make the PR index's reads (searches, PR reads, checks, `.policy.yml`), one token per installation, kept until five minutes before its hour ends, so they cost each installation's rate limit. Each read goes once per installation for the PRs its account owns, and the answers merge. Owners without an installation on all their repos, writes and the viewer's own reads go as with `GITHUB_READ_TOKEN` unset (or set). The App needs read access to contents, pull requests, issues, checks, actions, statuses and metadata. The key is PKCS#8 (`openssl pkcs8 -topk8 -nocrypt`). Ignored when `HOSTED=on` |
+| `GITHUB_ORGS` | var | Default filter for the app, and the owners `GET /repos` lists |
+| `APP_LATEST_URL` | var | Where `app_latest` is read ([App updates](#app-updates)); unset: PRHub's own, `off`: none |
+| `PR_ALERTS` | var | Visible alerts: `review_requested`, `approved`, `changes_requested`, comma-separated, or `off`. Unset: `review_requested` |
+| `ANTHROPIC_API_KEY` | secret | Key lines, rewrites; Ask's key when `ASK_ANTHROPIC_API_KEY` is unset |
+| `AI_ON_API_KEY` | var | `on`: key lines, rewrites and Ask may run on an API key (the Worker's or a hosted person's). Unset or anything else: on the subscription alone, and an API key turns no AI on |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret | A Claude subscription token (`claude setup-token`), or several tokens separated by commas. With `AGENT` bound, it serves key lines, rewrites and Ask ([AI on a subscription](#ai-on-a-subscription)). In hosted mode, only the service user can use it while they have no enabled API key. A self-hosted Worker prefers the subscription when both paths are configured. If one subscription cannot run, the Worker tries the next configured subscription |
+| `AGENT` | container binding | `AgentContainer`, the Agent SDK container built from `agent/Dockerfile` |
+| `SERVICE_USER_ID` | secret | Hosted only: numeric GitHub user ID allowed to use service delegation and the shared Claude subscription. Unset or invalid configuration disables shared access |
+| `METRICKIT` | var | `on`: the phone sends its MetricKit reports ([MetricKit reports](#metrickit-reports)). Unset: off |
+| `METRICKIT_LOGINS` | var | Hosted only: the GitHub logins, comma-separated, whose phones send MetricKit reports. Unset: nobody's |
+| `ASK_AGENT_ID`, `ASK_ENVIRONMENT_ID`, `ASK_VAULT_ID`, `ASK_CREDENTIAL_ID` | var | From `npm run ask-agent` |
+| `ASK_GITHUB_TOKEN` | secret | A read-only PAT for Ask's agent; unset, it gets `GITHUB_READ_TOKEN`, else `GITHUB_TOKEN`. On a subscription, only it or the Ask App lets the agent clone other repos and read GitHub's API |
+| `ASK_GITHUB_APP_ID`, `ASK_GITHUB_APP_KEY` | secret | A GitHub App that mints a read-only token per question; wins over the PATs. The key is PKCS#8 (`BEGIN PRIVATE KEY`); GitHub's download is PKCS#1, so pipe it through `openssl pkcs8 -topk8 -nocrypt` |
+| `AI_MODELS_ALLOWED` | var | Models the app may pick, comma-separated, from `claude-haiku-5-5`, `claude-sonnet-5-5`, `claude-opus-5-5`. Unset: all three |
+| `AI_EFFORT_MAX` | var | Highest effort offered: `low`, `medium` or `high`. Unset: `high`; nothing goes above it |
+| `AI_DEFAULTS` | var | Each feature's default, `key_lines=claude-sonnet-5-5:high,rewrite=…,ask=…`, or JSON. Unset: Sonnet 5.5 at `high` for key lines and rewrites, Opus 5.5 at `medium` for Ask |
+| `GUIDE_REPO`, `GUIDE_FILES` | var | The rewrite's writing guide: `owner/repo@ref` (no ref: default branch) and comma-separated paths. Unset: a built-in guide |
+| `REVIEW_SLA_UTC_OFFSET_HOURS`, `REVIEW_SLA_HOURS`, `REVIEW_SLA_WEEKDAYS` | var | The review SLA week, e.g. `7`, `9-18`, `1,2,3,4,5` (Sunday 0). Unset: no row has `reviewDueAt`, and the app works one out from `requestedAt` on the phone's own working week (Monday to Friday, 09:00–18:00 local) |
+| `WEBHOOK_SECRET` | secret | Turns on `/github/webhook`; unset, it answers 404 |
+| `SETUP_STATE` | secret | Turns on `/github/setup` and `/github/callback` for making a webhook App |
+| `GITHUB_APP_OWNER`, `GITHUB_APP_NAME` | var | The org that owns the webhook App (unset: the person's account) and its name (unset: `<login>-pr-review`) |
+| `PR_INDEX_LOCATION` | var | Durable Object location hint for the index |
+| `BOT_AUTHORS` | var | Accounts GitHub calls users that open PRs for someone else, comma-separated logins. Their PRs say they are a bot's (`authorIsBot`) and name who asked (`requestedBy`). Unset: only GitHub Apps and `[bot]` logins |
+| `APP_TOKEN`, `HUB_TOKEN`, `APNS_*`, `AGENT_PAGER_URL`, `AGENT_PAGER_PUSH_TOKEN`, `LINEAR_API_KEY` | | Jai's Worker; not set on a self-hosted one. With both `AGENT_PAGER_*` set, every push goes to that Worker's `POST /pr-push` instead of a device; unset, pager mode is off (`LINEAR_API_KEY` works for anyone with Linear) |
 
 The webhook App's manifest points at the origin `/github/setup` was opened on, so it is right on any Worker. Its
 credentials stay in R2 at `setup/github-app.json` until read once (`POST /github/app-credentials`, or
@@ -796,7 +777,6 @@ cost on the API; Ask's chat has `costCents` `null`, so the app shows no cost, an
 
   The description (6,000), the tickets (8,000) and the review (6,000) are the whole of what a question adds to the
   prompt, about 5,000 tokens; the diff is never in it, and is read from its file as needed.
-
 - Ask's agent reads, nothing else. It has no shell and no write or edit tool. Its tools, which the container runs
   itself (`agent/read-tools.mjs`), are:
   - Read, Grep and Glob, inside the PR's checkout and the person's cloned repos (`<scope>/.clones/<owner>/<name>`),
@@ -835,7 +815,6 @@ cost on the API; Ask's chat has `costCents` `null`, so the app shows no cost, an
   A PreToolUse hook checks each call against these rules and denies any other tool; each tool checks again. The token
   rides each git command's header and the API request, never the agent's view or disk. It and
   `CLAUDE_CODE_OAUTH_TOKEN` are taken out of every tool's output and of the answer.
-
 - Hosted, the container is told the repos this question's token names, and only those clones can be read, gitted or
   made: a clone made while the person could see a repo is shut once they can't.
 - Each person's questions run in a container of their own (`ask:<user id>`; `ask:self` on a Worker of one's own), so
@@ -865,16 +844,16 @@ cost on the API; Ask's chat has `costCents` `null`, so the app shows no cost, an
 Each Ask turn has one id, the question's own (its `client_ref`, else one the Worker makes). Every stage writes one
 `ask_event` log line with `turn`, `stage`, the fields of that stage and `user_id` when available:
 
-| `stage`                   | When                                                                                | Fields                                                                                                                                                                             |
-| ------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `queued` / `received`     | `POST …/ask` stored the question, or found it already there (`repeat`)              |                                                                                                                                                                                    |
-| `handed_over` / `resumed` | The queue gave it to the agent; `resumed` when a turn a deploy cut short runs again | `model`, `effort`                                                                                                                                                                  |
-| `grant`                   | GitHub's read-only token for the turn is minted                                     | `ms`, `read_only`, `repos`                                                                                                                                                         |
-| `context`                 | The turn's instructions are made                                                    | Sizes only: `prompt_chars`, `description_chars`, `linear_connected`, `linear_unavailable`, `tickets_named`, `tickets_included`, `tickets_chars`, `review_included`, `review_chars` |
-| `linear_read`             | The agent's `linear_issue` or `linear_search` was answered                          | `tool` (`issue` or `search`), `ok`                                                                                                                                                 |
-| `container`               | The Agent SDK container answered                                                    | `ms`, `subtype`, `tools`, `session_resumed`                                                                                                                                        |
-| `answered`                | The answer is in the chat                                                           | `ms`, `model`, `cost_cents`                                                                                                                                                        |
-| `failed`                  | The turn ended without an answer                                                    | `code` or `side`, with `ms` and `status` when available                                                                                                                            |
+| `stage` | When | Fields |
+|---|---|---|
+| `queued` / `received` | `POST …/ask` stored the question, or found it already there (`repeat`) | |
+| `handed_over` / `resumed` | The queue gave it to the agent; `resumed` when a turn a deploy cut short runs again | `model`, `effort` |
+| `grant` | GitHub's read-only token for the turn is minted | `ms`, `read_only`, `repos` |
+| `context` | The turn's instructions are made | Sizes only: `prompt_chars`, `description_chars`, `linear_connected`, `linear_unavailable`, `tickets_named`, `tickets_included`, `tickets_chars`, `review_included`, `review_chars` |
+| `linear_read` | The agent's `linear_issue` or `linear_search` was answered | `tool` (`issue` or `search`), `ok` |
+| `container` | The Agent SDK container answered | `ms`, `subtype`, `tools`, `session_resumed` |
+| `answered` | The answer is in the chat | `ms`, `model`, `cost_cents` |
+| `failed` | The turn ended without an answer | `code` or `side`, with `ms` and `status` when available |
 
 `side` is where it failed: `app`, `worker`, `github`, `container` or `model`. The chat's problem for a failed turn is
 `<side>[ <status>]: <reason> · turn <first 8 characters of the id>`, for example `GitHub 403: GitHub's rate limit for
@@ -911,52 +890,46 @@ A var the Worker cannot use does not stop anything. The default serves, and the 
 
 **Per IP**, counted in an `IpLimit` object per IP hash (hosted) or the index (self-hosted). `off` allowed.
 
-| Limit                                | Var                                        | Hosted | Self-hosted | Counts                     |
-| ------------------------------------ | ------------------------------------------ | ------ | ----------- | -------------------------- |
-| `sign_in_starts_per_ip_per_minute`   | `LIMIT_SIGN_IN_STARTS_PER_IP_PER_MINUTE`   | 10     | n/a         | `GET /auth/github/start`   |
-| `sign_in_finishes_per_ip_per_minute` | `LIMIT_SIGN_IN_FINISHES_PER_IP_PER_MINUTE` | 10     | n/a         | `POST /auth/github/finish` |
-| `pairing_attempts_per_ip_per_hour`   | `LIMIT_PAIRING_ATTEMPTS_PER_IP_PER_HOUR`   | n/a    | 30          | `POST /device/pair`        |
+| Limit | Var | Hosted | Self-hosted | Counts |
+|---|---|---|---|---|
+| `sign_in_starts_per_ip_per_minute` | `LIMIT_SIGN_IN_STARTS_PER_IP_PER_MINUTE` | 10 | n/a | `GET /auth/github/start` |
+| `sign_in_finishes_per_ip_per_minute` | `LIMIT_SIGN_IN_FINISHES_PER_IP_PER_MINUTE` | 10 | n/a | `POST /auth/github/finish` |
+| `pairing_attempts_per_ip_per_hour` | `LIMIT_PAIRING_ATTEMPTS_PER_IP_PER_HOUR` | n/a | 30 | `POST /device/pair` |
 
 **Per person**, counted in the person's own `PrIndex`. `off` allowed.
 
-| Limit                    | Var                            | Hosted | Self-hosted | Counts                                                                           |
-| ------------------------ | ------------------------------ | ------ | ----------- | -------------------------------------------------------------------------------- |
-| `writes_per_minute`      | `LIMIT_WRITES_PER_MINUTE`      | 20     | off         | `POST …/write`: reviews, comments, merges, description edits                     |
-| `writes_per_hour`        | `LIMIT_WRITES_PER_HOUR`        | 200    | off         | The same                                                                         |
-| `ask_questions_per_hour` | `LIMIT_ASK_QUESTIONS_PER_HOUR` | 30     | off         | `POST …/ask`                                                                     |
-| `ask_questions_per_day`  | `LIMIT_ASK_QUESTIONS_PER_DAY`  | 150    | off         | The same                                                                         |
-| `ai_jobs_per_hour`       | `LIMIT_AI_JOBS_PER_HOUR`       | 60     | off         | A key lines or rewrite request that starts a job; a stored answer counts nothing |
+| Limit | Var | Hosted | Self-hosted | Counts |
+|---|---|---|---|---|
+| `writes_per_minute` | `LIMIT_WRITES_PER_MINUTE` | 20 | off | `POST …/write`: reviews, comments, merges, description edits |
+| `writes_per_hour` | `LIMIT_WRITES_PER_HOUR` | 200 | off | The same |
+| `ask_questions_per_hour` | `LIMIT_ASK_QUESTIONS_PER_HOUR` | 30 | off | `POST …/ask` |
+| `ask_questions_per_day` | `LIMIT_ASK_QUESTIONS_PER_DAY` | 150 | off | The same |
+| `ai_jobs_per_hour` | `LIMIT_AI_JOBS_PER_HOUR` | 60 | off | A key lines or rewrite request that starts a job; a stored answer counts nothing |
 
 **Sizes and intervals.**
 
-| Limit                                | Var                                        | Hosted | Self-hosted | What it sets                                                                                                           |
-| ------------------------------------ | ------------------------------------------ | ------ | ----------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `ask_session_budget_cents`           | `LIMIT_ASK_SESSION_BUDGET_CENTS`           | 200    | 200         | The list-price spend at which Anthropic stops one PR's Ask session                                                     |
-| `github_reserve_percent`             | `LIMIT_GITHUB_RESERVE_PERCENT`             | 10     | 10          | The share of a token's hour that background reads leave alone (0 to 90)                                                |
-| `github_reserve_minimum`             | `LIMIT_GITHUB_RESERVE_MINIMUM`             | 100    | 100         | The least of a token's requests that background reads leave alone                                                      |
-| `indexed_pull_requests_max`          | `LIMIT_INDEXED_PULL_REQUESTS_MAX`          | 500    | off         | PRs one index holds; a new PR past it waits (`limit_reached` in `/events`). `off` allowed                              |
-| `indexed_repos_max`                  | `LIMIT_INDEXED_REPOS_MAX`                  | 3000   | 3000        | Repos in `GET /repos`                                                                                                  |
-| `closed_pull_request_retention_days` | `LIMIT_CLOSED_PULL_REQUEST_RETENTION_DAYS` | 30     | off         | How long R2 keeps the diffs, files, details, AI answers and Ask record of a PR no longer on the list. `off` allowed    |
-| `poll_interval_minutes`              | `LIMIT_POLL_INTERVAL_MINUTES`              | 10     | n/a         | Each person's background poll and token refresh                                                                        |
-| `installation_sync_hours`            | `LIMIT_INSTALLATION_SYNC_HOURS`            | 6      | n/a         | How often the poll reads the person's installations again                                                              |
-| `installation_sync_on_open_minutes`  | `LIMIT_INSTALLATION_SYNC_ON_OPEN_MINUTES`  | 10     | n/a         | The least time between installation reads on app open                                                                  |
-| `installation_reads_now_per_minute`  | `LIMIT_INSTALLATION_READS_NOW_PER_MINUTE`  | 6      | n/a         | Installation reads a config waits for: an empty list, or `?fresh=1` ([Hosted sign-in](#hosted-sign-in)). `off` allowed |
-| `session_lifetime_days`              | `LIMIT_SESSION_LIFETIME_DAYS`              | 180    | n/a         | A phone's session; after it, the phone signs in again                                                                  |
-| `sessions_max`                       | `LIMIT_SESSIONS_MAX`                       | 20     | n/a         | Signed-in phones per person; the oldest session goes first                                                             |
-| `sign_in_minutes`                    | `LIMIT_SIGN_IN_MINUTES`                    | 10     | n/a         | From `/auth/github/start` to GitHub's callback                                                                         |
-| `sign_in_code_minutes`               | `LIMIT_SIGN_IN_CODE_MINUTES`               | 5      | n/a         | The one-time code `/auth/github/finish` takes                                                                          |
+| Limit | Var | Hosted | Self-hosted | What it sets |
+|---|---|---|---|---|
+| `ask_session_budget_cents` | `LIMIT_ASK_SESSION_BUDGET_CENTS` | 200 | 200 | The list-price spend at which Anthropic stops one PR's Ask session |
+| `github_reserve_percent` | `LIMIT_GITHUB_RESERVE_PERCENT` | 10 | 10 | The share of a token's hour that background reads leave alone (0 to 90) |
+| `github_reserve_minimum` | `LIMIT_GITHUB_RESERVE_MINIMUM` | 100 | 100 | The least of a token's requests that background reads leave alone |
+| `indexed_pull_requests_max` | `LIMIT_INDEXED_PULL_REQUESTS_MAX` | 500 | off | PRs one index holds; a new PR past it waits (`limit_reached` in `/events`). `off` allowed |
+| `indexed_repos_max` | `LIMIT_INDEXED_REPOS_MAX` | 3000 | 3000 | Repos in `GET /repos` |
+| `closed_pull_request_retention_days` | `LIMIT_CLOSED_PULL_REQUEST_RETENTION_DAYS` | 30 | off | How long R2 keeps the diffs, files, details, AI answers and Ask record of a PR no longer on the list. `off` allowed |
+| `poll_interval_minutes` | `LIMIT_POLL_INTERVAL_MINUTES` | 10 | n/a | Each person's background poll and token refresh |
+| `installation_sync_hours` | `LIMIT_INSTALLATION_SYNC_HOURS` | 6 | n/a | How often the poll reads the person's installations again |
+| `installation_sync_on_open_minutes` | `LIMIT_INSTALLATION_SYNC_ON_OPEN_MINUTES` | 10 | n/a | The least time between installation reads on app open |
+| `installation_reads_now_per_minute` | `LIMIT_INSTALLATION_READS_NOW_PER_MINUTE` | 6 | n/a | Installation reads a config waits for: an empty list, or `?fresh=1` ([Hosted sign-in](#hosted-sign-in)). `off` allowed |
+| `session_lifetime_days` | `LIMIT_SESSION_LIFETIME_DAYS` | 180 | n/a | A phone's session; after it, the phone signs in again |
+| `sessions_max` | `LIMIT_SESSIONS_MAX` | 20 | n/a | Signed-in phones per person; the oldest session goes first |
+| `sign_in_minutes` | `LIMIT_SIGN_IN_MINUTES` | 10 | n/a | From `/auth/github/start` to GitHub's callback |
+| `sign_in_code_minutes` | `LIMIT_SIGN_IN_CODE_MINUTES` | 5 | n/a | The one-time code `/auth/github/finish` takes |
 
 **Past a limit**, the route answers `429` with `Retry-After` and `Cache-Control: no-store`:
 
 ```json
-{
-  "error": {
-    "code": "limit_reached",
-    "message": "writes_per_minute reached; try again in 41 s",
-    "limit": "writes_per_minute",
-    "retry_after": 41
-  }
-}
+{ "error": { "code": "limit_reached", "message": "writes_per_minute reached; try again in 41 s",
+  "limit": "writes_per_minute", "retry_after": 41 } }
 ```
 
 `retry_after` is in seconds: when the oldest counted request leaves the window. A refused request counts toward no
@@ -1067,10 +1040,7 @@ under APNs' 4096 bytes):
 ```json
 {
   "aps": {
-    "alert": {
-      "title": "Review requested: acme/web#412",
-      "body": "Show a retry button when checkout fails"
-    },
+    "alert": { "title": "Review requested: acme/web#412", "body": "Show a retry button when checkout fails" },
     "sound": "default",
     "thread-id": "pr:acme/web#412",
     "mutable-content": 1
@@ -1078,17 +1048,7 @@ under APNs' 4096 bytes):
   "reason": "pr_alert",
   "kind": "review_requested",
   "pr": { "repo": "acme/web", "number": 412 },
-  "row": {
-    "repo": "acme/web",
-    "number": 412,
-    "title": "…",
-    "head": "…",
-    "revision": "…",
-    "diff": "ready",
-    "detail": "…",
-    "status": {},
-    "keyLines": 100
-  }
+  "row": { "repo": "acme/web", "number": 412, "title": "…", "head": "…", "revision": "…", "diff": "ready", "detail": "…", "status": {}, "keyLines": 100 }
 }
 ```
 
@@ -1171,11 +1131,11 @@ which never leaves the app.
 
 `/auth/github/done` errors carry `error` (and `state` when the Worker knows it), and the app shows Sign in again:
 
-| `error`              | When                                                 |
-| -------------------- | ---------------------------------------------------- |
-| `access_denied`      | The person cancelled on GitHub                       |
-| `sign_in_expired`    | Unknown, used or 10-minute-old sign-in; no `state`   |
-| `github_refused`     | GitHub refused the code, or sent another error       |
+| `error` | When |
+|---|---|
+| `access_denied` | The person cancelled on GitHub |
+| `sign_in_expired` | Unknown, used or 10-minute-old sign-in; no `state` |
+| `github_refused` | GitHub refused the code, or sent another error |
 | `github_unavailable` | GitHub could not be asked for the tokens or the user |
 
 `/auth/github/callback` with no `state` (GitHub's "request user authorization during installation", from an install
@@ -1188,21 +1148,18 @@ session may catch the HTTPS callback.
 
 `{"error": {"code", "message"}}`, `Cache-Control: no-store`:
 
-| Status | `code`               | When                                                                                                                                          | The app                   |
-| ------ | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| 401    | `unauthorized`       | No bearer, or none this Worker minted (signed out on this phone, or the account deleted)                                                      | Shows Sign in with GitHub |
-| 401    | `signed_out`         | GitHub no longer honours the person's tokens: they revoked the App, a refresh was refused, or 6 months passed with no refresh                 | Shows Sign in again       |
-| 503    | `github_unavailable` | GitHub could not be asked for a fresh token                                                                                                   | Retries later             |
-| 503    | `not_configured`     | `HOSTED=on` without everything it needs                                                                                                       | Shows the Worker is down  |
-| 429    | `limit_reached`      | A [limit](#limits): sign-in from one IP, or one person's writes, questions or AI jobs. `limit` names it; `retry_after` says when to try again | Waits `retry_after`       |
+| Status | `code` | When | The app |
+|---|---|---|---|
+| 401 | `unauthorized` | No bearer, or none this Worker minted (signed out on this phone, or the account deleted) | Shows Sign in with GitHub |
+| 401 | `signed_out` | GitHub no longer honours the person's tokens: they revoked the App, a refresh was refused, or 6 months passed with no refresh | Shows Sign in again |
+| 503 | `github_unavailable` | GitHub could not be asked for a fresh token | Retries later |
+| 503 | `not_configured` | `HOSTED=on` without everything it needs | Shows the Worker is down |
+| 429 | `limit_reached` | A [limit](#limits): sign-in from one IP, or one person's writes, questions or AI jobs. `limit` names it; `retry_after` says when to try again | Waits `retry_after` |
 
 `GET /device/config` answers a `signed_out` session with `200` too. On the hosted Worker it adds:
 
 ```json
-{
-  "hosted": true,
-  "account": { "state": "signed_in", "login": "octocat", "user_id": "4242", "anthropic_key": false }
-}
+{ "hosted": true, "account": { "state": "signed_in", "login": "octocat", "user_id": "4242", "anthropic_key": false } }
 ```
 
 `account.state` is `signed_in` or `signed_out`; a signed-out account adds `reason`: `revoked`, `refresh_expired` or
@@ -1215,35 +1172,22 @@ A signed-in session's config also names the installations of the PRHub App that 
 ```json
 {
   "installations": [
-    {
-      "account": "octocat",
-      "account_type": "User",
-      "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4",
-      "installation_id": 1,
-      "repository_selection": "all",
-      "suspended": false
-    },
-    {
-      "account": "acme",
-      "account_type": "Organization",
-      "avatar_url": "https://avatars.githubusercontent.com/u/2?v=4",
-      "installation_id": 2,
-      "repository_selection": "selected",
-      "repo_count": 2,
-      "suspended": false
-    }
+    { "account": "octocat", "account_type": "User", "avatar_url": "https://avatars.githubusercontent.com/u/1?v=4",
+      "installation_id": 1, "repository_selection": "all", "suspended": false },
+    { "account": "acme", "account_type": "Organization", "avatar_url": "https://avatars.githubusercontent.com/u/2?v=4",
+      "installation_id": 2, "repository_selection": "selected", "repo_count": 2, "suspended": false }
   ]
 }
 ```
 
-| Field                     | Means                                                                                                                                                                                         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `account`, `account_type` | The user or org the App is installed on: `User` or `Organization`                                                                                                                             |
-| `avatar_url`              | Its GitHub picture                                                                                                                                                                            |
-| `installation_id`         | GitHub's id: the installation's settings are `https://github.com/settings/installations/<id>` for a user, `https://github.com/organizations/<account>/settings/installations/<id>` for an org |
-| `repository_selection`    | `all`: every repo of the account; `selected`: the repos picked on GitHub                                                                                                                      |
-| `repo_count`              | With `selected` only: how many of the picked repos the person's own token sees. Absent while suspended                                                                                        |
-| `suspended`               | The App is suspended there: it routes nothing until it is unsuspended                                                                                                                         |
+| Field | Means |
+|---|---|
+| `account`, `account_type` | The user or org the App is installed on: `User` or `Organization` |
+| `avatar_url` | Its GitHub picture |
+| `installation_id` | GitHub's id: the installation's settings are `https://github.com/settings/installations/<id>` for a user, `https://github.com/organizations/<account>/settings/installations/<id>` for an org |
+| `repository_selection` | `all`: every repo of the account; `selected`: the repos picked on GitHub |
+| `repo_count` | With `selected` only: how many of the picked repos the person's own token sees. Absent while suspended |
+| `suspended` | The App is suspended there: it routes nothing until it is unsuspended |
 
 The list is what the last [installation sync](#webhook-routing) read: at sign-in, on app open every
 `installation_sync_on_open_minutes`, every `installation_sync_hours`, and at once for the person who installed,
@@ -1423,18 +1367,18 @@ the person's hour.
 
 ### Configuration
 
-| Name                                      | Kind        | Value                                                                                                                                             |
-| ----------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `HOSTED`                                  | var         | `on`                                                                                                                                              |
-| `GITHUB_APP_CLIENT_ID`                    | var         | The App's client ID (`Iv…`), not its App ID                                                                                                       |
-| `GITHUB_APP_CLIENT_SECRET`                | secret      | The App's client secret                                                                                                                           |
-| `TOKEN_ENCRYPTION_KEY`                    | secret      | The keyring above; `k1:$(openssl rand -base64 32)` to start                                                                                       |
-| `WEBHOOK_SECRET`                          | secret      | The App's webhook secret; unset, `/github/webhook` answers 404                                                                                    |
-| `APPLE_APP_ID`                            | var         | `<team id>.<bundle id>` for the association file; unset, it answers 404                                                                           |
+| Name | Kind | Value |
+|---|---|---|
+| `HOSTED` | var | `on` |
+| `GITHUB_APP_CLIENT_ID` | var | The App's client ID (`Iv…`), not its App ID |
+| `GITHUB_APP_CLIENT_SECRET` | secret | The App's client secret |
+| `TOKEN_ENCRYPTION_KEY` | secret | The keyring above; `k1:$(openssl rand -base64 32)` to start |
+| `WEBHOOK_SECRET` | secret | The App's webhook secret; unset, `/github/webhook` answers 404 |
+| `APPLE_APP_ID` | var | `<team id>.<bundle id>` for the association file; unset, it answers 404 |
 | `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | var, secret | Installation tokens for Ask: read only, one repo, minted only after the person's own token read the PR. Unset: Ask stays off for everyone. PKCS#8 |
-| `AI_DEFAULTS` and the other AI vars       | var         | As above; they apply to each person's own key                                                                                                     |
-| `LIMIT_*`                                 | var         | [Limits](#limits), at the hosted defaults when unset                                                                                              |
-| `APNS_*`                                  |             | Push straight to APNs with Jai's key, as on his Worker                                                                                            |
+| `AI_DEFAULTS` and the other AI vars | var | As above; they apply to each person's own key |
+| `LIMIT_*` | var | [Limits](#limits), at the hosted defaults when unset |
+| `APNS_*` | | Push straight to APNs with Jai's key, as on his Worker |
 
 Bindings: `DIFFS`, `PR_INDEX`, `AI_JOBS` as above, plus `USER_ACCOUNTS` (class `UserAccount`), `SIGN_INS` (class
 `SignIn`), `INSTALLATIONS` (class `Installation`) and `IP_LIMITS` (class `IpLimit`), all SQLite-backed
