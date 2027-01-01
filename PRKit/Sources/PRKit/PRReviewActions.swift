@@ -216,6 +216,18 @@ struct PRReviewComposer: View {
     @Environment(\.handedness) private var handedness
 
     var body: some View {
+        // Under the diff the bar offers the box all the height above the keyboard: `.frame(maxHeight:)` took all of it,
+        // the words in its middle and the diff gone behind it (jai/prhub#220). The cap only ever makes the box shorter.
+        PRHeightCap(limit: max(0, heightLimit)) {
+            box
+        }
+        .tint(action == .requestChanges ? action.tone : nil)
+        .onAppear { trackApproval(action == .approve) }
+        .onChange(of: action) { _, next in trackApproval(next == .approve) }
+        .onDisappear { trackApproval(false) }
+    }
+
+    private var box: some View {
         VStack(alignment: .leading, spacing: Space.sm) {
             if showsPending || action == .requestChanges {
                 VStack(alignment: .leading, spacing: Space.sm) {
@@ -234,11 +246,6 @@ struct PRReviewComposer: View {
             }
             composer
         }
-        .frame(maxHeight: max(0, heightLimit))
-        .tint(action == .requestChanges ? action.tone : nil)
-        .onAppear { trackApproval(action == .approve) }
-        .onChange(of: action) { _, next in trackApproval(next == .approve) }
-        .onDisappear { trackApproval(false) }
     }
 
     private func trackApproval(_ open: Bool) {
@@ -287,6 +294,34 @@ struct PRReviewComposer: View {
             close()
         }
         .disabled(isSent)
+    }
+}
+
+/// At most `limit` tall, and never taller than the view itself: it is offered the smaller of the two and takes what it
+/// needs of that. `.frame(maxHeight:)` would also stretch the view to whatever height is offered, up to the limit, and
+/// centre it there. A view still taller than the limit (a restored long draft before its lines are measured, the
+/// largest text in landscape) keeps its bottom, Send and Cancel, on the keyboard and runs over at the top.
+struct PRHeightCap: Layout {
+    let limit: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let size = view.sizeThatFits(capped(proposal))
+        guard size.height > limit else { return size }
+        // Offered no height, as in the page's scroll view, and taller than the limit: its size at the limit.
+        let atLimit = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: limit))
+        return CGSize(width: atLimit.width, height: limit)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(
+            at: CGPoint(x: bounds.minX, y: bounds.maxY), anchor: .bottomLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height)
+        )
+    }
+
+    private func capped(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: proposal.width, height: proposal.height.map { min($0, limit) })
     }
 }
 
