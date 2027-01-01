@@ -412,12 +412,17 @@
 
         /// The reach covers code lines behind the clock: a touch there lands on the header, not on a line nobody sees.
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-            super.point(inside: point, with: event) || (!reach.isHidden && reach.frame.contains(point))
+            super.point(inside: point, with: event) || isBehindTheClock(point)
+        }
+
+        /// A touch on the reach, above the header: it does nothing, because the header folds and opens its menu only
+        /// from itself.
+        func isBehindTheClock(_ point: CGPoint) -> Bool {
+            !reach.isHidden && reach.frame.contains(point)
         }
 
         @objc private func tapped(_ tap: UITapGestureRecognizer) {
-            // A tap behind the clock does nothing: the header folds only from itself.
-            guard bounds.contains(tap.location(in: self)) else {
+            guard !isBehindTheClock(tap.location(in: self)) else {
                 return
             }
             onTap()
@@ -434,7 +439,7 @@
         func contextMenuInteraction(
             _: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint
         ) -> UIContextMenuConfiguration? {
-            guard bounds.contains(location), let file, let isOn = file.showsWhole else {
+            guard !isBehindTheClock(location), let file, let isOn = file.showsWhole else {
                 return nil
             }
             return UIContextMenuConfiguration(actionProvider: { [weak self] _ in

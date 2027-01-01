@@ -205,6 +205,27 @@ struct DiffGapRowTests {
         }
     }
 
+    #if os(iOS)
+        /// The pinned header's fill reaches up behind the clock while the bars are hidden (jai/prhub#212): a touch there
+        /// lands on the header, so no hidden line gets it, but a long press there opens nothing. One on the header does.
+        @Test func aLongPressBehindTheClockOpensNoMenu() throws {
+            let (container, _, _) = Self.table(reads: true)
+            let header = try #require(container.tableView(container.table, viewForHeaderInSection: 0) as? DiffFileHeader)
+            header.frame = CGRect(x: 0, y: 0, width: 402, height: 44)
+            header.layoutIfNeeded()
+            header.setReach(40)
+            let interaction = UIContextMenuInteraction(delegate: header)
+            let onHeader = CGPoint(x: 100, y: 20)
+            let behindTheClock = CGPoint(x: 100, y: -20)
+            #expect(header.point(inside: behindTheClock, with: nil), "the reach takes the touch")
+            #expect(header.contextMenuInteraction(interaction, configurationForMenuAtLocation: onHeader) != nil)
+            #expect(
+                header.contextMenuInteraction(interaction, configurationForMenuAtLocation: behindTheClock) == nil,
+                "a long press behind the clock opens no menu"
+            )
+        }
+    #endif
+
     @Test func aFileWithNothingLeftOutHasNoMenu() {
         let document = DiffDocument(data: Data("diff --git a/n b/n\n--- /dev/null\n+++ b/n\n@@ -0,0 +1 @@\n+one\n".utf8))
         let rows = DiffRows(document: document, threads: [])
