@@ -299,7 +299,7 @@ function actTool(onAct, askGitHub, autoApprove = false) {
 - {"kind":"pending_submit","event":"APPROVE"|"REQUEST_CHANGES"|"COMMENT","body":"…"}: submit existing pending draft comments
 - {"kind":"pending_add","pullRequest":"<node id>","path":"…","line":12,"side":"RIGHT"|"LEFT","body":"…"} or {"kind":"pending_reply"|"pending_edit"|"pending_delete"|"pending_discard", ...}
 - {"kind":"comment","body":"…"}: comment on the PR
-- {"kind":"line","body":"…","commit":"<head sha>","path":"…","line":12,"side":"RIGHT"|"LEFT"}: inline diff comment
+- {"kind":"line","body":"…","commit":"<head sha>","path":"…","line":12,"side":"RIGHT"|"LEFT"}: one standalone inline comment, which notifies the author at once. Use it only for a single comment with no review. Several inline comments, or comments that go with a review, go in one review's "comments" (or pending_add each, then pending_submit), so the author gets one notification; a submitted review takes no more comments
 - {"kind":"reply","thread":"<thread node id>","body":"…"}: reply to a review thread
 - {"kind":"resolve","thread":"<thread node id>","resolved":true|false}: resolve or unresolve a review thread
 - {"kind":"label_add","name":"…"} / {"kind":"label_remove","name":"…"}: add or remove a label on the PR
