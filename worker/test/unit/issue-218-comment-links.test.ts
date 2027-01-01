@@ -77,6 +77,8 @@ test("testIssue218ADetailWithoutGitHubsNumberCarriesNone", async () => {
   for (const comment of node.comments.nodes) {
     Object.assign(comment, { fullDatabaseId: null });
   }
+  // GraphQL's list may hold null for a node the token can't read: it is left out, and the rest is read.
+  Object.assign(node.comments, { nodes: [null, ...node.comments.nodes] });
   gitHub(() => ({ data: { p0: { pullRequest: node } } }));
   const read = await readPullRequests(
     [REF],

@@ -84,6 +84,10 @@ struct PRIssue218LinkTests {
             == .thisPullRequest(showsDiff: false))
         #expect(PRLinkTarget(url("https://github.com/acme/web/pull/412/files?w=1"), from: ref)
             == .thisPullRequest(showsDiff: true))
+        #expect(PRLinkTarget(url("https://github.com/acme/web/pull/412/changes"), from: ref)
+            == .thisPullRequest(showsDiff: true))
+        #expect(PRLinkTarget(url("https://GitHub.com/acme/web/pull/412#issuecomment-42"), from: ref)
+            == .comment(.issueComment(42)), "the host's case doesn't matter either")
         #expect(PRLinkTarget(url("https://github.com/acme/mobile/pull/57#pullrequestreview-9"), from: ref)
             == .pullRequest(PRLink(ref: PullRequestRef(repo: "acme/mobile", number: 57), comment: .review(9))))
         #expect(PRLinkTarget(url("https://github.com/acme/web/pull/413"), from: ref)
@@ -101,6 +105,7 @@ struct PRIssue218LinkTests {
             "https://github.com/acme/web/pull/412/commits/0123abc", "https://github.com/acme/web/pull/412/commits",
             "https://github.com/acme/web/pull/412/checks", "https://github.com/acme/web/pull/412/checks?check_run_id=7",
             "https://github.com/acme/web/pull/412/commits/0123abc/",
+            "https://github.com/acme/web/pull/412/files/0123abc", "https://github.com/acme/web/pull/412/changes/0123abc",
         ] {
             #expect(PRLinkTarget(url(page), from: ref) == .gitHubPage, "\(page)")
         }

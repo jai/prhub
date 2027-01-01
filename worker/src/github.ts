@@ -1468,7 +1468,8 @@ export function pullRequest(
         .map((file) => file.path),
       labels: node.labels.nodes,
       checks: verdict.checks,
-      comments: { nodes: node.comments.nodes.map(numbered) },
+      // GraphQL may answer `null` for a node the token can't read: left out, so the rest is still read.
+      comments: { nodes: node.comments.nodes.filter((comment) => comment != null).map(numbered) },
       reviews: {
         nodes: node.reviews.nodes.filter((review) => review.state !== "PENDING").map(numbered),
       },

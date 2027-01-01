@@ -13,7 +13,7 @@ public struct PullRequestRef: Hashable, Codable, Sendable {
     /// `https://github.com/{owner}/{repo}/pull/{number}`, with anything after the number.
     public init?(url: URL) {
         let parts = url.pathComponents.filter { $0 != "/" }
-        guard url.host() == "github.com", parts.count >= 4, parts[2] == "pull", let number = Int(parts[3]) else {
+        guard url.host()?.lowercased() == "github.com", parts.count >= 4, parts[2] == "pull", let number = Int(parts[3]) else {
             return nil
         }
         repo = "\(parts[0])/\(parts[1])"
@@ -59,7 +59,8 @@ public enum PRCommentAnchor: Hashable, Sendable {
     }
 }
 
-/// A PR and what of it a link asks to see: GitHub's `/files` and `/changes` pages are its diff, anything else its page;
+/// A PR and what of it a link asks to see: GitHub's `/files` and `/changes` pages are its diff (not one commit's,
+/// `/files/<sha>`, which PRHub doesn't show), anything else its page;
 /// a fragment that names a comment (`PRCommentAnchor`), that comment on its page.
 public struct PRLink: Hashable, Sendable {
     public let ref: PullRequestRef
@@ -80,7 +81,7 @@ public struct PRLink: Hashable, Sendable {
         let comment = url.fragment.flatMap(PRCommentAnchor.init(fragment:))
         // A comment is on the PR's page, wherever GitHub showed it: the page is where PRHub shows it.
         self.init(
-            ref: ref, showsDiff: comment == nil && parts.count > 4 && ["files", "changes"].contains(parts[4]),
+            ref: ref, showsDiff: comment == nil && parts.count == 5 && ["files", "changes"].contains(parts[4]),
             comment: comment
         )
     }
@@ -93,7 +94,8 @@ public enum PRLinkTarget: Equatable, Sendable {
     case comment(PRCommentAnchor)
     /// This PR, its page or its diff as the link says.
     case thisPullRequest(showsDiff: Bool)
-    /// A page of this PR that PRHub doesn't show (its commits, a commit, its checks): GitHub's, in the browser.
+    /// A page of this PR that PRHub doesn't show (its commits, a commit or one commit's diff, its checks): GitHub's, in
+    /// the browser.
     case gitHubPage
     /// Another PR, in PRHub.
     case pullRequest(PRLink)
