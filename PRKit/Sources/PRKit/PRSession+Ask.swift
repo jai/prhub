@@ -96,6 +96,8 @@ extension PRSession {
     /// duplicate sheet.
     func openAsk(about anchor: PRAskQuestion.Anchor? = nil, words: String = "", origin: PRAskOrigin? = nil) {
         askAnchor = anchor ?? askAnchor
+        // Left by a close that never finished, it would open on this Ask's plain close (jai/prhub#218).
+        linkAfterAsk = nil
         if isAskWindowOpen, let openWindow = model.onOpenAskWindow {
             isShowingAsk = false
             openWindow(ref)

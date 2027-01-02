@@ -360,7 +360,7 @@ A PR and its diff are two screens on one stack, as on GitHub. `PRRoute` names th
   long-press menu push the PR with its diff on top, the panel open on Key lines. Back goes diff → PR → list, never
   skipping one. The menu also has Open, Open in GitHub and Copy link, and whatever the row's swipe holds.
 - **Links land where they point.** A link to a PR opens the PR; a link to its files (`…/pull/N/files` or `/changes`)
-  opens the diff with the PR under it.
+  opens the diff with the PR under it. A link in an Ask answer closes Ask; another PR then opens over the one Ask was on.
 - **Wide screens.** By size class, never by device. A regular width (an iPad, full screen or a wide Split View) puts the
   list in a column and the picked PR beside it; what the PR opens stacks over it there. A diff takes the list's room,
   and its panel is a column beside the code when there is room for both (`PRPanelPlacement`). A compact width (a phone,

@@ -176,8 +176,27 @@ struct PRIssue218LinkTests {
         let other = url("https://github.com/acme/mobile/pull/57#issuecomment-3")
         session.follow(other, from: .ask, opener: nil, onward: onward.action)
         #expect(!session.isShowingAsk, "the sheet closes, so the PR opened is in sight")
-        #expect(onward.urls == [other], "the stack opens it")
+        #expect(onward.urls.isEmpty, "not from inside the sheet: on the Mac that opened nothing")
+        #expect(session.linkAfterAsk == other, "the screen under the sheet opens it once the sheet has gone")
         #expect(session.linkedComment == nil)
+    }
+
+    @Test(arguments: [PRLinkPlace.page, .diff])
+    func issue218LinkToAnotherPROutsideAskOpensAtOnce(place: PRLinkPlace) {
+        let session = session()
+        let onward = Onward()
+        let other = url("https://github.com/acme/mobile/pull/57")
+        session.follow(other, from: place, opener: nil, onward: onward.action)
+        #expect(onward.urls == [other], "no sheet to wait for: the stack opens it now")
+        #expect(session.linkAfterAsk == nil)
+    }
+
+    @Test func issue218OpeningAskForgetsALinkLeftByAnUnfinishedClose() {
+        let session = session()
+        session.isShowingAsk = true
+        session.follow(url("https://github.com/acme/mobile/pull/57"), from: .ask, opener: nil, onward: Onward().action)
+        session.openAsk()
+        #expect(session.linkAfterAsk == nil, "its plain close then opens nothing")
     }
 
     @Test func issue218AskLinkElsewhereGoesToTheSystemAndKeepsTheSheet() {
