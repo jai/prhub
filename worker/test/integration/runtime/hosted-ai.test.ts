@@ -168,6 +168,7 @@ test("issue213 logs each approval response without the review or a client-suppli
       "write_result",
       {
         kind,
+        answer: "detail",
         status: 429,
         outcome: "answered",
         github_ms: null,
@@ -261,15 +262,22 @@ function issue109Fixture(github: (url: string) => Response) {
     now += url.endsWith("/graphql") ? 300 : /\/(reviews|comments)$/.test(url) ? 100 : 0;
     return github(url);
   });
-  const post = (body: unknown) =>
+  const background: Promise<unknown>[] = [];
+  const context = {
+    waitUntil: (work: Promise<unknown>) => background.push(work),
+  } as unknown as ExecutionContext;
+  const post = (body: unknown, answer?: string) =>
     worker.fetch(
       new Request("https://worker.example/prs/acme/app/7/write", {
         method: "POST",
-        headers: { authorization: `Bearer ${fixture.userId}.${"a".repeat(43)}` },
+        headers: {
+          authorization: `Bearer ${fixture.userId}.${"a".repeat(43)}`,
+          ...(answer ? { "X-PRHub-Answer": answer } : {}),
+        },
         body: JSON.stringify(body),
       }),
       fixture.requestEnv,
-      {} as ExecutionContext,
+      context,
     );
   const results = () =>
     log.mock.calls.filter(([event]) => event === "write_result").map(([, fields]) => fields);
@@ -278,7 +286,11 @@ function issue109Fixture(github: (url: string) => Response) {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   };
-  return { post, results, done };
+  /** Runs what the Worker left for after its answer: the re-read of a confirmed write. */
+  const settle = async () => {
+    await Promise.all(background.splice(0));
+  };
+  return { post, results, done, settle, now: () => now };
 }
 
 const detailRead = () => Response.json({ data: { p0: { pullRequest: prNode() } } });
@@ -305,10 +317,11 @@ test("issue109 logs each write's kind, status and GitHub and re-read times, with
     expect((await post({ kind: "not_a_write", body: "private words" })).status).toBe(400);
     const answered = { outcome: "answered", github_ms: 100, reread_ms: 300, total_ms: 400 };
     expect(results()).toEqual([
-      { kind: "review", status: 200, ...answered },
-      { kind: "comment", status: 200, ...answered },
+      { kind: "review", answer: "detail", status: 200, ...answered },
+      { kind: "comment", answer: "detail", status: 200, ...answered },
       {
         kind: "review",
+        answer: "detail",
         status: 403,
         outcome: "answered",
         github_ms: 100,
@@ -317,6 +330,7 @@ test("issue109 logs each write's kind, status and GitHub and re-read times, with
       },
       {
         kind: "invalid",
+        answer: "detail",
         status: 400,
         outcome: "answered",
         github_ms: null,
@@ -346,6 +360,7 @@ test("issue109 a copy answered from its receipt logs no GitHub or re-read time",
     expect(results()).toEqual([
       {
         kind: "comment",
+        answer: "detail",
         status: 200,
         outcome: "answered",
         github_ms: 100,
@@ -354,6 +369,7 @@ test("issue109 a copy answered from its receipt logs no GitHub or re-read time",
       },
       {
         kind: "comment",
+        answer: "detail",
         status: 200,
         outcome: "answered",
         github_ms: null,
@@ -388,6 +404,7 @@ test("issue109 a write that throws before or after GitHub takes it logs once, as
     expect(results()).toEqual([
       {
         kind: "review",
+        answer: "detail",
         status: 500,
         outcome: "threw",
         github_ms: 100,
@@ -396,12 +413,98 @@ test("issue109 a write that throws before or after GitHub takes it logs once, as
       },
       {
         kind: "review",
+        answer: "detail",
         status: 500,
         outcome: "threw",
         github_ms: 100,
         reread_ms: 300,
         total_ms: 400,
       },
+    ]);
+  } finally {
+    done();
+  }
+});
+
+test("issue109 a confirmed answer comes when GitHub takes the write, and the PR is read back after it", async () => {
+  let reads = 0;
+  let refused = false;
+  const { post, results, done, settle } = issue109Fixture((url) => {
+    if (url.endsWith("/pulls/7/reviews")) {
+      return refused
+        ? Response.json({ message: "private refusal" }, { status: 403 })
+        : Response.json({ id: 1 }, { status: 201 });
+    }
+    if (url.endsWith("/graphql")) {
+      reads += 1;
+      return detailRead();
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  try {
+    const approve = { kind: "review", event: "APPROVE", commit: "c", body: "private note" };
+    const answered = await post(approve, "confirmed");
+    expect(answered.status).toBe(200);
+    expect(await answered.json()).toEqual({ confirmed: true });
+    expect(reads).toBe(0);
+    await settle();
+    expect(reads).toBe(1);
+    refused = true;
+    const refusal = await post(approve, "confirmed");
+    expect(refusal.status).toBe(403);
+    await settle();
+    expect(reads).toBe(1);
+    expect(results()).toEqual([
+      {
+        kind: "review",
+        answer: "confirmed",
+        status: 200,
+        outcome: "answered",
+        github_ms: 100,
+        reread_ms: null,
+        total_ms: 100,
+      },
+      {
+        kind: "review",
+        answer: "confirmed",
+        status: 403,
+        outcome: "answered",
+        github_ms: 100,
+        reread_ms: null,
+        total_ms: 100,
+      },
+    ]);
+  } finally {
+    done();
+  }
+});
+
+test("issue109 older apps and unknown answers still get the PR's detail, and a confirmed copy is not read again", async () => {
+  let reads = 0;
+  const { post, results, done, settle } = issue109Fixture((url) => {
+    if (url.endsWith("/issues/7/comments")) {
+      return Response.json({ id: 1 }, { status: 201 });
+    }
+    if (url.endsWith("/graphql")) {
+      reads += 1;
+      return detailRead();
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  try {
+    const detail = await post({ kind: "comment", body: "private comment" }, "everything");
+    expect(detail.status).toBe(200);
+    expect(await detail.json()).toMatchObject({ title: expect.any(String) });
+    const comment = { kind: "comment", body: "private comment", client_ref: "c-109-confirmed" };
+    expect(await (await post(comment, "confirmed")).json()).toEqual({ confirmed: true });
+    await settle();
+    expect(await (await post(comment, "confirmed")).json()).toEqual({ confirmed: true });
+    await settle();
+    expect(reads).toBe(2);
+    expect(results().map((line) => [line.answer, line.github_ms, line.reread_ms])).toEqual([
+      ["detail", 100, 300],
+      ["confirmed", 100, null],
+      ["confirmed", null, null],
     ]);
   } finally {
     done();
