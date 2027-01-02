@@ -55,6 +55,32 @@ final class PRKitKeyLinesStripUITests: PRHubUITestCase {
         keep("key-lines-strip-light-picked-reviewed")
     }
 
+    /// In the largest text a phone's diff keeps its room for the code: the strip steps aside, and the stepper still
+    /// goes to each key line (PRKeyLinesStrip.isShown). An iPad keeps the strip.
+    func testInTheLargestTextAPhoneLeavesTheStripOutAndAnIPadKeepsIt() {
+        app.launch(
+            ["-PRHubPaired", "-prhubAlertsDeclined", "YES",
+             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"],
+            appearance: .light
+        )
+        app.openPR(Self.checkout)
+        let files = app.buttons["pr-files-changed"]
+        XCTAssertTrue(app.reveal(files), "Files changed on the PR's page")
+        files.tap()
+        let next = app.buttons["key-line-next"]
+        XCTAssertTrue(next.waitForExistence(timeout: 10), "the stepper reaches the key lines")
+        let strip = app.descendants(matching: .any)["key-lines-strip"].firstMatch
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertTrue(strip.waitForExistence(timeout: 5), "an iPad keeps the strip in the largest text")
+        } else {
+            XCTAssertFalse(strip.waitForExistence(timeout: 3), "a phone leaves the strip out in the largest text")
+            next.tap()
+            let note = app.descendants(matching: .any)["key-line-note"].firstMatch
+            XCTAssertTrue(note.waitForExistence(timeout: 5), "the stepper shows a key line's note")
+        }
+        keep("key-lines-strip-largest-text")
+    }
+
     func testTheStripStaysOnTopOfThePinnedHeaderWithTheBarsShownAndHiddenInLight() {
         checkStacking(.light)
     }

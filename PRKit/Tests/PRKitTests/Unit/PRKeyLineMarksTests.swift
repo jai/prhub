@@ -1,6 +1,7 @@
 import Foundation
 @testable import PRKit
 import PRKitCore
+import SwiftUI
 import Testing
 
 /// Every key line is marked in the diff, not just the one being looked at: an orange number cell on each, "key line"
@@ -111,5 +112,13 @@ struct PRKeyLineMarksTests {
                 == "Key line 3 of 3, payments.ts line 12, Decision"
         )
         #expect(PRKeyLinesStrip.reviewedWords(0, of: 2) == "0 of 2 reviewed")
+    }
+
+    @Test func onAPhoneTheStripStepsAsideAtAnAccessibilityTextSize() {
+        #expect(PRKeyLinesStrip.isShown(textSize: .large, isRegularWidth: false))
+        #expect(PRKeyLinesStrip.isShown(textSize: .xxxLarge, isRegularWidth: false), "the largest size before accessibility")
+        #expect(!PRKeyLinesStrip.isShown(textSize: .accessibility1, isRegularWidth: false))
+        #expect(!PRKeyLinesStrip.isShown(textSize: .accessibility5, isRegularWidth: false))
+        #expect(PRKeyLinesStrip.isShown(textSize: .accessibility5, isRegularWidth: true), "an iPad or the Mac keeps it")
     }
 }

@@ -18,6 +18,7 @@ struct PRDiffPage: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
+    @Environment(\.dynamicTypeSize) private var textSize
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -520,9 +521,9 @@ private extension PRDiffPage {
 
 /// The key lines strip (PRKeyLinesStrip): a row above the table on the Mac; pinned by the table on a phone or an iPad.
 private extension PRDiffPage {
-    /// The key lines strip, once there are key lines (PRKeyLinesStrip).
+    /// The key lines strip, once there are key lines, where it fits (PRKeyLinesStrip.isShown).
     var showsStrip: Bool {
-        !session.keyLineItems.isEmpty
+        !session.keyLineItems.isEmpty && PRKeyLinesStrip.isShown(textSize: textSize, isRegularWidth: isRegularWidth)
     }
 
     var keyLinesStrip: some View {
