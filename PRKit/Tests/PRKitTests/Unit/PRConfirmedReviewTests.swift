@@ -1,0 +1,282 @@
+import Foundation
+@testable import PRKit
+import PRKitTestSupport
+import Testing
+
+/// A review submit that asks the Worker to answer once GitHub has it (jai/prhub#234): which writes ask, both answers a
+/// Worker can give, Approved at GitHub's yes, and an open PR following its row to the new detail with no live read.
+@MainActor
+struct PRConfirmedReviewTests {
+    private typealias Host = PROutboxJobTests.Host
+    private let ref = PullRequestRef(repo: "acme/confirmed-\(UUID().uuidString.prefix(8))", number: 7)
+    private let approve = PRWrite.review(.approve, body: "", commit: "c", comments: [])
+    private let clock = TestClock()
+    private static let confirmed = Data(#"{"confirmed":true}"#.utf8)
+    private static let detail = Data("""
+    {"url":"u","head":"h","base":"main","headBranch":"b","author":null,"isAuthor":false,"body":"","additions":0,
+    "deletions":0,"changedFiles":0,"reviewDecision":null,"mergeState":"CLEAN","labels":[],"checks":[],
+    "comments":{"nodes":[]},"reviews":{"nodes":[]},"reviewThreads":{"nodes":[]},"title":null}
+    """.utf8)
+
+    private func kit() -> (PRKitController, Host) {
+        let host = Host()
+        let kit = PRKitController(host: host, storage: .inMemory(), network: PRNetwork(isOnline: true))
+        kit.model.answerWait = .seconds(15)
+        let clock = clock
+        kit.model.sleep = { try await clock.sleep(for: $0) }
+        kit.model.now = { clock.now }
+        kit.model.isOnline = { true }
+        return (kit, host)
+    }
+
+    private func row(detail: String) -> PullRequestRow {
+        PullRequestRow(
+            repo: ref.repo, number: ref.number, title: "Review", head: "h", revision: "a", diff: .ready,
+            detail: detail, status: .init(
+                list: "review", author: "octocat", checks: "passing", review: "pending", merge: "clean",
+                jaiReview: nil, jaiReviewedAt: nil
+            )
+        )
+    }
+
+    @Test func issue234OnlyReviewSubmitsWithNothingToShowAskForAConfirmedAnswer() throws {
+        let asks = { (write: PRWrite) in try PRViewerClient.answersOnConfirmation(JSONEncoder().encode(write)) }
+        let line = PRDraftComment(id: UUID(), path: "a.swift", line: 3, side: .right, body: "private")
+        #expect(try asks(approve))
+        #expect(try asks(.review(.requestChanges, body: "why", commit: "c", comments: [])))
+        #expect(try asks(.pendingSubmit(.approve, body: "")))
+        // Their screens show what they sent from the detail that comes back.
+        #expect(try !asks(.review(.approve, body: "", commit: "c", comments: [line])))
+        #expect(try !asks(.comment(body: "x")))
+        #expect(try !asks(.pendingAdd(pullRequest: "p", path: "a.swift", line: 3, side: .right, body: "x")))
+        #expect(try !asks(.labelAdd(name: "bug")))
+        #expect(!PRViewerClient.answersOnConfirmation(Data("not json".utf8)))
+    }
+
+    @Test func issue234TheOutboxAsksForTheSameAnswerOnEveryTry() async throws {
+        let access = PRViewerAccess(baseURL: { URL(string: "https://worker.test") }, bearer: { "fixture" }, discard: {})
+        let client = PRViewerClient(access: access, transport: UnexpectedTransport())
+        var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(approve)) as? [String: Any])
+        fields["client_ref"] = "job-109"
+        let saved = try JSONSerialization.data(withJSONObject: fields)
+        let answer = { (path: String, body: Data) in
+            try await client.outboxRequest(path: path, body: body).value(forHTTPHeaderField: PRViewerClient.answerHeader)
+        }
+        #expect(try await answer("prs/acme/api/7/write", saved) == "confirmed")
+        #expect(try await answer("prs/acme/api/7/write", JSONEncoder().encode(PRWrite.comment(body: "x"))) == nil)
+        #expect(try await answer("prs/acme/api/7/ask", saved) == nil)
+    }
+
+    @Test func issue234EitherAnswerAWorkerGivesIsAWriteOutcome() throws {
+        guard case .confirmed = try PRWriteOutcome.answered(Self.confirmed) else {
+            Issue.record("a confirmed answer")
+            return
+        }
+        // An older Worker, or one that ignores the header, answers the detail.
+        guard case .posted = try PRWriteOutcome.answered(Self.detail) else {
+            Issue.record("the detail answer")
+            return
+        }
+        #expect(throws: (any Error).self) { try PRWriteOutcome.answered(Data(#"{"confirmed":false}"#.utf8)) }
+    }
+
+    @Test func issue234AConfirmedReviewSaysApprovedAtOnceWithNoDetail() async throws {
+        let (kit, host) = kit()
+        kit.model.rows = [row(detail: "before")]
+        var settled: [(phase: PRReviewToast.Phase, hasDetail: Bool)] = []
+        let sent = kit.model.submitReview(approve, to: ref, drafts: [], head: "h", answer: "approved") { phase, detail in
+            settled.append((phase, detail != nil))
+        }
+        try await settle("review queued") { host.held.jobs.count == 1 }
+        kit.outboxAnswered(id: host.held.jobs[0].id, data: Self.confirmed)
+        await sent.value
+        #expect(kit.model.reviewToast?.phase == .done)
+        #expect(kit.model.reviewToast?.words == "Approved")
+        #expect(kit.model.yourReview(on: ref) == .approved)
+        #expect(settled.last?.phase == .done)
+        #expect(settled.last?.hasDetail == false)
+    }
+
+    // MARK: - The follow, on the model
+
+    /// Follow syncs, as the model reports them.
+    private func followReads(of model: PRsModel) -> () -> Int {
+        var reads = 0
+        model.onEvent = { event in
+            if case .synced(.reviewFollow, _) = event {
+                reads += 1
+            }
+        }
+        return { reads }
+    }
+
+    @Test func issue234AFollowEndsAtOnceWhenTheStoredCopyHasTheReview() async {
+        let (kit, _) = kit()
+        kit.model.rows = [row(detail: "with-review")]
+        #expect(await kit.model.followConfirmedReview(ref) { $0.detail == "with-review" })
+    }
+
+    /// Only a copy with the review ends it, not any move of the row: a check run can store a new version first. A row
+    /// a sync moved while the follow waited is looked at before the list is read again.
+    @Test func issue234AFollowWaitsPastAVersionWithoutTheReviewAndReadsNothingASyncBrought() async throws {
+        let (kit, _) = kit()
+        let reads = followReads(of: kit.model)
+        kit.model.rows = [row(detail: "before")]
+        var asked: [String] = []
+        let follow = Task {
+            await kit.model.followConfirmedReview(ref) { row in
+                asked.append(row.detail)
+                return row.detail == "with-review"
+            }
+        }
+        let clock = clock
+        try await settle("the follow waits") { clock.sleepers == 1 }
+        kit.model.rows = [row(detail: "checks-ran")]
+        clock.advance(by: PRsModel.followGap)
+        try await settle("the follow waits again") { asked.count == 2 && clock.sleepers == 1 }
+        kit.model.rows = [row(detail: "with-review")]
+        clock.advance(by: PRsModel.followGap)
+        #expect(await follow.value)
+        #expect(asked == ["before", "checks-ran", "with-review"])
+        #expect(reads() == 0, "each version came with a sync of its own")
+    }
+
+    @Test func issue234AFollowGivesUpQuietlyAfterItsReads() async throws {
+        let (kit, _) = kit()
+        let reads = followReads(of: kit.model)
+        kit.model.rows = [row(detail: "before")]
+        let follow = Task { await kit.model.followConfirmedReview(ref) { _ in false } }
+        for _ in 0 ..< PRsModel.followReads {
+            try await clock.advance(by: PRsModel.followGap, afterSleepers: 1)
+        }
+        #expect(await follow.value == false)
+        #expect(reads() == PRsModel.followReads)
+        #expect(kit.model.rows.first?.detail == "before")
+    }
+
+    @Test func issue234ACancelledFollowReadsNoMore() async throws {
+        let (kit, _) = kit()
+        let reads = followReads(of: kit.model)
+        kit.model.rows = [row(detail: "before")]
+        let follow = Task { await kit.model.followConfirmedReview(ref) { _ in false } }
+        let clock = clock
+        try await settle("the follow waits") { clock.sleepers == 1 }
+        follow.cancel()
+        #expect(await follow.value == false)
+        clock.advance(by: PRsModel.followGap * PRsModel.followReads)
+        #expect(reads() == 0)
+    }
+
+    @Test func issue234ARepoInAnotherCaseIsTheSamePR() {
+        let (kit, _) = kit()
+        kit.model.rows = [row(detail: "before")]
+        let shouted = PullRequestRef(repo: ref.repo.uppercased(), number: ref.number)
+        #expect(kit.model.listedRow(shouted)?.detail == "before")
+    }
+
+    @Test func issue234ANewFollowEndsTheOneBefore() async {
+        let follow = PRReviewFollow()
+        var ended = false
+        follow.start {
+            while !Task.isCancelled {
+                await Task.yield()
+            }
+            ended = true
+        }
+        let first = follow.task
+        follow.start {}
+        await first?.value
+        #expect(ended)
+    }
+
+    // MARK: - The whole way, on a sample PR
+
+    /// A sample PR that answers as the Worker does (`PRSampleSet.readBackDelay`), over a detail with `pendingReview`
+    /// when `pending` holds GitHub's pending comments. Any request fails the test: nothing is read live, or at all.
+    private func sampleSession(
+        readBack: Duration, pending: [String]? = nil
+    ) throws -> (PRsModel, PRSession, reads: () -> Int) {
+        let row = PullRequestRow(
+            repo: ref.repo, number: ref.number, title: "Review", head: "h", revision: "sample", diff: .ready,
+            detail: "sample", status: nil
+        )
+        var detail = PRTestPayload.detail(id: "PR_1")
+        if let pending {
+            let review = #"{"id":"PRR_1","body":"","comments":[\#(pending.joined(separator: ","))]}"#
+            detail = detail.replacing(#""title":null}"#, with: #""title":null,"pendingReview":\#(review)}"#)
+        }
+        var samples = PRSampleSet(
+            samples: [.init(row: row, detail: detail, diff: "", keyLines: nil)],
+            mergedReviewed: [], mergedMine: [], answersOnPhone: true
+        )
+        samples.reviewDelay = .zero
+        samples.readBackDelay = readBack
+        let client = PRViewerClient(access: .offline, transport: UnexpectedTransport())
+        let model = PRsModel(client: client, samples: samples, storage: .inMemory(), network: PRNetwork(isOnline: true))
+        let clock = clock
+        model.sleep = { try await clock.sleep(for: $0) }
+        let reads = followReads(of: model)
+        return try (model, model.session(for: #require(model.rows.first)), reads)
+    }
+
+    /// Moves the test clock on a gap at a time until `condition` holds, giving way to the follow between.
+    private func advance(until condition: () -> Bool) async -> Bool {
+        for _ in 0 ... PRsModel.followReads {
+            for _ in 0 ..< 2000 where !condition() {
+                await Task.yield()
+            }
+            guard !condition() else {
+                return true
+            }
+            clock.advance(by: PRsModel.followGap)
+        }
+        return condition()
+    }
+
+    @Test func issue234AnOpenPRShowsTheReviewWhenTheReadBackStoresItWithNoReopen() async throws {
+        let (model, session, _) = try sampleSession(readBack: .zero)
+        let reviews = { session.content?.detail.reviews.nodes.count ?? -1 }
+        let before = reviews()
+        try session.submitReview("", to: .review(.approve))
+        try await settle("Approved") { model.reviewToast?.phase == .done }
+        #expect(await advance { reviews() == before + 1 }, "the review, with the PR still open")
+        #expect(session.content?.detail.reviews.nodes.last?.state == "APPROVED")
+    }
+
+    /// GitHub has the pending review: its comments are posted, so none shows as pending, nor invites a second review,
+    /// while the Worker reads the PR back.
+    @Test func issue234AConfirmedPendingReviewLeavesNothingPending() async throws {
+        let comment = """
+        {"id":"PRRC_1","path":"src/a.ts","line":12,"side":"RIGHT","body":"GitHub's","createdAt":"2026-11-20T10:00:00Z",
+        "outdated":false,"thread":null,"file":false}
+        """
+        let (model, session, _) = try sampleSession(readBack: .seconds(3600), pending: [comment])
+        #expect(session.usesPendingReview && session.pendingGoing == 1)
+        try session.submitReview("", to: .review(.approve))
+        var pendingAtDone: Int?
+        try await settle("Approved") {
+            if model.reviewToast?.phase == .done, pendingAtDone == nil {
+                pendingAtDone = session.pending.count
+            }
+            return pendingAtDone != nil
+        }
+        #expect(pendingAtDone == 0, "nothing pending once GitHub has it")
+        #expect(session.pendingGoing == 0)
+    }
+
+    @Test func issue234TheFollowEndsWhenThePRLeavesTheScreen() async throws {
+        let (model, session, reads) = try sampleSession(readBack: .seconds(3600))
+        session.descriptionAppeared()
+        try session.submitReview("", to: .review(.approve))
+        try await settle("Approved") { model.reviewToast?.phase == .done }
+        try await settle("the follow waits") { session.reviewFollow.task != nil }
+        #expect(await advance { reads() == 1 }, "the follow reads while the PR is open")
+        session.descriptionDisappeared()
+        #expect(session.reviewFollow.task == nil)
+        clock.advance(by: PRsModel.followGap * PRsModel.followReads)
+        for _ in 0 ..< 2000 {
+            await Task.yield()
+        }
+        #expect(reads() == 1, "and no more once it has left")
+    }
+}

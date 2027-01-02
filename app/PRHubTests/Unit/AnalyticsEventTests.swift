@@ -127,7 +127,7 @@ struct AnalyticsEventTests {
                 + AlertsAnswer.allCases.map(\.rawValue) + PRLinkOutcome.allCases.map(\.rawValue)
                 + AlertIgnoredReason.allCases.map(\.rawValue) + SessionEndReason.allCases.map(\.rawValue)
                 + ScanUnavailableReason.allCases.map(\.rawValue)
-                + ["push", "other_push", "foreground", "pull", "changed", "unchanged", "failed"]
+                + ["push", "other_push", "foreground", "pull", "review_follow", "changed", "unchanged", "failed"]
         )
         for (key, value) in event.properties {
             #expect(key.wholeMatch(of: /\$?[a-z_]+/) != nil)
@@ -235,6 +235,9 @@ struct AnalyticsEventTests {
     @Test func aPushesSyncIsReportedOnlyWhenItFails() {
         #expect(AnalyticsEvent(.synced(.silentPush, .changed)) == nil)
         #expect(AnalyticsEvent(.synced(.otherPush, .unchanged)) == nil)
+        #expect(AnalyticsEvent(.synced(.reviewFollow, .changed)) == nil)
+        #expect(AnalyticsEvent(.synced(.reviewFollow, .failed)) == .pullRequestsSynced(.reviewFollow, .failed))
+        eachWordComesFromAClosedSet(.pullRequestsSynced(.reviewFollow, .failed))
         #expect(AnalyticsEvent(.synced(.silentPush, .failed)) == .pullRequestsSynced(.silentPush, .failed))
     }
 

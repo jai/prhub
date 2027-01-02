@@ -42,6 +42,7 @@
         "PRKitIssue200OverflowUITests/testIssue200PhonePasteKeepsCaretVisible()",
         "PRKitIssue220ReviewBoxUITests/testIssue220ALongReviewUnderTheDiffKeepsItsButtons()",
         "PRKitIssue220ReviewBoxUITests/testIssue220ReviewBoxesUnderTheDiffSitOnTheKeyboard()",
+        "PRKitIssue234ConfirmedReviewUITests/testIssue234ApprovedAtOnceThenTheTimelineUpdatesWithNoReopen()",
         "PRKitKeyLineDraftUITests/testAKeyLinesWordsAreAddedToTheReviewFromItsNoteOnce()",
         "PRKitKeyLineNoteReviewedUITests/testMarkingAndUnmarkingKeyLineNoteReviewedMovesNothingAndUpdatesVoiceOver()",
         "PRKitKeyLinesPanelUITests/testTheLastKeyLineAndTheFilesFootAreClearOfTheTabBar()",
