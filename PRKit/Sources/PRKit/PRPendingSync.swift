@@ -43,6 +43,8 @@ final class PRPendingSync {
     private struct Context {
         /// GitHub's id of the PR, which an add names.
         let pullRequest: String
+        /// GitHub's id of the pending review, when there is one.
+        let review: String?
         var comments: [PRPendingReview.Comment]
     }
 
@@ -52,6 +54,10 @@ final class PRPendingSync {
     private weak var model: PRsModel?
     private let store: PRDraftStore
     private var contexts: [PullRequestRef: Context] = [:]
+    /// Each PR's pending review GitHub took with no detail back (`submitted`), by its id. GitHub keeps the id when a
+    /// review is submitted and gives a new pending review a new one, so a copy that still shows this one as pending is
+    /// older than the submit, whenever it comes.
+    private var submittedReviews: [PullRequestRef: String] = [:]
     /// Sends handed to the write path in this launch and not yet answered, by `sendKey`, counted: a comment sent, stopped
     /// and sent again is on its way twice for a moment.
     private var sending: [String: Int] = [:]
@@ -81,9 +87,28 @@ final class PRPendingSync {
             contexts[ref] = nil
             return
         }
-        contexts[ref] = Context(pullRequest: detail.id ?? "", comments: detail.pendingReview.comments)
+        contexts[ref] = context(of: detail, for: ref)
         reconcile(ref)
         sync(ref)
+    }
+
+    /// GitHub's id of the PR's pending review it took with no detail back (`submitted`), until a newer copy is noted.
+    func submittedReview(on ref: PullRequestRef) -> String? {
+        submittedReviews[ref]
+    }
+
+    /// GitHub's pending review as `detail` has it, with none in place of the one already submitted. A detail with
+    /// another pending review, or none, is newer than the submit: the memory of it goes.
+    private func context(of detail: PullRequestDetail, for ref: PullRequestRef) -> Context {
+        guard case let .review(review) = detail.pendingReview else {
+            submittedReviews[ref] = nil
+            return Context(pullRequest: detail.id ?? "", review: nil, comments: [])
+        }
+        if review.id == submittedReviews[ref] {
+            return Context(pullRequest: detail.id ?? "", review: nil, comments: [])
+        }
+        submittedReviews[ref] = nil
+        return Context(pullRequest: detail.id ?? "", review: review.id, comments: review.comments)
     }
 
     /// The one list of the PR's pending comments: GitHub's with this device's changes on them, then the device's own.
@@ -99,10 +124,13 @@ extension PRPendingSync {
     /// posted now, none pending, until a detail says otherwise. The device's changes to them go with them. Unlike
     /// `note`, nothing is sent: a draft still waiting goes with the next review, not into one begun at once.
     func submitted(_ ref: PullRequestRef) {
-        guard contexts[ref] != nil else {
+        guard let context = contexts[ref] else {
             return
         }
-        contexts[ref]?.comments = []
+        if let review = context.review, !review.isEmpty {
+            submittedReviews[ref] = review
+        }
+        contexts[ref] = Context(pullRequest: context.pullRequest, review: nil, comments: [])
         reconcile(ref)
         changed(ref)
     }
@@ -419,7 +447,7 @@ extension PRPendingSync {
         }
         save(device, for: ref)
         if let detail, detail.pendingReview.isSupported {
-            contexts[ref] = Context(pullRequest: detail.id ?? "", comments: detail.pendingReview.comments)
+            contexts[ref] = context(of: detail, for: ref)
             reconcile(ref)
         }
         changed(ref, detail: detail)

@@ -55,9 +55,14 @@ enum PRLocalRefusal: LocalizedError, Equatable {
 }
 
 extension PRWrite {
-    /// The Worker is asked to answer it on GitHub's yes (`PRViewerClient.answersOnConfirmation`).
+    /// The Worker is asked to answer it on GitHub's yes, as `PRViewerClient.answersOnConfirmation` reads its body: a
+    /// pending review's submit, and a review with no line comments.
     var asksForConfirmation: Bool {
-        PRViewerClient.answersOnConfirmation((try? JSONEncoder().encode(self)) ?? Data())
+        switch self {
+        case .pendingSubmit: true
+        case let .review(_, _, _, comments): comments.isEmpty
+        default: false
+        }
     }
 
     /// What Jai calls this write, for the words about it.

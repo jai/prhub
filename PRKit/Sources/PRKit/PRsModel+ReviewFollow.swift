@@ -37,6 +37,15 @@ final class PRReviewFollows {
         return true
     }
 
+    /// A disconnect: no follow goes on into the next Worker's copies, and no screen from before hears one.
+    func cancelAll() {
+        for follow in running.values {
+            follow.task.cancel()
+        }
+        running = [:]
+        screens = [:]
+    }
+
     func isFollowing(_ ref: PullRequestRef) -> Bool {
         running[ref] != nil
     }
@@ -82,14 +91,22 @@ extension PRsModel {
             return
         }
         let login = configuration.login
+        // A pending review keeps its id when it is submitted: a copy still showing it as pending is from before.
+        let submittedPending = pendingSync.submittedReview(on: ref)
         let holdsReview = { (detail: PullRequestDetail) in
-            PRReviewToast.postedReview(
+            if case let .review(pending) = detail.pendingReview, pending.id == submittedPending {
+                return false
+            }
+            return PRReviewToast.postedReview(
                 toast.write, in: detail, knownIDs: toast.knownIDs, since: toast.submittedAt, login: login,
                 clockSkew: Self.followClockSkew
             ) != nil
         }
+        // A direct answer comes before the Worker's read-back, so the row as it is now cannot hold the review. A late
+        // outbox answer can come after it.
+        let start = toast.job == nil ? listedRow(ref) : nil
         reviewControl.follows.start(ref, submittedAt: toast.submittedAt) { [weak self] in
-            _ = await self?.followConfirmedReview(ref) { [weak self] row in
+            _ = await self?.followConfirmedReview(ref, from: start) { [weak self] row in
                 guard let self, let stored = await storedContent(at: row), holdsReview(stored.detail) else {
                     return false
                 }
@@ -101,20 +118,23 @@ extension PRsModel {
         }
     }
 
-    /// Each version of the PR's row the list comes to, from the one it has now, goes to `holdsReview` until one has the
-    /// review, once the Worker's read-back has stored it. Any sync can move the row (a push, a pull); failing that, the
+    /// Each version of the PR's row the list comes to after `from` (from the one it has now, without it) goes to
+    /// `holdsReview` until one has the review, once the Worker's read-back has stored it. Any sync can move the row (a push, a pull); failing that, the
     /// list is read up to `followReads` times, `followGap` apart: the Worker's index, never GitHub. It stops at
     /// `followDeadline` however often the row moves. False when no version had it in time, or the task was cancelled.
     /// Logged as counts only.
-    func followConfirmedReview(_ ref: PullRequestRef, holdsReview: (PullRequestRow) async -> Bool) async -> Bool {
+    func followConfirmedReview(
+        _ ref: PullRequestRef, from start: PullRequestRow? = nil, holdsReview: (PullRequestRow) async -> Bool
+    ) async -> Bool {
         let deadline = now() + Self.followDeadline
-        var seen: String?
+        var seen = start?.detail
         var reads = 0
         var found = false
         defer {
             Self.followLog.info("followed reads=\(reads, privacy: .public) found=\(found, privacy: .public)")
         }
-        while !Task.isCancelled, now() < deadline {
+        while !Task.isCancelled {
+            // A row that moved is looked at even at the deadline: after a suspension, or on the last turn.
             if let row = listedRow(ref), row.detail != seen {
                 seen = row.detail
                 if await holdsReview(row) {
@@ -122,7 +142,9 @@ extension PRsModel {
                     return true
                 }
             }
-            guard reads < Self.followReads, (try? await sleep(Self.followGap)) != nil, !Task.isCancelled else {
+            guard now() < deadline, reads < Self.followReads, (try? await sleep(Self.followGap)) != nil,
+                  !Task.isCancelled
+            else {
                 return false
             }
             // A sync moved the row while this waited: look at it before reading the list again.

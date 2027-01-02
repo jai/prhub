@@ -248,9 +248,9 @@ final class PRReviewControl {
     var foregroundGrace: Duration = .seconds(10)
     /// Injectable wall-clock time for deterministic unit tests.
     var wallNow: @Sendable () -> Date = { .now }
-    /// Injectable iOS background-task wrapper (uses `UIApplication.beginBackgroundTask` on iOS, passthrough on macOS).
     /// Confirmed reviews the model follows to their stored copy (`PRsModel.followConfirmedReview`).
     let follows = PRReviewFollows()
+    /// Injectable iOS background-task wrapper (uses `UIApplication.beginBackgroundTask` on iOS, passthrough on macOS).
     var withBackgroundTask: @MainActor (String, @escaping @MainActor () async -> Void) async -> Void = { name, work in
         await PRPlatform.withBackgroundTask(named: name, work)
     }
@@ -288,6 +288,7 @@ final class PRReviewControl {
 
     func reset() {
         cancelAll()
+        follows.cancelAll()
         for review in backgroundReviews.values {
             review.task?.cancel()
         }

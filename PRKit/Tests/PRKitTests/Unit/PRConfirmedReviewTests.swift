@@ -82,7 +82,15 @@ struct PRConfirmedReviewTests {
         }
         // A write that did not ask is decoded as a detail, as before: the short answer is not looked for.
         #expect(throws: (any Error).self) { try PRWriteOutcome.answered(Self.confirmed, askedForConfirmation: false) }
-        #expect(PRWrite.pendingSubmit(.approve, body: "").asksForConfirmation && !PRWrite.comment(body: "x").asksForConfirmation)
+        // The write asks exactly when its body asks the Worker (`answersOnConfirmation`).
+        let draft = PRDraftComment(id: UUID(), path: "a", line: 1, side: .right, body: "x")
+        for write: PRWrite in [
+            .pendingSubmit(.approve, body: ""), .review(.approve, body: "", commit: "h", comments: []),
+            .review(.comment, body: "x", commit: "h", comments: [draft]), .comment(body: "x"), .pendingDiscard,
+        ] {
+            let body = try JSONEncoder().encode(write)
+            #expect(write.asksForConfirmation == PRViewerClient.answersOnConfirmation(body), "\(write)")
+        }
     }
 
     @Test func issue234AConfirmedReviewSaysApprovedAtOnceWithNoDetail() async throws {
@@ -256,6 +264,7 @@ struct PRConfirmedReviewTests {
         let model = PRsModel(client: client, samples: samples, storage: .inMemory(), network: PRNetwork(isOnline: true))
         let clock = clock
         model.sleep = { try await clock.sleep(for: $0) }
+        model.now = { clock.now }
         let reads = followReads(of: model)
         return try (model, model.session(for: #require(model.rows.first)), reads)
     }
@@ -304,6 +313,26 @@ struct PRConfirmedReviewTests {
         }
         #expect(pendingAtDone == 0, "nothing pending once GitHub has it")
         #expect(session.pendingGoing == 0)
+        // Opened again before the read-back, on the copy from before the submit: its pending review is the submitted one.
+        let row = try #require(model.rows.first)
+        #expect(row.detail == "sample", "the row has not moved")
+        let reopened = model.session(for: row)
+        #expect(reopened.pending.isEmpty, "nothing pending again on the copy from before")
+        #expect(reopened.pendingGoing == 0)
+    }
+
+    /// A disconnect ends every follow, and no screen from before hears one.
+    @Test func issue234ADisconnectEndsTheFollows() async throws {
+        let (model, session, reads) = try sampleSession(readBack: .seconds(3600))
+        session.descriptionAppeared()
+        try session.submitReview("", to: .review(.approve))
+        try await settle("Approved") { model.reviewToast?.phase == .done }
+        #expect(model.reviewControl.follows.isFollowing(ref))
+        model.reviewControl.reset()
+        #expect(!model.reviewControl.follows.isFollowing(ref))
+        #expect(model.reviewControl.follows.sessions(on: ref).isEmpty)
+        _ = await advance { false }
+        #expect(reads() == 0, "no read after the disconnect")
     }
 
     /// The screen left at once, before the Worker's read-back: the model still follows the row, so the copy on the phone
