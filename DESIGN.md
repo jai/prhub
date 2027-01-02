@@ -784,22 +784,30 @@ parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold,
   (selectable), then Explain and Add to review on the left and Reviewed on the right, as `PRButtonStyle(.secondary)`
   buttons: their words while all fit, then Explain's icon with the others' words, then icons alone. The note stays on
   screen while the code scrolls sideways, as threads and file headers do. In the diff every key line is marked, not
-  only the one being looked at: its number cell in the accent (`DiffStyle.keyLineMark`) with its numbers bold in
-  `on-accent`, and its row keeps its own ground; the open note has a `PRStyle.accentStripeWidth` accent bar down its
-  row's leading edge, running on from the number cell. VoiceOver hears "key line" on each, "key line, selected" on
+  only the one being looked at: its number cell tinted with the accent (`DiffStyle.keyLineCell`) with an accent edge
+  (`DiffStyle.keyLineMark`, `PRStyle.accentStripeWidth`) and its numbers bold in ink, and its row keeps its own
+  ground; the open note has the same accent bar down its row's leading edge, running on from the cell's edge. The
+  accent marks, and never colours words: small words in it, or white on it, read at 3.3:1 in light, and ink on the
+  tinted cell reads at 7:1 or more on any row. VoiceOver hears "key line" on each, "key line, selected" on
   the one with its note open.
 - **The key lines strip:** `PRKeyLinesStrip`, pinned at the top of the diff once there are key lines, on
-  `Color.groundCard` with a hairline under it: "Key lines" with an accent square (regular width only), then a pill per
-  key line in the diff's order (its line number in the accent, semibold; its file's name; "· " and its severity in
-  its words (Blocker, Should fix, Nit, By design), or its kind where the answer has none or one this build doesn't know; a `Color.line` capsule, 44 pt to tap), then "N of M
-  reviewed" (`appCaption`, quiet; "N/M" on a phone). A tap on a pill shows its line and note. A reviewed line's pill
-  fades to `PRStyle.doneOpacity`; the one being looked at is ringed and tinted in the accent and scrolled into view.
+  `Color.groundCard` with a hairline under it: "Key lines" in ink with an accent square (regular width only), then a
+  pill per key line in the diff's order (its line number, semibold; its file's name; "· " and its kind; a `Color.line`
+  capsule, 44 pt to tap), then "N of M reviewed" (`appCaption`; "N/M" at compact width). Every word in the strip is
+  ink, 4.5:1 or more on its ground in light and dark: quiet ink reads at 3.4:1 on white. Once key lines carry a
+  severity, a pill will say it in its words (Blocker, Should fix, Nit, By design) in the kind's place; none do yet
+  (`PRKeyLines.Item` has no severity), so every pill says its kind. A tap on a pill shows its line and note. A
+  reviewed line's words fade as in Key lines (`PRKeyLineReviewedStyle`, raised under Increase Contrast); the one being
+  looked at is ringed and tinted in the accent and scrolled into view, also when the strip appears with it open.
   VoiceOver reads a pill as "Key line 1 of 2, CheckoutError.tsx line 9, Risk", its value "reviewed" or "not
   reviewed". On the phone and iPad the table pins it with the file header, right above it (`DiffPinnedLayout`'s
   `stripHeight`): under the bars, and with the bars gone up under the clock and below an iPad window's controls at
-  once, its fill reaching behind the clock in the header's place. On the Mac it is a row above the table. On a phone at an accessibility text size it steps aside
-  (`PRKeyLinesStrip.isShown`): a pill is wider than half the screen there, and the code kept only a few lines under the
-  bars, header, stepper and review bar. The stepper and the Key lines list reach every key line.
+  once, its fill reaching behind the clock in the header's place. On the Mac it is a row above the table. At an accessibility text size it steps aside unless width and height are
+  both regular (`PRKeyLinesStrip.isShown`): at compact width (a phone, or an iPad in Slide Over or a narrow split) a
+  pill is wider than half the window, at compact height (a phone on its side, a Plus or Pro Max too) there is less
+  room still, and either way the code kept only a few lines under the bars, header, stepper and review bar. The
+  stepper and the Key lines list reach every key line. VoiceOver reaches the strip before the diff's rows, and the
+  status bar's tap still takes the diff to its top.
 - **A key line into the review:** Add to review, on a key line of any kind, shows the line and opens its comment box
   (`InlineComposer`, under the code) with the key line's words in it, unless words are waiting there. Nothing is kept
   until the box's own Add to review, which keeps them as a pending comment like any other (A pending comment); on a

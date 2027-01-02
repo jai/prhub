@@ -481,9 +481,8 @@ final class PRSession: Hashable {
 
     func show(_ item: PRKeyLines.Item) {
         selectedKeyLine = item
-        rebuildRows()
+        rebuildRows(jump: DiffJump(path: item.path, line: item.line, side: PRDiffSide(rawValue: item.side)))
         closePanelOverDiff()
-        jump = DiffJump(path: item.path, line: item.line, side: PRDiffSide(rawValue: item.side))
     }
 
     func closeKeyLine() {
@@ -577,8 +576,14 @@ final class PRSession: Hashable {
 
     /// The rows again, over `detail` when a write or a read brought a newer one. `isNoted`: `PRPendingSync` has
     /// that detail's pending review already, as when it is the one telling.
-    func rebuildRows(detail: PullRequestDetail? = nil, isNoted: Bool = false) {
+    /// With `jump`, the jump goes with the rows, in their transaction: the table takes both in one update. Set after
+    /// them, the jump's own change flushed the rows' transaction at once, and came to the table an update later, where
+    /// it scrolled back a diff already scrolled by hand (test-ui-mac, jai/prhub#214).
+    func rebuildRows(detail: PullRequestDetail? = nil, isNoted: Bool = false, jump: DiffJump? = nil) {
         guard let content else {
+            if let jump {
+                self.jump = jump
+            }
             return
         }
         let before = pending
@@ -600,6 +605,9 @@ final class PRSession: Hashable {
                 detail: detail, pending: pending, changedLinesOnly: changedLinesOnly, note: selectedKeyLine,
                 keyLines: keyLineItems, longLines: longLines, hiddenLines: hiddenLines
             ))
+            if let jump {
+                self.jump = jump
+            }
         }
     }
 }

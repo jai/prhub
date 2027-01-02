@@ -4,7 +4,7 @@ import SwiftUI
 import Testing
 
 /// The Mac's diff with its key lines (DESIGN.md, A key line): the key lines strip is a row above the table, and each
-/// key line's number cell is in the accent, drawn in a window that is never shown, in light and dark. Each keeps its
+/// key line's number cell has the accent down its edge, drawn in a window that is never shown, in light and dark. Each keeps its
 /// picture. The phone's and the iPad's, with their bars, are `PRKitKeyLinesStripUITests`'.
 @MainActor
 @Suite(.serialized)
@@ -31,9 +31,9 @@ struct PRKeyLinesStripRenderingTests {
             let accent = Pixel(Color(platform: DiffStyle.keyLineMark).resolve(in: environment))
             let isAccent = { (pixel: Pixel) in pixel.distance(to: accent) <= 30 }
 
-            // The number cells: down the diff's leading edge, below the strip, runs of the accent; and only there, not
-            // across the code beside them.
-            let edge = Int(DiffStyle.lineInset * scale)
+            // The number cells: down their accent edge at the diff's leading edge, below the strip, runs of the accent;
+            // and only there, not across the code beside them.
+            let edge = Int(DiffStyle.keyLineEdgeWidth / 2 * scale)
             let code = Int(Self.size.width * 0.5 * scale)
             let codeRuns = (Int(PRStyle.rowHeight * scale) ..< bitmap.height).filter { isAccent(bitmap[code, $0]) }
             #expect(codeRuns.isEmpty, "the code beside a key line keeps its own ground")
@@ -49,11 +49,11 @@ struct PRKeyLinesStripRenderingTests {
             }
             #expect(runs == rows.keyLines.count, "a number cell for each key line: \(runs) runs of \(accent)")
 
-            // The strip: its pills' numbers in the accent, along its row at the top.
+            // The strip: its accent square, along its row at the top (its words are ink).
             let strip = (0 ..< below).contains { row in
                 (0 ..< bitmap.width).contains { isAccent(bitmap[$0, row]) }
             }
-            #expect(strip, "the strip's numbers in the accent above the table")
+            #expect(strip, "the strip's accent square above the table")
         }
     #endif
 }

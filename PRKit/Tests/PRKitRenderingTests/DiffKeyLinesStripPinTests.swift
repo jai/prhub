@@ -60,6 +60,50 @@ import Testing
             #expect(hit === container.pinnedStrip.reach, "the fill takes the touch, not a line nobody sees: \(hit)")
         }
 
+        /// The real strip, pills enough to scroll sideways, in a window so SwiftUI builds its scroll view.
+        private func containerWithPills() -> (DiffTableContainer, UIWindow) {
+            let container = container()
+            let items = (1 ... 8).map {
+                PRKeyLines.Item(path: "src/checkout/File\($0).tsx", line: $0, side: "RIGHT", kind: "risk", why: "why")
+            }
+            let strip = PRKeyLinesStrip(items: items, selected: nil, isReviewed: { _ in false }, show: { _ in })
+            container.update(strip: AnyView(strip))
+            let window = UIWindow(frame: container.frame)
+            window.addSubview(container)
+            window.isHidden = false
+            container.update(proposedTopInset: Self.bars, headerReachesTop: false)
+            container.layoutIfNeeded()
+            container.pinnedStrip.host?.view.layoutIfNeeded()
+            return (container, window)
+        }
+
+        private func scrollViews(in view: UIView) -> [UIScrollView] {
+            ((view as? UIScrollView).map { [$0] } ?? []) + view.subviews.flatMap(scrollViews)
+        }
+
+        /// UIKit scrolls to the top on the status bar's tap only when one scroll view on screen asks: the table, and not
+        /// the strip's sideways pills (jai/prhub#214 review, M3).
+        @Test func withTheStripShownTheTableAloneTakesTheStatusBarsTap() {
+            let (container, window) = containerWithPills()
+            let all = scrollViews(in: container)
+            #expect(all.count >= 3, "the container, the table and the strip's pills: \(all.map { type(of: $0) })")
+            let asking = all.filter(\.scrollsToTop)
+            #expect(asking.count == 1 && asking.first === container.table, "asking: \(asking.map { type(of: $0) })")
+            window.isHidden = true
+        }
+
+        /// VoiceOver reaches the strip before the diff's rows, as it is drawn: above them (jai/prhub#214 review, M4).
+        @Test func voiceOverReachesTheStripBeforeTheDiff() throws {
+            let (container, window) = containerWithPills()
+            let order = try #require(container.accessibilityElements as? [UIView])
+            let host = try #require(container.pinnedStrip.host?.view)
+            #expect(order.first === host, "the strip first")
+            #expect(order.contains { $0 === container.table }, "then the table")
+            container.update(strip: nil)
+            #expect(container.accessibilityElements == nil, "no strip: the container's own order")
+            window.isHidden = true
+        }
+
         @Test func noStripGivesItsRoomBack() {
             let container = container()
             container.update(proposedTopInset: Self.bars, headerReachesTop: false)

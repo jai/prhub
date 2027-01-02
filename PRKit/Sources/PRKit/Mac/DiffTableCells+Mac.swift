@@ -81,8 +81,28 @@
                 true
             }
 
+            /// The key line's mark down the cell's leading edge, where the note's bar runs on from it.
+            private let edge = CALayer()
+
             override func updateLayer() {
-                layer?.backgroundColor = DiffStyle.keyLineMark.cgColor
+                layer?.backgroundColor = DiffStyle.keyLineCell.cgColor
+                edge.backgroundColor = DiffStyle.keyLineMark.cgColor
+                if edge.superlayer == nil {
+                    layer?.addSublayer(edge)
+                }
+                placeEdge()
+            }
+
+            override func layout() {
+                super.layout()
+                placeEdge()
+            }
+
+            private func placeEdge() {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                edge.frame = CGRect(x: 0, y: 0, width: DiffStyle.keyLineEdgeWidth, height: bounds.height)
+                CATransaction.commit()
             }
         }
 
@@ -274,8 +294,8 @@
             needsLayout = true
         }
 
-        /// Marks the row a key line's, or not: the orange cell behind its numbers, which turn `on-accent` and bold.
-        /// After `configure`, which sets the numbers' font.
+        /// Marks the row a key line's, or not: the tinted cell behind its numbers with the accent down its edge; the
+        /// numbers turn ink and bold. After `configure`, which sets the numbers' font.
         func setKeyLine(_ isKeyLine: Bool) {
             keyCell.isHidden = !isKeyLine
             for number in [oldNumber, newNumber] {

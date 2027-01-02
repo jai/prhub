@@ -73,12 +73,42 @@ final class PRKitKeyLinesStripUITests: PRHubUITestCase {
         if UIDevice.current.userInterfaceIdiom == .pad {
             XCTAssertTrue(strip.waitForExistence(timeout: 5), "an iPad keeps the strip in the largest text")
         } else {
-            XCTAssertFalse(strip.waitForExistence(timeout: 3), "a phone leaves the strip out in the largest text")
+            XCTAssertFalse(strip.exists, "a phone leaves the strip out in the largest text")
             next.tap()
             let note = app.descendants(matching: .any)["key-line-note"].firstMatch
             XCTAssertTrue(note.waitForExistence(timeout: 5), "the stepper shows a key line's note")
         }
         keep("key-lines-strip-largest-text")
+    }
+
+    /// The status bar's tap takes the diff back to its top with the strip shown. UIKit scrolls nothing when two
+    /// scroll views ask for the tap, and the strip's pills scroll sideways: the table is the one that asks.
+    func testAStatusBarTapScrollsTheDiffToItsTopWithTheStripShown() throws {
+        app.launch(["-PRHubPaired", "-PRHubLongDiff"], appearance: .light)
+        let row = app.staticTexts[Self.logs]
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.tap()
+        let files = app.buttons["pr-files-changed"]
+        XCTAssertTrue(files.waitForExistence(timeout: 5))
+        files.tap()
+        let strip = app.descendants(matching: .any)["key-lines-strip"].firstMatch
+        XCTAssertTrue(strip.waitForExistence(timeout: 10), "the key lines strip over the diff")
+        let lines = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH 'diff-line-'"))
+        XCTAssertTrue(lines.firstMatch.waitForExistence(timeout: 5), "the diff's lines")
+        app.waitForStill(strip)
+        let top = lines.allElementsBoundByIndex.filter(\.isHittable).min { $0.frame.minY < $1.frame.minY }
+        let first = try app.cells[XCTUnwrap(top?.identifier, "the diff's top line on screen")]
+        let table = app.tables.firstMatch
+        for _ in 0 ..< 3 {
+            table.swipeUp(velocity: .fast)
+        }
+        app.waitForStill(strip)
+        XCTAssertFalse(first.exists && first.isHittable, "scrolled down, past the first line")
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+            .withOffset(CGVector(dx: 0, dy: 12)).tap()
+        XCTAssertTrue(waitFor { first.exists && first.isHittable }, "the status bar's tap scrolls the diff to its top")
+        XCTAssertTrue(strip.exists, "with the strip still shown")
+        keep("key-lines-strip-status-bar-top")
     }
 
     func testTheStripStaysOnTopOfThePinnedHeaderWithTheBarsShownAndHiddenInLight() {

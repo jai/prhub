@@ -3,9 +3,10 @@ import PRKitDesign
 import SwiftUI
 
 /// The key lines, pinned over the diff (DESIGN.md, A key line): a pill for each in the diff's order, with its line
-/// number in the accent, its file's name and its kind, or its severity where the answer has one; a tap on a pill shows
-/// that line and its note. How many are reviewed sits at the end. A reviewed line's pill fades, as its words do in Key
-/// lines, and the one being looked at is ringed in the accent and scrolled into view.
+/// number, its file's name and its kind, or its severity where the answer has one; a tap on a pill shows that line and
+/// its note. How many are reviewed sits at the end. Its words are ink, 4.5:1 or more on its ground: the accent marks
+/// only what is not words, the square and the ring. A reviewed line's words fade, as they do in Key lines, and the one
+/// being looked at is ringed in the accent and scrolled into view.
 struct PRKeyLinesStrip: View {
     let items: [PRKeyLines.Item]
     /// The key line whose note is open.
@@ -17,6 +18,8 @@ struct PRKeyLinesStrip: View {
     var severity: (PRKeyLines.Item) -> String? = { _ in nil }
     /// Room for the heading and the count's words: on a phone the pills take the width.
     var isRegularWidth = true
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let reviewed = items.filter(isReviewed).count
@@ -34,16 +37,28 @@ struct PRKeyLinesStrip: View {
                     }
                 }
                 .scrollIndicators(.hidden)
+                .onAppear {
+                    // A strip made with a note already open: a text size back from an accessibility size, a new host.
+                    if let selected {
+                        scroller.scrollTo(selected, anchor: .center)
+                    }
+                }
                 .onChange(of: selected) { _, id in
-                    if let id {
-                        withAnimation(AppMotion.fold) { scroller.scrollTo(id, anchor: .center) }
+                    guard let id else {
+                        return
+                    }
+                    // After this update, never inside it: an animated scroll started here ran the page again with the
+                    // rows it had, and the Mac's table took them back, so a shown note went and a scroll was undone
+                    // (test-ui-mac, jai/prhub#214).
+                    Task { @MainActor in
+                        withAnimation(reduceMotion ? nil : AppMotion.fold) { scroller.scrollTo(id, anchor: .center) }
                     }
                 }
             }
             Text(verbatim: isRegularWidth
                 ? Self.reviewedWords(reviewed, of: items.count) : "\(reviewed)/\(items.count)")
                 .font(.appCaption.monospacedDigit())
-                .foregroundStyle(Color.inkQuiet)
+                .foregroundStyle(Color.ink)
                 .lineLimit(1)
                 .fixedSize()
                 .contentTransition(.numericText())
@@ -66,7 +81,7 @@ struct PRKeyLinesStrip: View {
                 .frame(width: Space.sm, height: Space.sm)
             Text("Key lines")
                 .font(.appFootnote.weight(.semibold))
-                .foregroundStyle(Self.accent)
+                .foregroundStyle(Color.ink)
         }
         .fixedSize()
         .accessibilityHidden(true)
@@ -76,18 +91,19 @@ struct PRKeyLinesStrip: View {
         let isReviewed = isReviewed(item)
         let isSelected = item.id == selected
         let severity = severity(item)
+        // A reviewed pill's words fade as Key lines' do, to the Increase Contrast floor there; its capsule and ring stay.
+        let fade = PRKeyLineReviewedStyle(isReviewed: isReviewed, contrast: contrast).bodyOpacity
         return Button { show(item) } label: {
             HStack(spacing: Space.xs) {
                 Text(verbatim: "\(item.line)")
                     .font(.appFootnote.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(Self.accent)
                 Text(verbatim: DiffStyle.splitPath(item.path).fileName)
                     .font(.appFootnote)
-                    .foregroundStyle(Color.ink)
                 Text(verbatim: "· \(Self.tag(item, severity: severity))")
                     .font(.appFootnote)
-                    .foregroundStyle(Color.inkQuiet)
             }
+            .foregroundStyle(Color.ink)
+            .opacity(fade)
             .lineLimit(1)
             .fixedSize()
             .padding(.horizontal, Space.md)
@@ -97,7 +113,6 @@ struct PRKeyLinesStrip: View {
                 Capsule()
                     .strokeBorder(isSelected ? Self.accent : Color.line, lineWidth: isSelected ? PRStyle.circleStroke : 1)
             }
-            .opacity(isReviewed ? PRStyle.doneOpacity : 1)
             // A finger's height to tap, though the pill is drawn smaller.
             .frame(minHeight: PRStyle.rowHeight)
             .contentShape(.rect)
@@ -110,18 +125,21 @@ struct PRKeyLinesStrip: View {
         .accessibilityIdentifier("key-lines-strip-\(item.id)")
     }
 
-    private static var accent: Color {
+    /// The key lines' accent, for their marks that are not words (`DiffStyle.keyLineMark`).
+    static var accent: Color {
         Color(platform: DiffStyle.keyLineMark)
     }
 }
 
 extension PRKeyLinesStrip {
-    /// Whether the strip is shown at `textSize`. On a phone at an accessibility text size it steps aside: a pill there is
-    /// wider than half the screen, and the bars, the pinned header, the stepper and the review's bar already leave the
-    /// code a band a few lines tall, which the strip took (PRKitDiffSidewaysUITests: no line to drag, and a jumped-to
-    /// note ran onto the stepper). The stepper and the Key lines list still reach every key line. Wider screens keep it.
-    static func isShown(textSize: DynamicTypeSize, isRegularWidth: Bool) -> Bool {
-        isRegularWidth || !textSize.isAccessibilitySize
+    /// Whether the strip is shown at `textSize`. At an accessibility text size it steps aside unless the width and the
+    /// height are both regular. At compact width (a phone, or an iPad in Slide Over or a narrow split) a pill is wider
+    /// than half the window. At compact height (a phone on its side, a Plus or Pro Max too) there is even less room. In
+    /// either, the bars, the pinned header, the stepper and the review's bar leave the code a band a few lines tall,
+    /// which the strip took (PRKitDiffSidewaysUITests: no line to drag, and a jumped-to note ran onto the stepper). The
+    /// stepper and the Key lines list still reach every key line.
+    static func isShown(_ textSize: DynamicTypeSize, _ isRegularWidth: Bool, _ isRegularHeight: Bool) -> Bool {
+        !textSize.isAccessibilitySize || (isRegularWidth && isRegularHeight)
     }
 
     /// A severity's words, from the four the answer sends; nil for none or one this build doesn't know.
@@ -163,7 +181,7 @@ extension View {
     func keyLineEdge(inset: CGFloat) -> some View {
         background(alignment: .leading) {
             Rectangle()
-                .fill(Color(platform: DiffStyle.keyLineMark))
+                .fill(PRKeyLinesStrip.accent)
                 .frame(width: DiffStyle.keyLineEdgeWidth)
                 .padding(.vertical, -inset)
                 .offset(x: -inset)
