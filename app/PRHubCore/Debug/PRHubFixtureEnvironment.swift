@@ -640,9 +640,11 @@
     }
 
     extension PRSampleSet {
-        /// The samples, with two more PRs first on For review: one file longer than any phone's screen, and three such files.
+        /// The samples, with three more PRs first on For review: one file longer than any phone's screen, three such
+        /// files, and one such file with key lines down it.
         static let prHubLongDiff = PRSampleSet(
-            samples: [longDiff, longFiles] + prHub.samples, mergedReviewed: [], mergedMine: [], answersOnPhone: true
+            samples: [longDiff, longFiles, longKeyLines] + prHub.samples, mergedReviewed: [], mergedMine: [],
+            answersOnPhone: true
         )
 
         private static let longDiffMembers = (1 ... 30).map { "member_\($0)" }
@@ -682,6 +684,25 @@
             body: "Adds an access membership for each of three teams.",
             diff: ["deploy", "data", "support"].map { longFile("zero-trust/\($0)_memberships.tf") }.joined(),
             keyLines: #"{"items": [], "context": 100, "leftOut": []}"#, comment: nil
+        ).sample
+
+        /// One file longer than the screen with a key line near its top, its middle and its foot: the key lines strip
+        /// over the pinned header with the bars shown and hidden, and a pill that jumps down the file.
+        private static let longKeyLines = PRHubSample(
+            repo: "acme/infra", number: 34, title: "Let the deploy team read staging logs", list: "review",
+            author: "mona", checks: "passing", review: "required", merge: "clean",
+            body: "Adds a log reader membership for each of the deploy team.",
+            diff: longFile("zero-trust/log_readers.tf"),
+            keyLines: #"""
+            {"items": [
+              {"path": "zero-trust/log_readers.tf", "line": 13, "side": "RIGHT", "kind": "risk",
+               "why": "member_3 reads every staging log, the deploy keys' too."},
+              {"path": "zero-trust/log_readers.tf", "line": 78, "side": "RIGHT", "kind": "decision",
+               "why": "The group is deploy, not a log readers group of its own."},
+              {"path": "zero-trust/log_readers.tf", "line": 143, "side": "RIGHT", "kind": "logic",
+               "why": "The last member closes the list; nothing removes a member who leaves."}
+            ], "context": 100, "leftOut": []}
+            """#, comment: nil
         ).sample
     }
 #endif
