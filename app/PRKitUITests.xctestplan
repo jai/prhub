@@ -33,6 +33,7 @@
         "PRKitDiffSidewaysUITests/testTheNoteIsClearOfTheStepperInTheLargestText()",
         "PRKitFoldUITests/testFoldingFromAPinnedHeaderKeepsItInPlace()",
         "PRKitHandednessUITests/testHandednessSwitchDiffControlsNextPRAndBarAbsenceOnStandardLayouts()",
+        "PRKitIssue109ConfirmedReviewUITests/testIssue109ApprovedAtOnceThenTheTimelineUpdatesWithNoReopen()",
         "PRKitIssue200MotionUITests/testIssue200LargeTextSendStaysAboveKeyboard()",
         "PRKitIssue200MotionUITests/testIssue200ReviewMotion()",
         "PRKitIssue200OverflowUITests/testIssue200KeepsTypedReviewText()",

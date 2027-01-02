@@ -235,6 +235,8 @@ struct AnalyticsEventTests {
     @Test func aPushesSyncIsReportedOnlyWhenItFails() {
         #expect(AnalyticsEvent(.synced(.silentPush, .changed)) == nil)
         #expect(AnalyticsEvent(.synced(.otherPush, .unchanged)) == nil)
+        #expect(AnalyticsEvent(.synced(.reviewFollow, .changed)) == nil)
+        #expect(AnalyticsEvent(.synced(.reviewFollow, .failed)) == .pullRequestsSynced(.reviewFollow, .failed))
         #expect(AnalyticsEvent(.synced(.silentPush, .failed)) == .pullRequestsSynced(.silentPush, .failed))
     }
 
