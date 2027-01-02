@@ -29,7 +29,8 @@ and PR number, and the Worker's own events, which carry no repository names, PR 
 stay out (f2b6e25).
 
 Every write with a JSON body logs `write_result` (jai/prhub#109): the kind (`review`, `comment`, `merge`, … or
-`invalid`), the HTTP status, `outcome` (`answered`, or `threw` with status 500 when the write threw), `github_ms` (the
+`invalid`), `answer` (`detail`, or `confirmed` when the app asked to be answered once GitHub took it; the re-read then
+runs after the answer and `reread_ms` is null), the HTTP status, `outcome` (`answered`, or `threw` with status 500 when the write threw), `github_ms` (the
 GitHub call or calls, including a pending review's several calls and its retry), `reread_ms` (everything after GitHub
 took the write and its receipt was saved: the PR re-read and storing it) and `total_ms`. Its own fields hold no
 review verdict, account or text, but Workers Logs keeps the line with the request's URL, which names the repository

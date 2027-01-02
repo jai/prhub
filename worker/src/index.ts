@@ -342,11 +342,29 @@ async function approvalEvent(
   return new Response(null, { status: 204 });
 }
 
+/**
+ * The answer the phone asks for (docs/api.md): `confirmed` answers as soon as GitHub has taken the write, and the PR is
+ * read back after the answer (jai/prhub#109). Any other value, or none, as older apps send, gets the PR's detail.
+ */
+export const WRITE_ANSWER_HEADER = "X-PRHub-Answer";
+
+type WriteAnswer = "detail" | "confirmed";
+
+function writeAnswerOf(request: Request): WriteAnswer {
+  return request.headers.get(WRITE_ANSWER_HEADER) === "confirmed" ? "confirmed" : "detail";
+}
+
+/** GitHub has the write. The PR's new state follows by the phone's own read. */
+function confirmedAnswer(): Response {
+  return Response.json({ confirmed: true });
+}
+
 async function write(
   repo: RepoFullName,
   number: number,
   request: Request,
   env: Env,
+  context: ExecutionContext,
 ): Promise<Response> {
   const body = await bodyOf(request);
   if (!body) {
@@ -357,11 +375,12 @@ async function write(
   const action = parseWrite(input);
   const started = Date.now();
   const timing: WriteTiming = {};
+  const answer = writeAnswerOf(request);
   let response: Response;
   try {
-    response = await applyWrite(repo, number, input, env, timing);
+    response = await applyWrite(repo, number, input, env, timing, answer, context);
   } catch (error) {
-    console.info("write_result", writeResult(action, null, timing, started, Date.now()));
+    console.info("write_result", writeResult(action, answer, null, timing, started, Date.now()));
     throw error;
   }
   if (
@@ -371,7 +390,10 @@ async function write(
   ) {
     console.info("approval_write", { user_id: userId, repo, number, status: response.status });
   }
-  console.info("write_result", writeResult(action, response.status, timing, started, Date.now()));
+  console.info(
+    "write_result",
+    writeResult(action, answer, response.status, timing, started, Date.now()),
+  );
   return response;
 }
 
@@ -391,6 +413,7 @@ interface WriteTiming {
  */
 function writeResult(
   action: ReturnType<typeof parseWrite>,
+  answer: WriteAnswer,
   status: number | null,
   timing: WriteTiming,
   started: number,
@@ -398,6 +421,7 @@ function writeResult(
 ) {
   return {
     kind: action?.kind ?? "invalid",
+    answer,
     status: status ?? 500,
     outcome: status === null ? "threw" : "answered",
     github_ms: action ? (timing.githubMs ?? null) : null,
@@ -411,7 +435,9 @@ async function applyWrite(
   number: number,
   input: unknown,
   env: Env,
-  timing: WriteTiming = {},
+  timing: WriteTiming,
+  answer: WriteAnswer,
+  context: ExecutionContext,
 ): Promise<Response> {
   const ref = clientRefOf(input);
   const receipt = ref && `write:${prId(repo, number)}:${ref}`;
@@ -421,7 +447,9 @@ async function applyWrite(
       return busyAnswer();
     }
     if (claim === "done") {
-      return (await liveDetail(repo, number, env)).response;
+      return answer === "confirmed"
+        ? confirmedAnswer()
+        : (await liveDetail(repo, number, env)).response;
     }
   }
   const limited = await personLimitAnswer(
@@ -448,7 +476,16 @@ async function applyWrite(
   if (failure) {
     return failure;
   }
+  if (answer === "confirmed") {
+    context.waitUntil(readBack(repo, number, env));
+    return confirmedAnswer();
+  }
   timing.rereadFrom = Date.now();
+  return readBack(repo, number, env);
+}
+
+/** After GitHub took a write: the PR read again, stored and marked, and its detail as the answer for older apps. */
+async function readBack(repo: RepoFullName, number: number, env: Env): Promise<Response> {
   const id = prId(repo, number);
   const index = prIndex(env);
   const [wasAsked, viewerContext] = await Promise.all([
@@ -975,7 +1012,7 @@ function pullRequestRead(
   }
   if (kind === "write") {
     return request.method === "POST"
-      ? write(repo, pr, request, env)
+      ? write(repo, pr, request, env, context)
       : Promise.resolve(new Response("not found\n", { status: 404 }));
   }
   if (kind === "ask/linear") {
