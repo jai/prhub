@@ -176,7 +176,8 @@ struct PRIssue218LinkTests {
         let other = url("https://github.com/acme/mobile/pull/57#issuecomment-3")
         session.follow(other, from: .ask, opener: nil, onward: onward.action)
         #expect(!session.isShowingAsk, "the sheet closes, so the PR opened is in sight")
-        #expect(onward.urls == [other], "the stack opens it")
+        #expect(onward.urls.isEmpty, "not from inside the sheet: on the Mac that opened nothing")
+        #expect(session.linkAfterAsk == other, "the screen under the sheet opens it once the sheet has gone")
         #expect(session.linkedComment == nil)
     }
 

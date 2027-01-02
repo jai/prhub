@@ -181,44 +181,38 @@ private extension View {
     /// Ask AI and Open in GitHub, on the PR and on its diff. Only the screen on top shows the Ask sheet: the PR stays
     /// under its diff, and two sheets on one flag would fight.
     func pullRequestActions(_ session: PRSession, showsAsk: Bool) -> some View {
-        sheet(isPresented: Binding(
-            get: { showsAsk && session.isShowingAsk }, set: { session.isShowingAsk = $0 }
-        )) {
-            // An answer's links: a comment on this PR closes the sheet onto it (jai/prhub#218).
-            PRAskSheet(session: session)
-                .pullRequestLinks(session, from: .ask)
-        }
-        .task(id: AskHydrationKey(session: ObjectIdentifier(session), isOffered: session.offersAsk, isTop: showsAsk)) {
-            if showsAsk {
-                await session.hydrateAskIfNeeded()
-            }
-        }
-        .toolbar {
-            if session.content != nil, session.offersAsk || session.askSetupProblem != nil {
-                ToolbarItem(placement: .primaryAction) {
-                    PRAskToolbarButton(session: session)
+        modifier(PRAskSheetPresenter(session: session, showsAsk: showsAsk))
+            .task(id: AskHydrationKey(session: ObjectIdentifier(session), isOffered: session.offersAsk, isTop: showsAsk)) {
+                if showsAsk {
+                    await session.hydrateAskIfNeeded()
                 }
-                .duoHighPriority()
             }
-            if let url = session.content.flatMap({ URL(string: $0.detail.url) }) {
-                ToolbarItem(placement: .primaryAction) {
-                    // A tap opens GitHub. A long press, or a click and hold on the Mac, offers the link itself.
-                    Menu {
-                        Button("Copy link", systemImage: AppIcon.copyLink.symbol) { Pasteboard.copy(url.absoluteString) }
-                            .accessibilityIdentifier("pr-link-copy")
-                        ShareLink(item: url)
-                            .accessibilityIdentifier("pr-link-share")
-                    } label: {
-                        Label("Open in GitHub", systemImage: AppIcon.openInGitHub.symbol)
-                    } primaryAction: {
-                        PRPlatform.openExternally(url)
+            .toolbar {
+                if session.content != nil, session.offersAsk || session.askSetupProblem != nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        PRAskToolbarButton(session: session)
                     }
-                    .menuIndicator(.hidden)
-                    .accessibilityIdentifier("open-in-github")
-                    .accessibilityValue(url.absoluteString)
+                    .duoHighPriority()
+                }
+                if let url = session.content.flatMap({ URL(string: $0.detail.url) }) {
+                    ToolbarItem(placement: .primaryAction) {
+                        // A tap opens GitHub. A long press, or a click and hold on the Mac, offers the link itself.
+                        Menu {
+                            Button("Copy link", systemImage: AppIcon.copyLink.symbol) { Pasteboard.copy(url.absoluteString) }
+                                .accessibilityIdentifier("pr-link-copy")
+                            ShareLink(item: url)
+                                .accessibilityIdentifier("pr-link-share")
+                        } label: {
+                            Label("Open in GitHub", systemImage: AppIcon.openInGitHub.symbol)
+                        } primaryAction: {
+                            PRPlatform.openExternally(url)
+                        }
+                        .menuIndicator(.hidden)
+                        .accessibilityIdentifier("open-in-github")
+                        .accessibilityValue(url.absoluteString)
+                    }
                 }
             }
-        }
     }
 
     /// The system's Back and Forward on the Mac walk a history, which is not where a PR came from. This is one Back, which
@@ -229,6 +223,32 @@ private extension View {
         #else
             self
         #endif
+    }
+}
+
+/// The Ask sheet. An answer's links: a comment on this PR closes the sheet onto it, and another PR opens here, on this
+/// screen's stack, once the sheet has gone (jai/prhub#218). Opened from inside the sheet, on the Mac the PR never came
+/// up: Ask closed and the page stayed as it was.
+private struct PRAskSheetPresenter: ViewModifier {
+    let session: PRSession
+    let showsAsk: Bool
+    /// The stack's handler, as this screen has it.
+    @Environment(\.openURL) private var onward
+
+    func body(content: Content) -> some View {
+        content.sheet(
+            isPresented: Binding(get: { showsAsk && session.isShowingAsk }, set: { session.isShowingAsk = $0 }),
+            onDismiss: { [session, onward] in
+                if let url = session.linkAfterAsk {
+                    session.linkAfterAsk = nil
+                    onward(url)
+                }
+            },
+            content: {
+                PRAskSheet(session: session)
+                    .pullRequestLinks(session, from: .ask)
+            }
+        )
     }
 }
 

@@ -162,6 +162,9 @@ final class PRSession: Hashable {
     var linkedComment: PRLinkedComment?
     /// The conversation's entry a link last showed: marked until another link shows one, or the page closes.
     var linkedEntryID: String?
+    /// Another PR an Ask answer's link named, for the screen under the sheet to open once the sheet has gone
+    /// (`PRSession+Links.swift`, jai/prhub#218).
+    var linkAfterAsk: URL?
     /// The nav bar and tab bar have got out of the way of the code.
     var barsHidden = false
     /// Asking the PR's AI agent (`PRSession+Ask.swift`).

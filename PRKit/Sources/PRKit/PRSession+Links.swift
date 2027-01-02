@@ -25,7 +25,8 @@ enum PRLinkPlace {
 extension PRSession {
     /// A link tapped in this PR's words (jai/prhub#218). Every link opens. One of this PR's comments shows on its page,
     /// scrolled to and marked, with the Ask sheet closed and the diff popped to get there; this PR itself shows its page
-    /// or its diff as the link says; another PR opens over this one; anything else goes `onward`, to the system, which
+    /// or its diff as the link says; another PR opens over this one (from Ask, once the sheet has gone: `linkAfterAsk`);
+    /// anything else goes `onward`, to the system, which
     /// opens GitHub's other pages in the browser. A page of this PR that PRHub doesn't show, and a comment its detail
     /// doesn't have, open on GitHub (`external`), with the screen left as it is.
     ///
@@ -58,8 +59,12 @@ extension PRSession {
         case .gitHubPage:
             // Not `onward`: the stack's handler would push this PR again.
             external(url)
-        case .pullRequest:
+        case .pullRequest where place == .ask:
+            // The screen under the sheet opens it once the sheet has gone (`PRAskSheetPresenter`). On the Mac, a push
+            // from inside the sheet left the PR unopened: Ask closed and nothing else happened.
+            linkAfterAsk = url
             leave(place)
+        case .pullRequest:
             onward(url)
         case .elsewhere:
             onward(url)
