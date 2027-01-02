@@ -10,7 +10,7 @@ public enum PRSyncTrigger: String, Sendable {
     case otherPush = "other_push"
     case foreground
     case pull
-    case reviewFollow = "review_follow" // An open PR following a confirmed review's row, not a person's pull.
+    case reviewFollow = "review_follow" // Following a confirmed review's row (jai/prhub#234), not a person's pull.
 }
 
 public enum PRSyncOutcome: Sendable {

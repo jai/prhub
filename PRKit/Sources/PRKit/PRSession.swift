@@ -214,7 +214,6 @@ final class PRSession: Hashable {
     @ObservationIgnored var reviewPollStart: (head: String, time: ContinuousClock.Instant)?
     @ObservationIgnored var reviewReloadedHead: String?
     @ObservationIgnored private var keyLinesWorkingHead: String?
-    @ObservationIgnored let reviewFollow = PRReviewFollow()
     private(set) var keyLines = PRKeyLinesState.working {
         didSet {
             // Another context's list may not hold the key line being looked at.
@@ -371,8 +370,17 @@ final class PRSession: Hashable {
         }
     }
 
+    /// The newer copy, over the one on screen: `newer` at its version, or nil for GitHub now. A failure leaves the older
+    /// copy up: the next sync brings the new one.
+    private func refresh(to newer: PullRequestRow?) async {
+        guard let fetched = try? await model.fetch(ref, row: newer), case .ready = state else {
+            return
+        }
+        swapIn(fetched.content)
+    }
+
     /// A newer copy on screen, with this session's drafts, changed-lines choice and open key line.
-    func swapIn(_ fetched: PRContent) {
+    private func swapIn(_ fetched: PRContent) {
         let content = shown(fetched)
         model.recordSeenLabels(content.detail.labels)
         model.recordSeenTicketLabels(content.detail.tickets ?? [])
@@ -529,7 +537,7 @@ final class PRSession: Hashable {
         discardText(for: target)
         setDrafts(drafts.filter { !goingOut.contains($0) })
         notice = nil
-        let settle = followingConfirmed(write, knownIDs: context.knownIDs) { [weak self] phase, detail in
+        model.submitReview(write, context: context) { [weak self] phase, detail in
             guard let self else {
                 return
             }
@@ -548,7 +556,6 @@ final class PRSession: Hashable {
                 break
             }
         }
-        model.submitReview(write, context: context, settle: settle)
     }
 
     func setResolved(_ resolved: Bool, thread: PullRequestDetail.Thread) async throws {

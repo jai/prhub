@@ -96,7 +96,8 @@ final class PRPendingSync {
 
 extension PRPendingSync {
     /// GitHub took the pending review, and its answer brought no detail (jai/prhub#234): every comment it held is
-    /// posted now, none pending, until a detail says otherwise. The device's changes to them go with them.
+    /// posted now, none pending, until a detail says otherwise. The device's changes to them go with them. Unlike
+    /// `note`, nothing is sent: a draft still waiting goes with the next review, not into one begun at once.
     func submitted(_ ref: PullRequestRef) {
         guard contexts[ref] != nil else {
             return

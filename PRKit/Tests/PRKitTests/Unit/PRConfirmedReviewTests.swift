@@ -57,7 +57,7 @@ struct PRConfirmedReviewTests {
         let access = PRViewerAccess(baseURL: { URL(string: "https://worker.test") }, bearer: { "fixture" }, discard: {})
         let client = PRViewerClient(access: access, transport: UnexpectedTransport())
         var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(approve)) as? [String: Any])
-        fields["client_ref"] = "job-109"
+        fields["client_ref"] = "job-234"
         let saved = try JSONSerialization.data(withJSONObject: fields)
         let answer = { (path: String, body: Data) in
             try await client.outboxRequest(path: path, body: body).value(forHTTPHeaderField: PRViewerClient.answerHeader)
@@ -68,16 +68,21 @@ struct PRConfirmedReviewTests {
     }
 
     @Test func issue234EitherAnswerAWorkerGivesIsAWriteOutcome() throws {
-        guard case .confirmed = try PRWriteOutcome.answered(Self.confirmed) else {
+        guard case .confirmed = try PRWriteOutcome.answered(Self.confirmed, askedForConfirmation: true) else {
             Issue.record("a confirmed answer")
             return
         }
         // An older Worker, or one that ignores the header, answers the detail.
-        guard case .posted = try PRWriteOutcome.answered(Self.detail) else {
+        guard case .posted = try PRWriteOutcome.answered(Self.detail, askedForConfirmation: true) else {
             Issue.record("the detail answer")
             return
         }
-        #expect(throws: (any Error).self) { try PRWriteOutcome.answered(Data(#"{"confirmed":false}"#.utf8)) }
+        #expect(throws: (any Error).self) {
+            try PRWriteOutcome.answered(Data(#"{"confirmed":false}"#.utf8), askedForConfirmation: true)
+        }
+        // A write that did not ask is decoded as a detail, as before: the short answer is not looked for.
+        #expect(throws: (any Error).self) { try PRWriteOutcome.answered(Self.confirmed, askedForConfirmation: false) }
+        #expect(PRWrite.pendingSubmit(.approve, body: "").asksForConfirmation && !PRWrite.comment(body: "x").asksForConfirmation)
     }
 
     @Test func issue234AConfirmedReviewSaysApprovedAtOnceWithNoDetail() async throws {
@@ -174,19 +179,55 @@ struct PRConfirmedReviewTests {
         #expect(kit.model.listedRow(shouted)?.detail == "before")
     }
 
-    @Test func issue234ANewFollowEndsTheOneBefore() async {
-        let follow = PRReviewFollow()
+    /// A newer review's follow takes the PR's place, and an older review's never does: the newer one's copy holds both.
+    @Test func issue234ANewerReviewsFollowReplacesAnOlderOneButNeverTheReverse() async throws {
+        let follows = PRReviewFollows()
+        let older = Date(timeIntervalSince1970: 1000)
+        let newer = older.addingTimeInterval(3)
         var ended = false
-        follow.start {
+        #expect(follows.start(ref, submittedAt: older) {
             while !Task.isCancelled {
                 await Task.yield()
             }
             ended = true
+        })
+        #expect(follows.start(ref, submittedAt: newer) {
+            while !Task.isCancelled {
+                await Task.yield()
+            }
+        })
+        try await settle("the older one ended") { ended }
+        #expect(!follows.start(ref, submittedAt: older) {}, "an older review's confirm, late")
+        #expect(follows.isFollowing(ref), "the newer one still runs")
+    }
+
+    /// However often the row moves, a follow whose review never shows stops at its deadline.
+    @Test func issue234AFollowStopsAtItsDeadlineWhileTheRowKeepsMoving() async throws {
+        let (kit, _) = kit()
+        let reads = followReads(of: kit.model)
+        kit.model.rows = [row(detail: "v0")]
+        var done = false
+        let follow = Task {
+            let found = await kit.model.followConfirmedReview(ref) { _ in false }
+            done = true
+            return found
         }
-        let first = follow.task
-        follow.start {}
-        await first?.value
-        #expect(ended)
+        let clock = clock
+        var moves = 0
+        while !done, moves < 30 {
+            try await settle("the follow waits or ends") { done || clock.sleepers == 1 }
+            guard !done else {
+                break
+            }
+            moves += 1
+            kit.model.rows = [row(detail: "v\(moves)")]
+            clock.advance(by: PRsModel.followGap)
+        }
+        #expect(done, "stopped at the deadline, not after \(moves) moves")
+        follow.cancel()
+        #expect(await follow.value == false)
+        #expect(moves <= Int(PRsModel.followDeadline / PRsModel.followGap))
+        #expect(reads() == 0)
     }
 
     // MARK: - The whole way, on a sample PR
@@ -235,6 +276,7 @@ struct PRConfirmedReviewTests {
 
     @Test func issue234AnOpenPRShowsTheReviewWhenTheReadBackStoresItWithNoReopen() async throws {
         let (model, session, _) = try sampleSession(readBack: .zero)
+        session.descriptionAppeared()
         let reviews = { session.content?.detail.reviews.nodes.count ?? -1 }
         let before = reviews()
         try session.submitReview("", to: .review(.approve))
@@ -264,19 +306,45 @@ struct PRConfirmedReviewTests {
         #expect(session.pendingGoing == 0)
     }
 
-    @Test func issue234TheFollowEndsWhenThePRLeavesTheScreen() async throws {
-        let (model, session, reads) = try sampleSession(readBack: .seconds(3600))
-        session.descriptionAppeared()
+    /// The screen left at once, before the Worker's read-back: the model still follows the row, so the copy on the phone
+    /// comes to have the review, and the PR opened again shows nothing pending.
+    @Test func issue234AReviewConfirmedAfterTheScreenLeftStillReachesThePhonesCopy() async throws {
+        let comment = """
+        {"id":"PRRC_1","path":"src/a.ts","line":12,"side":"RIGHT","body":"GitHub's","createdAt":"2026-11-20T10:00:00Z",
+        "outdated":false,"thread":null,"file":false}
+        """
+        let (model, session, reads) = try sampleSession(readBack: .seconds(3), pending: [comment])
         try session.submitReview("", to: .review(.approve))
         try await settle("Approved") { model.reviewToast?.phase == .done }
-        try await settle("the follow waits") { session.reviewFollow.task != nil }
-        #expect(await advance { reads() == 1 }, "the follow reads while the PR is open")
-        session.descriptionDisappeared()
-        #expect(session.reviewFollow.task == nil)
-        clock.advance(by: PRsModel.followGap * PRsModel.followReads)
-        for _ in 0 ..< 2000 {
-            await Task.yield()
-        }
-        #expect(reads() == 1, "and no more once it has left")
+        #expect(await advance { !model.reviewControl.follows.isFollowing(ref) }, "the follow found it")
+        #expect(reads() >= 1, "the list was read with no screen")
+        let row = try #require(model.rows.first)
+        #expect(row.detail != "sample", "the row at the read-back's version")
+        let reopened = model.session(for: row)
+        #expect(reopened.pending.isEmpty, "nothing pending on the PR opened again")
+        #expect(reopened.content?.detail.reviews.nodes.last?.state == "APPROVED")
+    }
+
+    /// A pending review's answer that comes through the outbox after the toast stopped waiting: nothing pending either.
+    @Test func issue234ALateOutboxConfirmOfAPendingReviewLeavesNothingPending() async throws {
+        let (kit, host) = kit()
+        kit.model.rows = [row(detail: "before")]
+        let comment = """
+        {"id":"PRRC_1","path":"src/a.ts","line":12,"side":"RIGHT","body":"GitHub's","createdAt":"2026-11-20T10:00:00Z",
+        "outdated":false,"thread":null,"file":false}
+        """
+        let review = #"{"id":"PRR_1","body":"","comments":[\#(comment)]}"#
+        let json = PRTestPayload.detail(id: "PR_1")
+            .replacing(#""title":null}"#, with: #""title":null,"pendingReview":\#(review)}"#)
+        let pending = try PullRequestDetail.decode(Data(json.utf8))
+        kit.model.pendingSync.note(pending, for: ref)
+        #expect(kit.model.pendingSync.comments(for: ref).count == 1)
+        let submit = PRWrite.pendingSubmit(.approve, body: "")
+        let sent = kit.model.submitReview(submit, to: ref, drafts: [], head: "h", answer: "approved") { _, _ in }
+        try await settle("the submit queued") { host.held.jobs.count == 1 }
+        try await clock.advance(by: kit.model.answerWait, afterSleepers: 1)
+        await sent.value
+        kit.outboxAnswered(id: host.held.jobs[0].id, data: Self.confirmed)
+        #expect(kit.model.pendingSync.comments(for: ref).isEmpty)
     }
 }

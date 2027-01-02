@@ -30,13 +30,11 @@ final class PRKitIssue234ConfirmedReviewUITests: PRHubUITestCase {
             app.swipeUp()
         }
         XCTAssertTrue(order.isHittable, "the conversation")
-        let page = app.scrollViews.containing(.button, identifier: "pr-conversation-order").firstMatch
-        // Not the toast, the review bar or the triage bar: each says Approved at GitHub's yes, with no new detail.
-        let approvedOnPage = page.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@ AND NOT (identifier BEGINSWITH %@) AND NOT (identifier BEGINSWITH %@)",
-            "Approved", "pr-review", "pr-triage"
-        ))
-        let before = approvedOnPage.count
+        // The conversation's heading counts its entries: it moves only when the timeline has the review. The toast and
+        // the review and triage bars say Approved at GitHub's yes, with no new detail, so they prove nothing here.
+        let heading = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "Conversation ·")).firstMatch
+        XCTAssertTrue(heading.exists, "the conversation's heading")
+        let before = heading.label
 
         let approve = app.buttons["pr-review-approve"]
         for _ in 0 ..< 8 {
@@ -61,7 +59,7 @@ final class PRKitIssue234ConfirmedReviewUITests: PRHubUITestCase {
             app.swipeUp()
         }
         XCTAssertTrue(
-            waitFor(timeout: 15) { approvedOnPage.count > before },
+            waitFor(timeout: 15) { heading.exists && heading.label != before },
             "the conversation shows the review with no reopen (\(before) before)"
         )
         XCTAssertTrue(app.buttons["pr-conversation-order"].exists, "still on the PR")

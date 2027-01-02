@@ -1,5 +1,4 @@
 import Foundation
-import os
 import PRKitCore
 
 /// What goes through the host's outbox (`PRKitOutbox`): writes and questions, each in its own job, answer and words.
@@ -24,55 +23,6 @@ extension PRsModel {
         case let .answered(data): return try .answered(JSONDecoder().decode(PRAskChat.self, from: data))
         case .stillGoing: return .queued
         }
-    }
-
-    /// The list reads a confirmed review waits through for its row to move, and the gap between them. The Worker's
-    /// read-back takes a median 3.4 s and at most about 7 s (jai/prhub#234).
-    static let followReads = 5
-    static let followGap: Duration = .seconds(2)
-    private static let followLog = Logger(subsystem: "PRKit", category: "review-follow")
-
-    /// The PR's row as the list has it now, on an open list or a merged page. Repos match whatever their case.
-    func listedRow(_ ref: PullRequestRef) -> PullRequestRow? {
-        let isThisPR = { (row: PullRequestRow) in
-            row.number == ref.number && row.repo.caseInsensitiveCompare(ref.repo) == .orderedSame
-        }
-        return rows.first(where: isThisPR) ?? merged.values.joined().first(where: isThisPR)
-    }
-
-    /// After a review GitHub confirmed with no detail back (jai/prhub#234): each version of the PR's row the list
-    /// comes to, from the one it has now, goes to `holdsReview` until one has the review, once the Worker's read-back
-    /// has stored it. Any sync can move the row (a push, a pull); failing that, the list is read up to `followReads`
-    /// times, `followGap` apart: the Worker's index, never GitHub. False when no version had it in time, or the task was
-    /// cancelled. Logged as counts only.
-    func followConfirmedReview(
-        _ ref: PullRequestRef, holdsReview: (PullRequestRow) async -> Bool
-    ) async -> Bool {
-        var seen: String?
-        var reads = 0
-        var found = false
-        defer {
-            Self.followLog.info("followed reads=\(reads, privacy: .public) found=\(found, privacy: .public)")
-        }
-        while !Task.isCancelled {
-            if let row = listedRow(ref), row.detail != seen {
-                seen = row.detail
-                if await holdsReview(row) {
-                    found = true
-                    return true
-                }
-            }
-            guard reads < Self.followReads, (try? await sleep(Self.followGap)) != nil, !Task.isCancelled else {
-                return false
-            }
-            // A sync moved the row while this waited: look at it before reading the list again.
-            if listedRow(ref)?.detail != seen {
-                continue
-            }
-            reads += 1
-            _ = await refresh(.reviewFollow)
-        }
-        return false
     }
 
     func hasQueuedQuestion(about ref: PullRequestRef) -> Bool {
@@ -117,9 +67,7 @@ extension PRsModel {
             if let refusal = samples.reviewerRefusal(of: write, login: configuration.login ?? "you") {
                 throw PRWorkerError.refused(refusal, isPermanent: true)
             }
-            if let delay = samples.readBackDelay,
-               PRViewerClient.answersOnConfirmation((try? JSONEncoder().encode(write)) ?? Data())
-            {
+            if let delay = samples.readBackDelay, write.asksForConfirmation {
                 guard samples.answersOnPhone, sampleReadBack(write, to: ref, after: delay) else {
                     throw PRLocalRefusal.sampleWrite
                 }
@@ -137,7 +85,7 @@ extension PRsModel {
             Task { await refresh(.pull) }
         }
         // A confirmed answer comes before the Worker has read the PR back: a list read now finds nothing new, and the
-        // open PR follows its row instead (`followingConfirmed`).
+        // model follows its row instead (`followConfirmedReview`).
         return outcome
     }
 
@@ -194,7 +142,9 @@ extension PRsModel {
         _ write: PRWrite, to ref: PullRequestRef, queued saved: (String) -> Void, accepted: () -> Void
     ) async throws -> PRWriteOutcome {
         guard let outbox, write.isQueued else {
-            let outcome = try PRWriteOutcome.answered(await client.write(write, to: ref))
+            let outcome = try PRWriteOutcome.answered(
+                await client.write(write, to: ref), askedForConfirmation: write.asksForConfirmation
+            )
             accepted()
             return outcome
         }
@@ -205,7 +155,7 @@ extension PRsModel {
             accepted()
         }
         switch try await answer(to: id) {
-        case let .answered(data): return try PRWriteOutcome.answered(data)
+        case let .answered(data): return try PRWriteOutcome.answered(data, askedForConfirmation: write.asksForConfirmation)
         case .stillGoing: return .queued(isOnline() ? .sending : .waitingForNetwork)
         }
     }

@@ -46,12 +46,15 @@ final class PRHubMacIssue234ConfirmedReviewUITests: PRHubMacUITestCase {
             page.scroll(byDeltaX: 0, deltaY: -300)
         }
         XCTAssertTrue(order.isHittable, "the conversation")
-        // Not the toast, the review bar or the triage bar: each says Approved at GitHub's yes, with no new detail.
-        let approvedOnPage = page.descendants(matching: .any).matching(NSPredicate(
-            format: "label CONTAINS %@ AND NOT (identifier BEGINSWITH %@) AND NOT (identifier BEGINSWITH %@)",
-            "Approved", "pr-review", "pr-triage"
-        ))
-        let before = approvedOnPage.count
+        // The conversation's heading counts its entries: it moves only when the timeline has the review. The toast and
+        // the review and triage bars say Approved at GitHub's yes, with no new detail, so they prove nothing here.
+        let heading = app.staticTexts.matching(
+            NSPredicate(format: "label BEGINSWITH %@ OR value BEGINSWITH %@", "Conversation ·", "Conversation ·")
+        ).firstMatch
+        XCTAssertTrue(heading.exists, "the conversation's heading")
+        // The Mac's static text holds its words in its value, or in its label.
+        let words = { heading.label.isEmpty ? heading.value as? String ?? "" : heading.label }
+        let before = words()
 
         let approve = app.buttons["pr-review-approve"].firstMatch
         XCTAssertTrue(approve.waitForExistence(timeout: 5), "Approve")
@@ -63,7 +66,7 @@ final class PRHubMacIssue234ConfirmedReviewUITests: PRHubMacUITestCase {
         picture("mac-issue234-approved")
 
         XCTAssertTrue(
-            waitFor(timeout: 15) { approvedOnPage.count > before },
+            waitFor(timeout: 15) { heading.exists && words() != before },
             "the conversation shows the review with no reopen (\(before) before)"
         )
         XCTAssertTrue(order.exists, "still on the PR")

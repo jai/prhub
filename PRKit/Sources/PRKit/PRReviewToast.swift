@@ -129,13 +129,17 @@ struct PRReviewToast: Identifiable, Equatable {
 
     /// GitHub's submission time can precede the outbox's receipt, including when the reviewer has already been asked again.
     func postedReviewAt(in detail: PullRequestDetail, login: String?) -> Date? {
-        Self.postedReview(write, in: detail, knownIDs: knownIDs, since: submittedAt, login: login)
+        Self.postedReview(
+            write, in: detail, knownIDs: knownIDs, since: submittedAt, login: login, clockSkew: Self.reconcileClockSkewSeconds
+        )
     }
 
     /// When `write`, a review sent at `submittedAt`, is in `detail`: a review that is not one of `knownIDs`, by `login`,
-    /// of its event and words. Nil while it is not there, and for any other write.
+    /// of its event and words, that GitHub timed no more than `clockSkew` before it. Nil while it is not there, and for
+    /// any other write.
     static func postedReview(
-        _ write: PRWrite, in detail: PullRequestDetail, knownIDs: Set<String>, since submittedAt: Date, login: String?
+        _ write: PRWrite, in detail: PullRequestDetail, knownIDs: Set<String>, since submittedAt: Date, login: String?,
+        clockSkew: TimeInterval
     ) -> Date? {
         let event: PRReviewEvent
         let body: String
@@ -145,7 +149,7 @@ struct PRReviewToast: Identifiable, Equatable {
         default:
             return nil
         }
-        let cutoff = submittedAt.addingTimeInterval(-Self.reconcileClockSkewSeconds)
+        let cutoff = submittedAt.addingTimeInterval(-clockSkew)
         let expectedState = switch event {
         case .approve: "APPROVED"
         case .requestChanges: "CHANGES_REQUESTED"
@@ -245,6 +249,8 @@ final class PRReviewControl {
     /// Injectable wall-clock time for deterministic unit tests.
     var wallNow: @Sendable () -> Date = { .now }
     /// Injectable iOS background-task wrapper (uses `UIApplication.beginBackgroundTask` on iOS, passthrough on macOS).
+    /// Confirmed reviews the model follows to their stored copy (`PRsModel.followConfirmedReview`).
+    let follows = PRReviewFollows()
     var withBackgroundTask: @MainActor (String, @escaping @MainActor () async -> Void) async -> Void = { name, work in
         await PRPlatform.withBackgroundTask(named: name, work)
     }
@@ -528,7 +534,7 @@ extension PRsModel {
             case let .posted(detail):
                 land(toast.id, detail: detail)
             case .confirmed:
-                // GitHub has it: Approved now. An open PR follows its row to the new detail (`PRSession.followingConfirmed`).
+                // GitHub has it: Approved now. The model follows the PR's row to the new detail (`followConfirmedReview`).
                 land(toast.id, detail: nil)
             case .queued(.waitingForNetwork):
                 if reviewToast?.id == toast.id {
@@ -704,10 +710,10 @@ extension PRsModel {
         guard let toast = reviewForJob(job) else {
             return false
         }
-        let outcome = try? PRWriteOutcome.answered(data)
+        let outcome = try? PRWriteOutcome.answered(data, askedForConfirmation: toast.write.asksForConfirmation)
         land(toast.id, detail: outcome?.posted)
         if case .confirmed = outcome {
-            return true // The Worker is still reading the PR back: the open PR follows its row (`followingConfirmed`).
+            return true // The Worker is still reading the PR back: the model follows its row (`followConfirmedReview`).
         }
         Task { await refresh(.pull) }
         return true
@@ -765,6 +771,9 @@ extension PRsModel {
             pendingSync.submitted(toast.ref)
         }
         toast.settle(.done, detail)
+        if detail == nil {
+            followConfirmedReview(toast)
+        }
     }
 
     /// A refusal gives the line comments back to the PR, so dismissing the toast loses nothing but the words.

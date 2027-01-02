@@ -66,7 +66,6 @@ struct PRScreen: View {
         .pullRequestActions(session, showsAsk: !session.isDiffOnScreen)
         .duoPrefersToolbarItems()
         .onAppear { session.descriptionAppeared() }
-        .onDisappear { session.descriptionDisappeared() }
         .task(id: ObjectIdentifier(session)) { await session.loadIfNeeded() }
     }
 }

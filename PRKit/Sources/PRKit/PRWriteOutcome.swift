@@ -12,9 +12,12 @@ enum PRWriteOutcome {
     case queued(PRQueueWait)
 
     /// The Worker's answer to a write: `{"confirmed": true}` when it answered on GitHub's yes, else the PR's detail, as
-    /// every Worker before it answers.
-    static func answered(_ data: Data) throws -> PRWriteOutcome {
-        if let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any], fields["confirmed"] as? Bool == true {
+    /// every Worker before it answers. Only a write that asked for the short answer is looked at for it: every other
+    /// answer is decoded once, as before.
+    static func answered(_ data: Data, askedForConfirmation: Bool) throws -> PRWriteOutcome {
+        if askedForConfirmation, let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           fields["confirmed"] as? Bool == true
+        {
             return .confirmed
         }
         return try .posted(PullRequestDetail.decode(data))
@@ -52,6 +55,11 @@ enum PRLocalRefusal: LocalizedError, Equatable {
 }
 
 extension PRWrite {
+    /// The Worker is asked to answer it on GitHub's yes (`PRViewerClient.answersOnConfirmation`).
+    var asksForConfirmation: Bool {
+        PRViewerClient.answersOnConfirmation((try? JSONEncoder().encode(self)) ?? Data())
+    }
+
     /// What Jai calls this write, for the words about it.
     var noun: String {
         switch self {
