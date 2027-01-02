@@ -215,7 +215,7 @@ Every colour is a role in `PRKitDesign/AppColor.swift`. Views use the role, neve
 | Tones | `Color.toneGood`, `.toneBad`, `.toneWaiting`, `.toneMerged`: GitHub's, light and dark | a state, a signal, a review's word, a problem |
 | On a colour | `Color.onAccent`: white in light, black in dark | words and spinners on the accent or a tone, except a chat bubble |
 | On a bubble | `Color.onBubble`: white in light and dark | words on the person's own chat bubble |
-| Accent | `.tint`, `Color.accentColor` | controls only: buttons, tab selection, a focused field's ring, the open PR's card edge. Never a row's content |
+| Accent | `.tint`, `Color.accentColor` | controls only: buttons, tab selection, a focused field's ring, the open PR's card edge, a key line's marks in the diff (`DiffStyle.keyLineMark`). Never a row's content |
 | Ground | `Color.groundPage`, `Color.groundCard` | the page, and a block or box on it. Both, always: `.background` is black on black in dark |
 | List ground | `Color.groundList` | the page under a list of cards: the Mac's PR list (PR card). Off the Mac it is `groundPage` |
 | Hover | `Color.groundHover` | over a card's ground under the pointer, and under the open PR's card |
@@ -783,7 +783,21 @@ parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold,
   line in the diff (`PRKeyLineNote`): the kind on top with Copy and Close at the far end (icons, quiet), the why
   (selectable), then Explain and Add to review on the left and Reviewed on the right, as `PRButtonStyle(.secondary)`
   buttons: their words while all fit, then Explain's icon with the others' words, then icons alone. The note stays on
-  screen while the code scrolls sideways, as threads and file headers do.
+  screen while the code scrolls sideways, as threads and file headers do. In the diff every key line is marked, not
+  only the one being looked at: its number cell in the accent (`DiffStyle.keyLineMark`) with its numbers bold in
+  `on-accent`, and its row keeps its own ground; the open note has a `PRStyle.accentStripeWidth` accent bar down its
+  row's leading edge, running on from the number cell. VoiceOver hears "key line" on each, "key line, selected" on
+  the one with its note open.
+- **The key lines strip:** `PRKeyLinesStrip`, pinned at the top of the diff once there are key lines, on
+  `Color.groundCard` with a hairline under it: "Key lines" with an accent square (regular width only), then a pill per
+  key line in the diff's order (its line number in the accent, semibold; its file's name; "· " and its severity in
+  its words (Blocker, Should fix, Nit, By design), or its kind where the answer has none or one this build doesn't know; a `Color.line` capsule, 44 pt to tap), then "N of M
+  reviewed" (`appCaption`, quiet; "N/M" on a phone). A tap on a pill shows its line and note. A reviewed line's pill
+  fades to `PRStyle.doneOpacity`; the one being looked at is ringed and tinted in the accent and scrolled into view.
+  VoiceOver reads a pill as "Key line 1 of 2, CheckoutError.tsx line 9, Risk", its value "reviewed" or "not
+  reviewed". On the phone and iPad the table pins it with the file header, right above it (`DiffPinnedLayout`'s
+  `stripHeight`): under the bars, and with the bars gone up under the clock and below an iPad window's controls at
+  once, its fill reaching behind the clock in the header's place. On the Mac it is a row above the table.
 - **A key line into the review:** Add to review, on a key line of any kind, shows the line and opens its comment box
   (`InlineComposer`, under the code) with the key line's words in it, unless words are waiting there. Nothing is kept
   until the box's own Add to review, which keeps them as a pending comment like any other (A pending comment); on a
