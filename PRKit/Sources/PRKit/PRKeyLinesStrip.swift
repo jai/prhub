@@ -116,6 +116,14 @@ struct PRKeyLinesStrip: View {
 }
 
 extension PRKeyLinesStrip {
+    /// Whether the strip is shown at `textSize`. On a phone at an accessibility text size it steps aside: a pill there is
+    /// wider than half the screen, and the bars, the pinned header, the stepper and the review's bar already leave the
+    /// code a band a few lines tall, which the strip took (PRKitDiffSidewaysUITests: no line to drag, and a jumped-to
+    /// note ran onto the stepper). The stepper and the Key lines list still reach every key line. Wider screens keep it.
+    static func isShown(textSize: DynamicTypeSize, isRegularWidth: Bool) -> Bool {
+        isRegularWidth || !textSize.isAccessibilitySize
+    }
+
     /// A severity's words, from the four the answer sends; nil for none or one this build doesn't know.
     static func severityTitle(_ severity: String?) -> String? {
         switch severity {

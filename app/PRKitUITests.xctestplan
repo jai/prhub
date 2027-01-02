@@ -46,6 +46,7 @@
         "PRKitKeyLineNoteReviewedUITests/testMarkingAndUnmarkingKeyLineNoteReviewedMovesNothingAndUpdatesVoiceOver()",
         "PRKitKeyLinesPanelUITests/testTheLastKeyLineAndTheFilesFootAreClearOfTheTabBar()",
         "PRKitKeyLinesStripUITests/testEveryKeyLineHasAPillThatShowsItAndCountsItsTick()",
+        "PRKitKeyLinesStripUITests/testInTheLargestTextAPhoneLeavesTheStripOutAndAnIPadKeepsIt()",
         "PRKitKeyLinesStripUITests/testTheStripStaysOnTopOfThePinnedHeaderWithTheBarsShownAndHiddenInDark()",
         "PRKitKeyLinesStripUITests/testTheStripStaysOnTopOfThePinnedHeaderWithTheBarsShownAndHiddenInLight()",
         "PRKitLabelsUITests/testALabelIsPutOnAndTakenOffAndItsChipFollowsOnThePage()",

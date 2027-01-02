@@ -797,7 +797,9 @@ parts: { icon: "optional AppIcon before the words", words: appCaption2 semibold,
   VoiceOver reads a pill as "Key line 1 of 2, CheckoutError.tsx line 9, Risk", its value "reviewed" or "not
   reviewed". On the phone and iPad the table pins it with the file header, right above it (`DiffPinnedLayout`'s
   `stripHeight`): under the bars, and with the bars gone up under the clock and below an iPad window's controls at
-  once, its fill reaching behind the clock in the header's place. On the Mac it is a row above the table.
+  once, its fill reaching behind the clock in the header's place. On the Mac it is a row above the table. On a phone at an accessibility text size it steps aside
+  (`PRKeyLinesStrip.isShown`): a pill is wider than half the screen there, and the code kept only a few lines under the
+  bars, header, stepper and review bar. The stepper and the Key lines list reach every key line.
 - **A key line into the review:** Add to review, on a key line of any kind, shows the line and opens its comment box
   (`InlineComposer`, under the code) with the key line's words in it, unless words are waiting there. Nothing is kept
   until the box's own Add to review, which keeps them as a pending comment like any other (A pending comment); on a
