@@ -184,6 +184,9 @@ final class PRsModel {
         if let samples {
             localAnswers = [:]
             errorMessage = samples.notUpToDate
+            if samples.countsInput {
+                PRInputProbe.start()
+            }
         }
         mirror = PRMirror(files: files, client: client, shown: saved)
         isOnline = { [network] in network.isOnline }

@@ -9,6 +9,7 @@ extension View {
         overlay(alignment: .top) {
             PRReviewToastView(model: model, isVisible: isVisible, isPrimaryHost: isPrimaryHost)
         }
+        .overlay(alignment: .bottomLeading) { PRInputProbeLabel() }
     }
 }
 

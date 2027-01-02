@@ -172,6 +172,7 @@
                 }
             #endif
             samples.countReviewSubmissions = arguments.contains("-PRHubCountReviewSubmissions")
+            samples.countsInput = arguments.contains("-PRHubCountInput")
             if arguments.contains("-PRHubSlowReview") {
                 samples.reviewDelay = .seconds(10)
                 samples.reviewDwell = .seconds(3600)

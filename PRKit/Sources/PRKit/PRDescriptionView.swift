@@ -256,6 +256,7 @@ struct PRDescriptionView: View {
                     .font(compactViewport.usesTightHorizontalChrome ? .appSubheadline.weight(.semibold) : .appTitle3.weight(.semibold))
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("pr-title")
                 PrStateIcon(state: detail.listState)
             }
             reference

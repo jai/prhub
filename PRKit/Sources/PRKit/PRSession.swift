@@ -232,7 +232,9 @@ final class PRSession: Hashable {
     var writing: [String: String] = [:]
     /// The review box open on the PR's page. It is kept here, not in the page, because the left-handed iPad split builds
     /// the page again when a diff closes (`PRsSplitView`).
-    var descriptionReviewAction: PRReviewAction?
+    var descriptionReviewAction: PRReviewAction? {
+        didSet { PRInputProbe.shared?.box(open: descriptionReviewAction != nil) }
+    }
     private let rowTitle: String?
     let model: PRsModel
     let draftStore: PRDraftStore

@@ -93,6 +93,7 @@
             // The first focus arrives while SwiftUI is attaching the view. Publish it after layout.
             DispatchQueue.main.async { [weak self] in
                 guard let self, window?.firstResponder === self else { return }
+                PRInputProbe.shared?.focus(true)
                 (delegate as? ReviewScrollView)?.focused?.wrappedValue = true
             }
             return true
@@ -102,6 +103,7 @@
         override func resignFirstResponder() -> Bool {
             // apple-lint: allow raw-keyboard-dismissal: AppKit decides whether the text view can give up focus.
             guard super.resignFirstResponder() else { return false }
+            PRInputProbe.shared?.focus(false)
             (delegate as? ReviewScrollView)?.focused?.wrappedValue = false
             return true
         }
