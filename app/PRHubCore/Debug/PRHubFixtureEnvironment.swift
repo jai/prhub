@@ -108,7 +108,7 @@
             }
         }
 
-        private static func askStateArgument(_ arguments: [String]) -> String? {
+        static func askStateArgument(_ arguments: [String]) -> String? {
             arguments.firstIndex(of: "-PRHubAskState")
                 .flatMap { arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil }
         }
@@ -165,6 +165,9 @@
             if arguments.contains("-PRHubBlockedStatus") {
                 samples = Self.blockedStatusSamples(from: samples)
             }
+            if arguments.contains("-PRHubIssue218Links") {
+                samples = Self.issue218LinkSamples(from: samples)
+            }
             #if os(iOS)
                 if let response = ProcessInfo.processInfo.environment["PRHubReviewResponse"] {
                     samples.waitForReviewResponse = { await waitForReviewResponse(named: response) }
@@ -204,49 +207,6 @@
                 _ = await iterator.next()
             }
         #endif
-
-        private static func configureAskSamples(
-            _ samples: inout PRSampleSet, for askRef: PullRequestRef, arguments: [String]
-        ) {
-            let question = PRAskChat.Message(
-                id: "q1", role: "you", text: "Does the retry button prevent duplicate submissions?", anchor: nil
-            )
-            let answer = PRAskChat.Message(
-                id: "a1", role: "agent",
-                text: """
-                Yes. CheckoutView disables the retry button while a retry request is in flight.
-
-                **How duplicate charges are blocked**
-                - `CheckoutError.tsx` keeps `isRetrying` true until the promise settles, preventing rapid \
-                double-taps from queueing a second request.
-                - `payments.ts` reuses the original cart `idempotencyKey` across retries so the gateway \
-                returns the cached outcome instead of creating a new charge.
-                """,
-                anchor: nil
-            )
-            switch askStateArgument(arguments) {
-            case "working":
-                samples.askChats[askRef] = PRAskChat(
-                    messages: [question], isWorking: true, activity: "Reading the repo", problem: nil, costCents: nil
-                )
-            case "answered", "active":
-                samples.askChats[askRef] = PRAskChat(
-                    messages: [question, answer], isWorking: false, activity: nil, problem: nil, costCents: 12
-                )
-            default:
-                break
-            }
-            if arguments.contains("-PRHubIssue162ApprovalDraft") {
-                let draft = PRAskDraft(event: .approve, body: "Sample approval note.", comments: [])
-                let proposed = PRAskChat.Message(
-                    id: "approval-fixture", role: "agent", text: "Here is the approval draft.",
-                    anchor: nil, draft: draft
-                )
-                samples.askChats[askRef] = PRAskChat(
-                    messages: [proposed], isWorking: false, activity: nil, problem: nil, costCents: nil
-                )
-            }
-        }
 
         /// The cart PR with the merge details a current Worker sends, including a check that hasn't reported.
         private static func blockedStatusSamples(from base: PRSampleSet) -> PRSampleSet {
