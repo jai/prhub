@@ -29,14 +29,16 @@ and PR number, and the Worker's own events, which carry no repository names, PR 
 stay out (f2b6e25).
 
 Every write with a JSON body logs `write_result` (jai/prhub#109): the kind (`review`, `comment`, `merge`, … or
-`invalid`), `answer` (`detail`, or `confirmed` when the app asked to be answered once GitHub took it; the re-read then
-runs after the answer and `reread_ms` is null), the HTTP status, `outcome` (`answered`, or `threw` with status 500 when the write threw), `github_ms` (the
-GitHub call or calls, including a pending review's several calls and its retry), `reread_ms` (everything after GitHub
-took the write and its receipt was saved: the PR re-read and storing it) and `total_ms`. Its own fields hold no
-review verdict, account or text, but Workers Logs keeps the line with the request's URL, which names the repository
-and PR. `github_ms` is null when a limit, a busy or replayed receipt, or a body that is no write answered first.
-`reread_ms` is null unless GitHub took the write; a 404 with a `reread_ms` is a write GitHub took whose PR the re-read
-then did not find.
+`invalid`), `answer` (`detail`, or `confirmed` when the app asked to be answered once GitHub took it), the HTTP status,
+`outcome` (`answered`, or `threw` with status 500 when the write threw), `github_ms` (the GitHub call or calls,
+including a pending review's several calls and its retry), `reread_ms` (everything after GitHub took the write and its
+receipt was saved: the PR re-read and storing it) and `total_ms`. Its own fields hold no review verdict, account or
+text, but Workers Logs keeps the line with the request's URL, which names the repository and PR. `github_ms` is null
+when a limit, a busy or replayed receipt, or a body that is no write answered first. `reread_ms` is null unless GitHub
+took the write and the answer waited for the re-read; a 404 with a `reread_ms` is a write GitHub took whose PR the
+re-read then did not find. For a `confirmed` answer the re-read runs after the answer and logs `write_readback`: the
+kind, status, outcome and `reread_ms`, with the same limits. One that throws still marks the PR for its urgent full
+read; one cut off at the 30 s that waitUntil allows logs nothing, and the next webhook or poll heals the row.
 
 ## Develop
 

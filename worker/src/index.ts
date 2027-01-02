@@ -477,11 +477,40 @@ async function applyWrite(
     return failure;
   }
   if (answer === "confirmed") {
-    context.waitUntil(readBack(repo, number, env));
+    context.waitUntil(readBackLater(repo, number, env, parseWrite(input)?.kind ?? "invalid"));
     return confirmedAnswer();
   }
   timing.rereadFrom = Date.now();
   return readBack(repo, number, env);
+}
+
+/**
+ * The read-back after a confirmed answer, which nobody waits on (jai/prhub#109). `write_readback` says how it went, with
+ * counts only, as `write_result`: the kind, status, outcome and `reread_ms`. A read that throws still marks the PR, so
+ * its urgent full read is scheduled. All of a request's waitUntil work shares 30 s after the answer: a read cut off
+ * there logs nothing and leaves the row to the next webhook or poll.
+ */
+async function readBackLater(
+  repo: RepoFullName,
+  number: number,
+  env: Env,
+  kind: string,
+): Promise<void> {
+  const from = Date.now();
+  let status: number | null = null;
+  try {
+    status = (await readBack(repo, number, env)).status;
+  } catch (error) {
+    await prIndex(env).mark(repo, number, true, true);
+    throw error;
+  } finally {
+    console.info("write_readback", {
+      kind,
+      status: status ?? 500,
+      outcome: status === null ? "threw" : "answered",
+      reread_ms: Date.now() - from,
+    });
+  }
 }
 
 /** After GitHub took a write: the PR read again, stored and marked, and its detail as the answer for older apps. */

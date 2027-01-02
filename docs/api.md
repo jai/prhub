@@ -446,9 +446,12 @@ One write as the person, with their own token: `{"kind": …, "client_ref"?: …
 the PR's detail as GitHub has it after the write (the shape of `GET …/detail`), `400` for a body that is no write, and
 otherwise GitHub's status with `{"error": "…"}` in GitHub's own words where it gave some. A copy with the same
 `client_ref` answers as the first did and posts nothing twice ([Limits](#limits) count it once).
-With `X-PRHub-Answer: confirmed`, a write GitHub took (or a copy of one) answers `200 {"confirmed": true}` as soon as
-GitHub has it, and the Worker reads the PR back after it answers; the phone reads the detail itself. Refusals answer
-as above. Without the header, or with any other value, the answer is the detail, as older apps expect.
+With `X-PRHub-Answer: confirmed`, a write GitHub took answers `200 {"confirmed": true}` as soon as GitHub has it, and
+the Worker reads the PR back after it answers; a copy answers the same with no read. Refusals, limits and a copy still
+being sent answer as above. Without the header, or with any other value, the answer is the detail, as older apps
+expect. The list shows the write once that read-back is done, a few seconds after the answer. An app that asks for
+`confirmed` keeps what it sent on screen until then, and reads the detail at the version the list row carries once
+the row changes (from storage, with no GitHub call), or when a screen opens: not with a live read after each write.
 Every write logs `write_result` with its kind, the answer asked for, status, outcome and times, and no verdict,
 account or text
 ([worker/README.md](../worker/README.md#logs)).

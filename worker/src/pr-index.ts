@@ -527,7 +527,9 @@ export class PrIndex extends DurableObject<Env> {
 
   /**
    * Immediately updates or removes a cached PR row after the viewer's own write, using the fresh GitHub read already
-   * made for the write's response. Preserves cached ticket/people/diff metadata when the PR stays listed.
+   * made for the write's response. Preserves cached ticket/people/diff metadata when the PR stays listed. Two writes'
+   * read-backs can finish out of order, so an older GitHub `updatedAt` leaves the row as it is; the own-write mark's
+   * full read follows either way (jai/prhub#109).
    */
   applyWritten(
     id: string,
@@ -561,7 +563,8 @@ export class PrIndex extends DurableObject<Env> {
         status = excluded.status, changed_at = excluded.changed_at,
         diff_state = CASE WHEN revision <> excluded.revision THEN 'pending' ELSE diff_state END,
         diff_tried_at = CASE WHEN revision <> excluded.revision THEN 0 ELSE diff_tried_at END,
-        revision = excluded.revision`,
+        revision = excluded.revision
+      WHERE pull_requests.updated_at IS NULL OR excluded.updated_at >= pull_requests.updated_at`,
       id,
       written.repo,
       written.number,
