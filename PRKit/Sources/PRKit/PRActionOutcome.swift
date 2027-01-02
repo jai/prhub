@@ -12,7 +12,7 @@ public enum PRActionOutcome: Equatable, Hashable, Sendable {
     /// What became of a write, or of a question to the PR's AI.
     init(_ outcome: PRWriteOutcome) {
         switch outcome {
-        case .posted: self = .done
+        case .posted, .confirmed: self = .done
         case .queued: self = .queued
         }
     }

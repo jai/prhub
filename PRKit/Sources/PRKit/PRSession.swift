@@ -372,7 +372,7 @@ final class PRSession: Hashable {
 
     /// The newer copy, over the one on screen: `newer` at its version, or nil for GitHub now. A failure leaves the older
     /// copy up: the next sync brings the new one.
-    private func refresh(to newer: PullRequestRow?) async {
+    func refresh(to newer: PullRequestRow?) async {
         guard let fetched = try? await model.fetch(ref, row: newer), case .ready = state else {
             return
         }
@@ -380,7 +380,7 @@ final class PRSession: Hashable {
     }
 
     /// A newer copy on screen, with this session's drafts, changed-lines choice and open key line.
-    private func swapIn(_ fetched: PRContent) {
+    func swapIn(_ fetched: PRContent) {
         let content = shown(fetched)
         model.recordSeenLabels(content.detail.labels)
         model.recordSeenTicketLabels(content.detail.tickets ?? [])
@@ -537,7 +537,7 @@ final class PRSession: Hashable {
         discardText(for: target)
         setDrafts(drafts.filter { !goingOut.contains($0) })
         notice = nil
-        model.submitReview(write, context: context) { [weak self] phase, detail in
+        model.submitReview(write, context: context, settle: followingConfirmed { [weak self] phase, detail in
             guard let self else {
                 return
             }
@@ -555,7 +555,7 @@ final class PRSession: Hashable {
             case .waitingForNetwork:
                 break
             }
-        }
+        })
     }
 
     func setResolved(_ resolved: Bool, thread: PullRequestDetail.Thread) async throws {
@@ -669,7 +669,7 @@ private extension PRSession {
     /// What became of a write, under the PR's actions: a sample's note, or that it is saved and still going.
     func show(_ outcome: PRWriteOutcome, of write: PRWrite) {
         let next: PRNotice? = switch outcome {
-        case .posted: model.writeNotice
+        case .posted, .confirmed: model.writeNotice
         case let .queued(wait): write.saysWhenQueued ? .queued(noun: write.noun, wait) : nil
         }
         withAnimation(AppMotion.fold) { notice = next }

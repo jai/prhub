@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PRKitCore
 
 /// What goes through the host's outbox (`PRKitOutbox`): writes and questions, each in its own job, answer and words.
@@ -22,6 +23,40 @@ extension PRsModel {
         switch try await answer(to: id) {
         case let .answered(data): return try .answered(JSONDecoder().decode(PRAskChat.self, from: data))
         case .stillGoing: return .queued
+        }
+    }
+
+    /// The list reads a confirmed review waits through for its row to move, and the gap between them. The Worker's
+    /// read-back takes a median 3.4 s and at most about 7 s (jai/prhub#109).
+    static let followReads = 5
+    static let followGap: Duration = .seconds(2)
+    private static let followLog = Logger(subsystem: "PRKit", category: "review-follow")
+
+    /// The PR's row as the list has it now, on an open list or a merged page.
+    func listedRow(_ ref: PullRequestRef) -> PullRequestRow? {
+        let isThisPR = { (row: PullRequestRow) in row.repo == ref.repo && row.number == ref.number }
+        return rows.first(where: isThisPR) ?? merged.values.joined().first(where: isThisPR)
+    }
+
+    /// After a review GitHub confirmed with no detail back: the PR's row once its detail moves off `version`, when the
+    /// Worker's read-back has stored the review. Any sync can move it (a push, a pull); failing that, the list is read up
+    /// to `followReads` times, `followGap` apart: the Worker's index, never GitHub. Nil when it did not move in time, or
+    /// the screen left. Logged as counts only.
+    func rowAfterConfirmedReview(_ ref: PullRequestRef, from version: String?) async -> PullRequestRow? {
+        var reads = 0
+        defer {
+            let moved = listedRow(ref).map { $0.detail != version } ?? false
+            Self.followLog.info("followed reads=\(reads, privacy: .public) moved=\(moved, privacy: .public)")
+        }
+        while true {
+            if let row = listedRow(ref), row.detail != version {
+                return row
+            }
+            guard reads < Self.followReads, (try? await sleep(Self.followGap)) != nil, !Task.isCancelled else {
+                return nil
+            }
+            reads += 1
+            _ = await refresh(.reviewFollow)
         }
     }
 
@@ -67,6 +102,15 @@ extension PRsModel {
             if let refusal = samples.reviewerRefusal(of: write, login: configuration.login ?? "you") {
                 throw PRWorkerError.refused(refusal, isPermanent: true)
             }
+            if let delay = samples.readBackDelay,
+               PRViewerClient.answersOnConfirmation((try? JSONEncoder().encode(write)) ?? Data())
+            {
+                guard samples.answersOnPhone, sampleReadBack(write, to: ref, after: delay) else {
+                    throw PRLocalRefusal.sampleWrite
+                }
+                accepted()
+                return .confirmed
+            }
             guard samples.answersOnPhone, let detail = sampleWrite(write, to: ref) else {
                 throw PRLocalRefusal.sampleWrite
             }
@@ -74,8 +118,9 @@ extension PRsModel {
             return .posted(detail)
         }
         let outcome = try await send(write, to: ref, queued: queued, accepted: accepted)
-        if case .posted = outcome {
-            Task { await refresh(.pull) }
+        switch outcome {
+        case .posted, .confirmed: Task { await refresh(.pull) }
+        case .queued: break
         }
         return outcome
     }
@@ -101,6 +146,28 @@ extension PRsModel {
         return try? PullRequestDetail.decode(data)
     }
 
+    /// A sample review answered `confirmed`: its detail stored at a new version now, and the row moved to that version
+    /// `delay` later, as the Worker's read-back stores the detail and then moves the row. False for a PR not listed.
+    private func sampleReadBack(_ write: PRWrite, to ref: PullRequestRef, after delay: Duration) -> Bool {
+        guard let row = listedRow(ref), let stored = mirror.files.read(row.detailFileName) else {
+            return false
+        }
+        let data = PRSampleSet.applying(
+            write, to: stored, login: configuration.login ?? "you", labels: samples?.repoLabels.labels ?? [],
+            reviewers: samples?.repoReviewers.reviewers ?? []
+        )
+        let moved = PRSampleSet.applying(write, to: row.with(detail: "\(row.detail)-read-back"))
+        try? mirror.files.write(data, to: moved.detailFileName)
+        Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard let self, let index = rows.firstIndex(where: { $0.id == row.id }) else {
+                return
+            }
+            rows[index] = moved
+        }
+        return true
+    }
+
     /// Said under a PR's actions after a write: that a sample's went nowhere. Nil for real PRs.
     var writeNotice: PRNotice? {
         samples?.answersOnPhone == true ? .sampleOnly : nil
@@ -111,9 +178,9 @@ extension PRsModel {
         _ write: PRWrite, to ref: PullRequestRef, queued saved: (String) -> Void, accepted: () -> Void
     ) async throws -> PRWriteOutcome {
         guard let outbox, write.isQueued else {
-            let detail = try PullRequestDetail.decode(await client.write(write, to: ref))
+            let outcome = try PRWriteOutcome.answered(await client.write(write, to: ref))
             accepted()
-            return .posted(detail)
+            return outcome
         }
         let job = PROutboxJob.write(write, ref: ref)
         let id = try await enqueue(job, using: outbox)
@@ -122,7 +189,7 @@ extension PRsModel {
             accepted()
         }
         switch try await answer(to: id) {
-        case let .answered(data): return try .posted(PullRequestDetail.decode(data))
+        case let .answered(data): return try PRWriteOutcome.answered(data)
         case .stillGoing: return .queued(isOnline() ? .sending : .waitingForNetwork)
         }
     }

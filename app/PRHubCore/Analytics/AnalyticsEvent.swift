@@ -396,8 +396,9 @@ extension AnalyticsEvent {
                 networkMs: report.networkMilliseconds, decodeMs: report.decodeMilliseconds
             )
         case let .synced(trigger, outcome):
-            let isPush = trigger == .silentPush || trigger == .otherPush
-            guard !isPush || outcome == .failed else {
+            // A push, or an open PR following its review's row: no one asked, so only a failure is worth an event.
+            let isQuiet = trigger == .silentPush || trigger == .otherPush || trigger == .reviewFollow
+            guard !isQuiet || outcome == .failed else {
                 return nil
             }
             self = .pullRequestsSynced(trigger, outcome)

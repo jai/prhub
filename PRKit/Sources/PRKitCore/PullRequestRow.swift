@@ -201,6 +201,15 @@ public struct PullRequestRow: Codable, Hashable, Identifiable, Sendable {
         )
     }
 
+    /// This row at another version of its detail, and everything else as it was.
+    public func with(detail version: String) -> PullRequestRow {
+        PullRequestRow(
+            repo: repo, number: number, title: title, head: head, revision: revision, diff: diff, detail: version,
+            status: status, keyLines: keyLines, ticket: ticket, tickets: tickets, stack: stack, askChatAt: askChatAt,
+            keyLinesQueued: keyLinesQueued
+        )
+    }
+
     /// This row with Ask AI activity at `isoDate`, keeping whichever timestamp is newer.
     public func withAskChat(at isoDate: String) -> PullRequestRow {
         let next: String = if let existing = askChatAt, let existingDate = askChatDate,

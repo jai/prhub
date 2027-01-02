@@ -519,6 +519,9 @@ extension PRsModel {
             switch outcome {
             case let .posted(detail):
                 land(toast.id, detail: detail)
+            case .confirmed:
+                // GitHub has it: Approved now. An open PR follows its row to the new detail (`PRSession.followingConfirmed`).
+                land(toast.id, detail: nil)
             case .queued(.waitingForNetwork):
                 if reviewToast?.id == toast.id {
                     reviewControl.cancelWatchdog()

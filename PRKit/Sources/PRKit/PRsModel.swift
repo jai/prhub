@@ -10,6 +10,7 @@ public enum PRSyncTrigger: String, Sendable {
     case otherPush = "other_push"
     case foreground
     case pull
+    case reviewFollow = "review_follow" // An open PR following a confirmed review's row, not a person's pull.
 }
 
 public enum PRSyncOutcome: Sendable {
@@ -437,7 +438,7 @@ final class PRsModel {
     }
 
     /// Nil if iOS cleared the cache under a row: the session then reads the PR live.
-    private func localContent(_ row: PullRequestRow) -> PRContent? {
+    func localContent(_ row: PullRequestRow) -> PRContent? {
         let read = { (name: String) in self.mirror.files.read(name) }
         guard let detail = read(row.detailFileName).flatMap({ try? PullRequestDetail.decode($0) }) else {
             return nil

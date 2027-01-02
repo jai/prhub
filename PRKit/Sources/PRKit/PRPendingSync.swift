@@ -320,6 +320,9 @@ extension PRPendingSync {
         switch result {
         case let .success(.posted(detail)):
             landed(item, job: job, on: ref, detail: detail)
+        case .success(.confirmed):
+            // A pending comment's write never asks for this answer (`answersOnConfirmation`); if one did, GitHub has it.
+            landed(item, job: job, on: ref, detail: nil)
         case .success(.queued):
             break
         case let .failure(error):

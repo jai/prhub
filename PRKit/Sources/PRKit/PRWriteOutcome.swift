@@ -6,7 +6,19 @@ import SwiftUI
 /// is thrown, in GitHub's words.
 enum PRWriteOutcome {
     case posted(PullRequestDetail)
+    /// GitHub has it, and the Worker reads the PR back after it answered (`PRViewerClient.answersOnConfirmation`):
+    /// the PR's new state comes with its row (jai/prhub#109).
+    case confirmed
     case queued(PRQueueWait)
+
+    /// The Worker's answer to a write: `{"confirmed": true}` when it answered on GitHub's yes, else the PR's detail, as
+    /// every Worker before it answers.
+    static func answered(_ data: Data) throws -> PRWriteOutcome {
+        if let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any], fields["confirmed"] as? Bool == true {
+            return .confirmed
+        }
+        return try .posted(PullRequestDetail.decode(data))
+    }
 
     var posted: PullRequestDetail? {
         guard case let .posted(detail) = self else {
