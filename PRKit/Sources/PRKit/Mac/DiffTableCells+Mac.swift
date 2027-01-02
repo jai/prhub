@@ -64,6 +64,16 @@
         let sign = NSTextField(labelWithString: "")
         let oldNumber = NSTextField(labelWithString: "")
         let newNumber = NSTextField(labelWithString: "")
+        /// A key line's number cell, behind its numbers (DESIGN.md, A key line). Drawn, so its colour follows the
+        /// appearance.
+        private final class KeyCell: NSView {
+            override func draw(_ dirtyRect: NSRect) {
+                DiffStyle.keyLineMark.setFill()
+                dirtyRect.fill()
+            }
+        }
+
+        private let keyCell = KeyCell()
         // Use the same attributed text and wrapping as the label for AppKit's insertion and word boundaries.
         // Create the text system only for the endpoints a reader actually hits.
         private var code = NSAttributedString()
@@ -157,6 +167,8 @@
             label.cell?.truncatesLastVisibleLine = false
             sign.alignment = .center
             sign.lineBreakMode = .byClipping
+            keyCell.isHidden = true
+            addSubview(keyCell)
             for number in [oldNumber, newNumber] {
                 number.alignment = .right
                 number.textColor = .secondaryLabelColor
@@ -249,6 +261,19 @@
             needsLayout = true
         }
 
+        /// Marks the row a key line's, or not: the orange cell behind its numbers, which turn `on-accent` and bold.
+        /// After `configure`, which sets the numbers' font.
+        func setKeyLine(_ isKeyLine: Bool) {
+            keyCell.isHidden = !isKeyLine
+            for number in [oldNumber, newNumber] {
+                number.textColor = isKeyLine ? DiffStyle.keyLineNumber : .secondaryLabelColor
+                if isKeyLine, let font = number.font {
+                    number.font = DiffStyle.keyLineNumberFont(font)
+                }
+            }
+            needsLayout = true
+        }
+
         override func layout() {
             super.layout()
             let inset = DiffStyle.lineInset
@@ -279,6 +304,7 @@
                 signX = inset + numberWidth * 2 + DiffStyle.lineNumberInnerGap + DiffStyle.lineNumberGap
             }
             sign.frame = NSRect(x: signX, y: topY, width: signWidth, height: numberHeight)
+            keyCell.frame = NSRect(x: 0, y: topY, width: DiffStyle.keyLineCellWidth(signX: signX), height: numberHeight)
             let codeX = signX + signWidth + DiffStyle.signGap
             label.frame = NSRect(x: codeX, y: 0, width: max(0, bounds.width - codeX - inset), height: bounds.height)
         }
@@ -568,6 +594,11 @@
             if let row, let selection = table.selection {
                 view.highlight(selection, row: row, active: table.hasFocus)
             }
+            // The number cell sits beside the line's first piece, where its numbers are.
+            view.setKeyLine(piece == 0 && rows.keyLines.contains(index))
+            view.setAccessibilityValue(
+                DiffLineNames.value(isKeyLine: rows.keyLines.contains(index), isSelected: index == rows.noteLine)
+            )
             view.setAccessibilityIdentifier(DiffLineNames.identifier(line, index: index, piece: piece))
             return view
         }
@@ -670,6 +701,7 @@
                 }
                 return host(note.id) {
                     PRKeyLineNote(item: note, actions: actions)
+                        .keyLineEdge(inset: DiffStyle.threadInset)
                 }
             }
         }

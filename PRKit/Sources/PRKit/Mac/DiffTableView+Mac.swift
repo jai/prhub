@@ -261,10 +261,10 @@
             reflectScrolledClipView(contentView)
         }
 
-        /// Yellow for the line being commented on and the key line being looked at.
+        /// Yellow for the line being commented on. A key line keeps its own ground: its number cell marks it, and the
+        /// one being looked at has its note under it.
         func fill(forLine line: Int) -> NSColor {
-            line == composing || line == rows.noteLine
-                ? DiffStyle.selectedLine : DiffStyle.background(document.lines[line].kind)
+            line == composing ? DiffStyle.selectedLine : DiffStyle.background(document.lines[line].kind)
         }
 
         // MARK: - Layout
