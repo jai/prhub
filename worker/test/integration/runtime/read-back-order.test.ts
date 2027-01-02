@@ -21,15 +21,22 @@ function written(title: string, updatedAt: string) {
   };
 }
 
-test("issue109 a write's read-back that finishes after a newer one leaves the newer row", async () => {
+test("issue109 a write's read-back that finishes after a newer one leaves the newer row and the list as they were", async () => {
   const index = prIndex(env as unknown as Env);
   const id = prId(repo, 109);
   const title = async () => (await index.rows()).prs.find((row) => row.number === 109)?.title;
+  const changedAt = async () => (await index.pushState()).changed_at;
+  const later = () => new Promise((resolve) => setTimeout(resolve, 20));
   await index.applyWritten(id, written("second write", "2027-01-02T10:00:05Z"));
+  const afterNewer = await changedAt();
+  await later();
   await index.applyWritten(id, written("first write", "2027-01-02T10:00:01Z"));
   expect(await title()).toBe("second write");
+  // A skipped read-back changed nothing, so the list's change time stays put and phones fetch nothing.
+  expect(await changedAt()).toBe(afterNewer);
   await index.applyWritten(id, written("third write", "2027-01-02T10:00:05Z"));
   expect(await title()).toBe("third write");
+  expect(await changedAt()).toBeGreaterThan(afterNewer);
   await index.applyWritten(id, written("fourth write", "2027-01-02T10:00:09Z"));
   expect(await title()).toBe("fourth write");
 });

@@ -529,7 +529,9 @@ export class PrIndex extends DurableObject<Env> {
    * Immediately updates or removes a cached PR row after the viewer's own write, using the fresh GitHub read already
    * made for the write's response. Preserves cached ticket/people/diff metadata when the PR stays listed. Two writes'
    * read-backs can finish out of order, so an older GitHub `updatedAt` leaves the row as it is; the own-write mark's
-   * full read follows either way (jai/prhub#109).
+   * full read follows either way (jai/prhub#109). Two read-backs in the same second, a write that does not move
+   * `updatedAt`, and a remove (or a re-insert after one) are not ordered: the later-finishing one wins until that mark's
+   * full read, about 3 s later, settles the row.
    */
   applyWritten(
     id: string,
@@ -554,7 +556,7 @@ export class PrIndex extends DurableObject<Env> {
       return;
     }
     const now = Date.now();
-    this.sql.exec(
+    const { rowsWritten } = this.sql.exec(
       `INSERT INTO pull_requests (id, repo, number, title, head, revision, list, updated_at, version,
         detail_version, status, changed_at, diff_state, diff_tried_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 0)
@@ -578,7 +580,10 @@ export class PrIndex extends DurableObject<Env> {
       JSON.stringify(written.status),
       now,
     );
-    this.setMeta("changed_at", now);
+    // A read-back the order check skipped changed nothing, so phones have nothing new to fetch.
+    if (rowsWritten > 0) {
+      this.setMeta("changed_at", now);
+    }
   }
 
   /**

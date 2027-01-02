@@ -77,6 +77,7 @@ import { createAppPage, finishAppCreation } from "./setup";
 import { type LiveRead, putVersioned, serveVersioned } from "./versioned";
 import { parseDelivery, verifySignature } from "./webhook";
 import { writeToGitHub } from "./write";
+import type { Write } from "./write-input";
 import { carryRoute } from "./carry";
 import { busyAnswer, clientRefOf } from "./write-receipts";
 import { featureKitRoute } from "./feedback-proxy.ts";
@@ -378,7 +379,7 @@ async function write(
   const answer = writeAnswerOf(request);
   let response: Response;
   try {
-    response = await applyWrite(repo, number, input, env, timing, answer, context);
+    response = await applyWrite(repo, number, input, action?.kind, env, timing, answer, context);
   } catch (error) {
     console.info("write_result", writeResult(action, answer, null, timing, started, Date.now()));
     throw error;
@@ -434,6 +435,8 @@ async function applyWrite(
   repo: RepoFullName,
   number: number,
   input: unknown,
+  /** The parsed write's kind, for the read-back's log; GitHub takes no write that fails to parse. */
+  kind: Write["kind"] | undefined,
   env: Env,
   timing: WriteTiming,
   answer: WriteAnswer,
@@ -477,7 +480,7 @@ async function applyWrite(
     return failure;
   }
   if (answer === "confirmed") {
-    context.waitUntil(readBackLater(repo, number, env, parseWrite(input)?.kind ?? "invalid"));
+    context.waitUntil(readBackLater(repo, number, env, kind ?? "invalid"));
     return confirmedAnswer();
   }
   timing.rereadFrom = Date.now();
