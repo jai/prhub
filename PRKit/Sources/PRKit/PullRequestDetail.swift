@@ -34,6 +34,9 @@ public struct PullRequestDetail: Decodable, Sendable {
 
     public struct Comment: Decodable, Identifiable, Sendable {
         public let id: String
+        /// GitHub's number for it, as a link to it names it (`#issuecomment-…`, `#discussion_r…`). Absent in a detail
+        /// stored before the Worker read it.
+        public let databaseId: Int?
         public let author: Author?
         public let body: String
         public let createdAt: Date
@@ -41,6 +44,8 @@ public struct PullRequestDetail: Decodable, Sendable {
 
     public struct Review: Decodable, Identifiable, Sendable {
         public let id: String
+        /// GitHub's number for it, as `#pullrequestreview-…` names it. Absent in a detail stored before the Worker read it.
+        public let databaseId: Int?
         public let author: Author?
         public let state: String
         public let body: String
@@ -280,6 +285,26 @@ public struct PullRequestDetail: Decodable, Sendable {
         let reviewed = reviews.nodes.filter { !($0.state == "COMMENTED" && $0.body.isEmpty) }.map(Entry.review)
         let oldestFirst = (spoken + reviewed + reviewThreads.nodes.map(Entry.thread)).sorted { $0.date < $1.date }
         return newestFirst ? oldestFirst.reversed() : oldestFirst
+    }
+
+    /// The conversation's entry that holds the comment a link names (jai/prhub#218): a line comment's thread, a
+    /// comment, or a review that has an entry of its own. Nil when the detail has no such comment here, or was stored
+    /// before it carried GitHub's numbers for them: the link then opens on GitHub.
+    public func entryID(for anchor: PRCommentAnchor) -> String? {
+        switch anchor {
+        case let .reviewComment(number):
+            reviewThreads.nodes.first { $0.comments.nodes.contains { $0.databaseId == number } }?.id
+        case let .issueComment(number):
+            comments.nodes.first { $0.databaseId == number }?.id
+        case let .review(number):
+            conversation(newestFirst: false).first {
+                if case let .review(review) = $0 {
+                    review.databaseId == number
+                } else {
+                    false
+                }
+            }?.id
+        }
     }
 
     /// IDs of every review, issue comment, and thread comment currently present on the PR, used to ignore pre-existing

@@ -61,6 +61,13 @@ struct PRDescriptionView: View {
                 .onChange(of: session.pendingListShows) {
                     withAnimation(AppMotion.fold) { proxy.scrollTo(Self.pendingList, anchor: .top) }
                 }
+                // A link to one of this PR's comments, tapped here, in its diff or in Ask (jai/prhub#218); `initial`
+                // for a PR opened by such a link, whose page is new.
+                .onChange(of: session.linkedComment, initial: true) { _, linked in
+                    if let linked {
+                        show(linked, in: proxy)
+                    }
+                }
             #if os(iOS)
                 // The keyboard's arrival is what covers a box that has just opened, Post and all. The keyboard has
                 // already moved the page, so the rest happens at once: a hardware key on an iPad swaps the keyboard
@@ -397,27 +404,6 @@ struct PRDescriptionView: View {
         .buttonStyle(PRButtonStyle(.neutral, iconOnly: true))
     }
 
-    @ViewBuilder private func entry(_ entry: PullRequestDetail.Entry) -> some View {
-        switch entry {
-        case let .comment(comment):
-            card(id: comment.id, author: comment.author, date: comment.createdAt, state: nil, body: comment.body)
-        case let .review(review):
-            card(id: review.id, author: review.author, date: review.submittedAt, state: review.state, body: review.body)
-        case let .thread(thread):
-            PRThreadCard(
-                thread: thread, isCollapsed: thread.isResolved != folds.isFlipped(thread.id),
-                replyText: session.openText(for: .reply(thread: thread)),
-                onToggle: { folds.toggle(thread.id) },
-                reply: { try await session.send($0, to: .reply(thread: thread)) },
-                setResolved: { try await session.setResolved($0, thread: thread) }
-            )
-            // A reply of the review not submitted yet, under the thread it answers.
-            ForEach(session.pendingReplies(to: thread.id)) { reply in
-                PRPendingCard(comment: reply, actions: PRPendingActions(session))
-            }
-        }
-    }
-
     private func card(
         id: String, author: PullRequestDetail.Author?, date: Date?, state: String?, body: String
     ) -> some View {
@@ -455,6 +441,67 @@ struct PRDescriptionView: View {
         case "DISMISSED": StatusChip(text: "Dismissed", tint: Color.inkQuiet)
         case "COMMENTED": StatusChip(text: "Reviewed", tint: Color.inkQuiet)
         default: nil
+        }
+    }
+}
+
+/// A link to one of the PR's comments, and the conversation's entries it can mark (jai/prhub#218).
+private extension PRDescriptionView {
+    /// The comment a link named, opened if folded, at the top of the page and marked. One this detail can't find (not
+    /// among the comments read, or a detail stored before they carried GitHub's numbers) opens on GitHub.
+    func show(_ linked: PRLinkedComment, in proxy: ScrollViewProxy) {
+        session.linkedComment = nil
+        guard let id = detail.entryID(for: linked.anchor) else {
+            session.linkedEntryID = nil
+            if let url = URL(string: "\(detail.url)#\(linked.anchor.fragment)") {
+                PRPlatform.openExternally(url)
+            }
+            return
+        }
+        // Folded is a resolved thread left as it is, or anything else flipped.
+        let isResolvedThread = detail.reviewThreads.nodes.contains { $0.id == id && $0.isResolved }
+        let unfolds = isResolvedThread != folds.isFlipped(id)
+        if unfolds {
+            folds.toggle(id)
+        }
+        session.linkedEntryID = id
+        // A jump, not an animation: the Ask sheet and its keyboard may be leaving at the same time (#208, #212).
+        Task { @MainActor in
+            await Task.yield()
+            proxy.scrollTo(id, anchor: .top)
+            guard unfolds else {
+                return
+            }
+            // Again once the card has opened: at the foot of the page it grows past where the first jump could reach.
+            try? await Task.sleep(for: .seconds(MotionTokens.fold))
+            proxy.scrollTo(id, anchor: .top)
+        }
+    }
+
+    @ViewBuilder func entry(_ entry: PullRequestDetail.Entry) -> some View {
+        switch entry {
+        case let .comment(comment):
+            card(id: comment.id, author: comment.author, date: comment.createdAt, state: nil, body: comment.body)
+                .linkedMark(session.linkedEntryID == comment.id)
+                .id(comment.id)
+        case let .review(review):
+            card(id: review.id, author: review.author, date: review.submittedAt, state: review.state, body: review.body)
+                .linkedMark(session.linkedEntryID == review.id)
+                .id(review.id)
+        case let .thread(thread):
+            PRThreadCard(
+                thread: thread, isCollapsed: thread.isResolved != folds.isFlipped(thread.id),
+                replyText: session.openText(for: .reply(thread: thread)),
+                onToggle: { folds.toggle(thread.id) },
+                reply: { try await session.send($0, to: .reply(thread: thread)) },
+                setResolved: { try await session.setResolved($0, thread: thread) }
+            )
+            .linkedMark(session.linkedEntryID == thread.id)
+            .id(thread.id)
+            // A reply of the review not submitted yet, under the thread it answers.
+            ForEach(session.pendingReplies(to: thread.id)) { reply in
+                PRPendingCard(comment: reply, actions: PRPendingActions(session))
+            }
         }
     }
 }
@@ -542,4 +589,21 @@ private extension PRDescriptionView {
             )
         }
     #endif
+}
+
+private extension View {
+    /// The comment a link showed, outlined in the accent as GitHub marks a linked comment (jai/prhub#218). The outline is
+    /// an element of its own, so VoiceOver and a UI test find which comment it is on.
+    func linkedMark(_ isLinked: Bool) -> some View {
+        overlay {
+            if isLinked {
+                RoundedRectangle(cornerRadius: PRStyle.cardRadius, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: PRStyle.linkedMarkWidth)
+                    .allowsHitTesting(false)
+                    .accessibilityElement()
+                    .accessibilityLabel("Linked comment")
+                    .accessibilityIdentifier("pr-linked-comment")
+            }
+        }
+    }
 }
