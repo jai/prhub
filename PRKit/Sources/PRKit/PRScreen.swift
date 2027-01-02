@@ -65,7 +65,8 @@ struct PRScreen: View {
         .macBackButton { opener?.stack.backFromPullRequest() }
         .pullRequestActions(session, showsAsk: !session.isDiffOnScreen)
         .duoPrefersToolbarItems()
-        .onAppear { session.hasShownDescription = true }
+        .onAppear { session.descriptionAppeared() }
+        .onDisappear { session.descriptionDisappeared() }
         .task(id: ObjectIdentifier(session)) { await session.loadIfNeeded() }
     }
 }

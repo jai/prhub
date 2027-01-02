@@ -209,6 +209,10 @@ extension PRSession {
     func diffDisappeared() {
         isDiffOnScreen = false
         barsHidden = false
+        // The PR left the screen with its diff: a confirmed review's wait ends (`PRReviewFollow`).
+        if !reviewFollow.isDescriptionOnScreen {
+            reviewFollow.stop()
+        }
     }
 
     var isPanelOpen: Bool {

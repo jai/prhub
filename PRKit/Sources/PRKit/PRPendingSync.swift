@@ -95,6 +95,17 @@ final class PRPendingSync {
 // MARK: - What a screen does
 
 extension PRPendingSync {
+    /// GitHub took the pending review, and its answer brought no detail (jai/prhub#234): every comment it held is
+    /// posted now, none pending, until a detail says otherwise. The device's changes to them go with them.
+    func submitted(_ ref: PullRequestRef) {
+        guard contexts[ref] != nil else {
+            return
+        }
+        contexts[ref]?.comments = []
+        reconcile(ref)
+        changed(ref)
+    }
+
     func add(_ drafts: [PRDraftComment], to ref: PullRequestRef) {
         var device = store.loadPending(ref)
         device.drafts += drafts
@@ -320,6 +331,9 @@ extension PRPendingSync {
         switch result {
         case let .success(.posted(detail)):
             landed(item, job: job, on: ref, detail: detail)
+        case .success(.confirmed):
+            // A pending comment's write never asks for this answer (`answersOnConfirmation`); if one did, GitHub has it.
+            landed(item, job: job, on: ref, detail: nil)
         case .success(.queued):
             break
         case let .failure(error):

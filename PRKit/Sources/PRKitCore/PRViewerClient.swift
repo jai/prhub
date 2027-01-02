@@ -361,13 +361,16 @@ public struct PRViewerClient: Sendable {
         return try decode(PRRepoReviewers.self, from: await get(path: path, query: params), path: path)
     }
 
-    /// GitHub's refusal comes back in its own words, and the PR as it now stands otherwise.
+    /// GitHub's refusal comes back in its own words, and otherwise the PR as it now stands, or, for a review submit
+    /// that asks for it (`answersOnConfirmation`), `{"confirmed": true}` once GitHub has it.
     public func write(_ write: PRWrite, to ref: PullRequestRef) async throws -> Data {
         let path = "prs/\(ref.repo)/\(ref.number)/write"
         var request = try await authorized(path: path, query: [:])
         request.httpMethod = "POST"
-        request.httpBody = try JSONEncoder().encode(write)
+        let body = try JSONEncoder().encode(write)
+        request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        Self.askConfirmation(for: body, on: &request)
         let (data, response) = try await fetch(request, path: path)
         try await check(response, body: data, path: path)
         return data
@@ -379,7 +382,34 @@ public struct PRViewerClient: Sendable {
         request.httpMethod = "POST"
         request.httpBody = body
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if path.hasSuffix("/write") {
+            Self.askConfirmation(for: body, on: &request)
+        }
         return request
+    }
+
+    /// The header that asks the Worker to answer once GitHub has the write, before it reads the PR back (docs/api.md).
+    public static let answerHeader = "X-PRHub-Answer"
+
+    /// A review submit whose screen needs nothing back but GitHub's yes (jai/prhub#234): a pending review's submit,
+    /// whose comments are on GitHub already, or a review with no line comments. A review with line comments, and every
+    /// other write, keeps the PR's detail as its answer: the screen shows what it sent from it (the comments posted,
+    /// pending comments' IDs, labels, reviewers). An older Worker ignores the header and answers the detail.
+    public static func answersOnConfirmation(_ body: Data) -> Bool {
+        guard let fields = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+            return false
+        }
+        switch fields["kind"] as? String {
+        case "pending_submit": return true
+        case "review": return (fields["comments"] as? [Any])?.isEmpty ?? true
+        default: return false
+        }
+    }
+
+    private static func askConfirmation(for body: Data, on request: inout URLRequest) {
+        if answersOnConfirmation(body) {
+            request.setValue("confirmed", forHTTPHeaderField: answerHeader)
+        }
     }
 
     /// GitHub's refusal in its own words, as the Worker passes it on, else what the status means.

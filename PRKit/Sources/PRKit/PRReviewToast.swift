@@ -129,6 +129,14 @@ struct PRReviewToast: Identifiable, Equatable {
 
     /// GitHub's submission time can precede the outbox's receipt, including when the reviewer has already been asked again.
     func postedReviewAt(in detail: PullRequestDetail, login: String?) -> Date? {
+        Self.postedReview(write, in: detail, knownIDs: knownIDs, since: submittedAt, login: login)
+    }
+
+    /// When `write`, a review sent at `submittedAt`, is in `detail`: a review that is not one of `knownIDs`, by `login`,
+    /// of its event and words. Nil while it is not there, and for any other write.
+    static func postedReview(
+        _ write: PRWrite, in detail: PullRequestDetail, knownIDs: Set<String>, since submittedAt: Date, login: String?
+    ) -> Date? {
         let event: PRReviewEvent
         let body: String
         switch write {
@@ -519,6 +527,9 @@ extension PRsModel {
             switch outcome {
             case let .posted(detail):
                 land(toast.id, detail: detail)
+            case .confirmed:
+                // GitHub has it: Approved now. An open PR follows its row to the new detail (`PRSession.followingConfirmed`).
+                land(toast.id, detail: nil)
             case .queued(.waitingForNetwork):
                 if reviewToast?.id == toast.id {
                     reviewControl.cancelWatchdog()
@@ -693,7 +704,11 @@ extension PRsModel {
         guard let toast = reviewForJob(job) else {
             return false
         }
-        land(toast.id, detail: try? PullRequestDetail.decode(data))
+        let outcome = try? PRWriteOutcome.answered(data)
+        land(toast.id, detail: outcome?.posted)
+        if case .confirmed = outcome {
+            return true // The Worker is still reading the PR back: the open PR follows its row (`followingConfirmed`).
+        }
         Task { await refresh(.pull) }
         return true
     }
@@ -744,6 +759,10 @@ extension PRsModel {
         }
         if PRWriteKind(toast.write) == .approve {
             recordApproval(.success, toast.ref)
+        }
+        if detail == nil, case .pendingSubmit = toast.write {
+            // GitHub took the pending review, and no detail came back to say so: none of its comments is pending now.
+            pendingSync.submitted(toast.ref)
         }
         toast.settle(.done, detail)
     }

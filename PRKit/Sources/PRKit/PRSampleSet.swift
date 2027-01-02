@@ -54,6 +54,9 @@ public struct PRSampleSet: Sendable {
     public var countReviewSubmissions = false
     /// How long a review sent from its box takes to answer, as a Worker's would: long enough to see it go.
     public var reviewDelay = Duration.milliseconds(900)
+    /// Set, a review submit that asks for it answers `confirmed` as the Worker does (jai/prhub#234), and the PR's row
+    /// moves to the detail with the review this long after, as the Worker's read-back moves it. Nil answers the detail.
+    public var readBackDelay: Duration?
     /// A fixture can control when the review answers instead of using a clock.
     public var waitForReviewResponse: (@Sendable () async -> Void)?
     /// How long a landed review's toast stays before it goes; nil is the app's own time (`ToastStyle.dwell`). A UI test

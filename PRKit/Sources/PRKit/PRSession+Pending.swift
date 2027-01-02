@@ -163,7 +163,7 @@ extension PRSession: PRPendingFollower {
         )
         discardText(for: target)
         notice = nil
-        model.submitReview(write, context: context) { [weak self] phase, detail in
+        let settle = followingConfirmed(write, knownIDs: context.knownIDs) { [weak self] phase, detail in
             guard let self else {
                 return
             }
@@ -183,5 +183,6 @@ extension PRSession: PRPendingFollower {
                 break
             }
         }
+        model.submitReview(write, context: context, settle: settle)
     }
 }
