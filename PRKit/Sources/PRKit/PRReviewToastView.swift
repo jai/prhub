@@ -4,18 +4,20 @@ import SwiftUI
 
 extension View {
     /// The review's toast on each screen of a PR stack, the list's included: just under the nav bar, never over it, so
-    /// Back stays in reach while a review goes (Jai's feedback, build 305).
+    /// Back stays in reach while a review goes (Jai's feedback, build 305). It takes its own place at the top of the
+    /// safe area, as in the list, so the page moves down under it: an overlay covered the PR's title on an iPad
+    /// (jai/prhub#230). With no toast it takes no room.
     func reviewToast(_ model: PRsModel, isVisible: Bool = true, isPrimaryHost: Bool = true) -> some View {
-        overlay(alignment: .top) {
+        safeAreaInset(edge: .top, spacing: 0) {
             PRReviewToastView(model: model, isVisible: isVisible, isPrimaryHost: isPrimaryHost)
         }
         .overlay(alignment: .bottomLeading) { PRInputProbeLabel() }
     }
 }
 
-/// The review's toast at the top of the screen, under the nav bar, over whatever is open: it slides down from under the
-/// bar, shows activity while awaiting GitHub, and marks success with a green bar before sliding away. A failure stays
-/// with the reason, Retry and a way to put it away.
+/// The review's toast at the top of the screen, under the nav bar, with whatever is open moved down under it: it slides
+/// down from under the bar, shows activity while awaiting GitHub, and marks success with a green bar before sliding
+/// away. A failure stays with the reason, Retry and a way to put it away.
 struct PRReviewToastView: View {
     let model: PRsModel
     let isVisible: Bool

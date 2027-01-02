@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import PRKitDesign
 import SwiftUI
 #if os(iOS)
     import UIKit
@@ -9,13 +10,13 @@ import SwiftUI
 /// through `pr-fixture-input`. A test that waits for the page to be still sees only where things ended; this counts
 /// what happened on the way: each keyboard show and hide (iOS), each gain and loss of focus in a text editor, and the
 /// time the keyboard (iOS) or an editor's focus (Mac) stays with no review box open on the PR's page.
-/// Only a fixture launched with `-PRHubCountInput` starts it.
+/// Only sample PRs launched with `-PRHubCountInput` start it, as a UI test launches them.
 @MainActor @Observable
 final class PRInputProbe {
     private(set) static var shared: PRInputProbe?
 
-    static func start() {
-        if shared == nil {
+    static func startIfAsked() {
+        if shared == nil, ProcessInfo.processInfo.arguments.contains("-PRHubCountInput") {
             shared = PRInputProbe()
         }
     }
@@ -59,7 +60,7 @@ final class PRInputProbe {
             + "strayShows=\(strayShows) strayMs=\(strayMilliseconds) strayNow=\(strayStart == nil ? 0 : 1)"
     }
 
-    /// The PR page's review box opened or closed (`PRSession.descriptionReviewAction`).
+    /// The PR page's review box opened or closed (`PRDescriptionView.action`).
     func box(open: Bool) {
         isBoxOpen = open
         settle(raised: false)
@@ -114,7 +115,7 @@ struct PRInputProbeLabel: View {
     var body: some View {
         if let probe = PRInputProbe.shared {
             Text(verbatim: probe.summary)
-                .font(.system(size: 1))
+                .font(.appCaption2)
                 .frame(width: 1, height: 1)
                 .clipped()
                 .opacity(0.02)

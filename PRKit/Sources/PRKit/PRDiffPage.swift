@@ -521,9 +521,9 @@ private struct PanelGeometry: Equatable {
     let placement: PRPanelPlacement
 }
 
-private extension View {
-    /// What sits under the code: the review bar, the review box or a line's comment box, cleanly separated from code
-    /// lines with generous breathing room above the floating Liquid Glass tab bar.
+extension View {
+    /// What sits under the code and in the PR page's bottom bar: the review bar, the review box or a line's comment box,
+    /// cleanly separated from what scrolls, with generous breathing room above the floating Liquid Glass tab bar.
     func bottomStrip() -> some View {
         padding(.horizontal, Space.md)
             .padding(.top, Space.sm)

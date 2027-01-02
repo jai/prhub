@@ -1,3 +1,4 @@
+import AgentChatKit
 import PRKitCore
 import PRKitDesign
 import SwiftUI
@@ -11,9 +12,11 @@ struct PRDescriptionView: View {
     /// Pushes the diff over this PR; Review changes opens its panel on the key lines too.
     let showDiff: () -> Void
     let reviewChanges: () -> Void
-    /// The open box's height, as last laid out: a change of it is the box growing or shrinking as its words do.
+    /// The description editor's height, as last laid out: a change of it is the editor growing as its words do.
     @State private var boxHeight: CGFloat = 0
     @State private var reviewViewport: CGFloat = .greatestFiniteMagnitude
+    /// The review box's words have the keyboard: the page's, so a drag or a tap on the page puts it away.
+    @FocusState private var isWritingReview: Bool
     /// Edit and Rewrite each ask first: a stray tap on either replaced the page with a box (Jai's feedback, build 300).
     @State private var isConfirmingEdit = false
     @State private var isConfirmingRewrite = false
@@ -36,7 +39,6 @@ struct PRDescriptionView: View {
     #endif
     @AppStorage("prConversationNewestFirst") private var newestFirst = true
     private static let descriptionEditor = "description-editor"
-    private static let reviewBox = "review-box"
     private static let pendingList = "pending-list"
 
     private var compactViewport: PRCompactViewport {
@@ -62,26 +64,21 @@ struct PRDescriptionView: View {
                     withAnimation(AppMotion.fold) { proxy.scrollTo(Self.pendingList, anchor: .top) }
                 }
             #if os(iOS)
-                // The keyboard's arrival is what covers a box that has just opened, Post and all. The keyboard has
-                // already moved the page, so the rest happens at once: a hardware key on an iPad swaps the keyboard
-                // for its bar and back several times a second, and an animated scroll here overlapped the next
-                // change. The app then never went idle again (jai/prhub#200).
+                // The keyboard's arrival is what covers the description editor that has just opened, Save and all.
+                // The keyboard has already moved the page, so the rest happens at once: a hardware key on an iPad
+                // swaps the keyboard for its bar and back several times a second, and an animated scroll here
+                // overlapped the next change. The app then never went idle again (jai/prhub#200). The review box
+                // needs none of this: it sits in the bottom bar, on the keyboard (jai/prhub#230).
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
                     reveal(in: proxy, animated: false)
                 }
             #endif
-                // The next opening must be measured even when it has the same height and no keyboard.
-                .onChange(of: action) {
-                    if action == nil {
-                        boxHeight = 0
-                    }
-                }
-                // A box grows downwards with each line typed, under the keyboard, Post and all (the bug bash's
-                // keyboard bug, 2026-11-10; 13 pt under on an iPhone in the test's picture). It is brought back whole.
-                .onChange(of: boxHeight) { previous, height in
+                // The description editor grows downwards with each line typed, under the keyboard, Save and all (the bug
+                // bash's keyboard bug, 2026-11-10; 13 pt under on an iPhone in the test's picture). It is brought back
+                // whole.
+                .onChange(of: boxHeight) { _, height in
                     guard height > 0 else { return }
-                    let grew = previous > 0 && height > previous
-                    Task { @MainActor in reveal(in: proxy, grew: grew) }
+                    Task { @MainActor in reveal(in: proxy) }
                 }
         }
         .toolbar {
@@ -106,24 +103,18 @@ struct PRDescriptionView: View {
     /// The review box that is open, from the session.
     private var action: PRReviewAction? {
         get { session.descriptionReviewAction }
-        nonmutating set { session.descriptionReviewAction = newValue }
+        nonmutating set {
+            session.descriptionReviewAction = newValue
+            PRInputProbe.shared?.box(open: newValue != nil)
+        }
     }
 
-    /// The whole of the box that is open, its buttons included, above the keyboard.
-    private func reveal(in proxy: ScrollViewProxy, grew: Bool = false, animated: Bool = true) {
+    /// The whole of the description editor, Save included, above the keyboard.
+    private func reveal(in proxy: ScrollViewProxy, animated: Bool = true) {
         var transaction = Transaction(animation: animated ? AppMotion.fold : nil)
         transaction.disablesAnimations = !animated
         withTransaction(transaction) {
-            if action != nil {
-                // Aligning to the bottom before the keyboard arrives can scroll away from the
-                // review, then back again. Only move far enough to expose the whole box.
-                // When typing makes the box taller than the available space, keep Send visible.
-                #if os(iOS)
-                    proxy.scrollTo(Self.reviewBox, anchor: grew ? .bottom : nil)
-                #else
-                    proxy.scrollTo(Self.reviewBox)
-                #endif
-            } else if session.openText(for: .description).wrappedValue != nil {
+            if session.openText(for: .description).wrappedValue != nil {
                 proxy.scrollTo(Self.descriptionEditor, anchor: .bottom)
             }
         }
@@ -144,7 +135,6 @@ struct PRDescriptionView: View {
                         session: session, isAuthor: detail.isAuthor, showsNotice: false,
                         action: Binding(get: { action }, set: { action = $0 })
                     )
-                    composer
                     PRPendingList(session: session)
                         .id(Self.pendingList)
                     if let changeRequest = session.changeRequestInfo {
@@ -182,7 +172,9 @@ struct PRDescriptionView: View {
             .padding(.horizontal, compactViewport.usesTightHorizontalChrome ? Space.sm : Space.lg)
             .padding(.vertical, compactViewport.isShortVertical ? Space.sm : Space.lg)
         }
-        .onReviewViewportChange { reviewViewport = $0 }
+        // A drag or a tap on the page puts the keyboard away, as in Ask; an open review box stays in the bottom bar with
+        // its words (jai/prhub#230).
+        .dismissesKeyboard($isWritingReview)
         #if os(iOS)
             .scrollPosition($scrollPosition)
             .onScrollGeometryChange(for: CGFloat.self) { @Sendable geometry in
@@ -296,21 +288,30 @@ struct PRDescriptionView: View {
         PRHeaderLabels(session: session, detail: detail)
     }
 
-    @ViewBuilder private var composer: some View {
-        if let action {
-            PRReviewComposer(
-                session: session, action: action, showsPending: false,
-                heightLimit: reviewViewport - 2 * PRStyle.inset
-            ) {
-                withAnimation(AppMotion.fold) { self.action = nil }
-            }
-            .padding(PRStyle.inset)
-            .prCard()
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { boxHeight = $0 }
-            // One box, whichever answer is chosen: switching keeps its words and the keyboard (jai/prhub#185).
-            .id(Self.reviewBox)
-            .transition(.fold)
+    /// The box the review bar opened, in the bottom bar as under the diff: on the keyboard, where the system puts it,
+    /// with no scrolling or measuring of the page's own (jai/prhub#230). One box, whichever answer is chosen:
+    /// switching keeps its words and the keyboard (jai/prhub#185). The bar above it stays where it is. However long
+    /// the words and large the text, a finger-high strip of the page stays above it, where a drag or a tap puts the
+    /// keyboard away: a long draft in the largest text filled all of it (iPhone 17, AX XXL).
+    private func composer(_ action: PRReviewAction) -> some View {
+        PRReviewComposer(
+            session: session, action: action, showsPending: false,
+            heightLimit: reviewViewport - Space.sm - Space.md - PRStyle.rowHeight, focus: $isWritingReview
+        ) {
+            withAnimation(AppMotion.fold) { self.action = nil }
         }
+        .bottomStrip()
+        .transition(.opacity)
+    }
+
+    /// The page's usable height without the bottom bar: the box's height limit, measured behind the page so the box's
+    /// own height never feeds back into it (as under the diff).
+    private var reviewViewportReader: some View {
+        ScrollView { Color.clear }
+            .onReviewViewportChange { reviewViewport = $0 }
+            .scrollDisabled(true)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 
     private var description: some View {
@@ -516,13 +517,31 @@ private extension PRDescriptionView {
 
     @ViewBuilder var triageContainer: some View {
         #if os(macOS)
-            page
+            // Below the page, not over it, as under the diff: safeAreaBar overlaps a scroll view's bottom there.
+            VStack(spacing: 0) {
+                page
+                if let action {
+                    composer(action)
+                }
+            }
+            .background {
+                if action != nil {
+                    reviewViewportReader
+                }
+            }
         #else
             page
                 .safeAreaBar(edge: .bottom) {
-                    if showsTriageBar {
+                    if let action {
+                        composer(action)
+                    } else if showsTriageBar {
                         thumbTriageBar
                             .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .background {
+                    if action != nil {
+                        reviewViewportReader
                     }
                 }
         #endif
@@ -535,9 +554,7 @@ private extension PRDescriptionView {
                 detail: detail,
                 onReviewChanges: reviewChanges,
                 onApprove: {
-                    withAnimation(AppMotion.fold) {
-                        action = action == .approve ? nil : .approve
-                    }
+                    withAnimation(AppMotion.fold) { action = .approve }
                 },
                 onNextPR: nextPullRequestAction
             )

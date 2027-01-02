@@ -30,7 +30,8 @@ final class PRKitIssue230ReviewComposerUITests: PRHubUITestCase {
         assertInput(shows: 2, hides: 1, "the second open")
     }
 
-    /// A second tap on the bar's button is not a close: the box stays open with its keyboard.
+    /// A second tap on the bar's button is not a close: the box stays open with its words. Like any tap on the page,
+    /// it may put the keyboard away, once; it never brings it back up.
     func testIssue230ASecondTapOnTheBarKeepsTheBoxOpen() {
         launch()
         let approve = openCheckout()
@@ -39,7 +40,7 @@ final class PRKitIssue230ReviewComposerUITests: PRHubUITestCase {
         approve.tap()
         settle()
         XCTAssertTrue(app.buttons["inline-composer-send"].exists, "the box is still open")
-        assertInput(shows: 1, hides: 0, "the second tap")
+        assertInput(shows: 1, hides: nil, "the second tap")
     }
 
     /// Send closes the box and drops the keyboard once. It does not come back while the review goes.
@@ -82,12 +83,16 @@ final class PRKitIssue230ReviewComposerUITests: PRHubUITestCase {
     /// The app's count of keyboard shows and hides since the page was still (launching and opening the PR can show
     /// or hide a keyboard of their own), and that the keyboard was never up with no box open: not shown then, not
     /// left up after a close for longer than `strayLimit`, and not up now.
-    private func assertInput(shows: Int, hides: Int, _ step: String, line: UInt = #line) {
+    private func assertInput(shows: Int, hides: Int?, _ step: String, line: UInt = #line) {
         let (values, label) = readProbe(line: line)
-        let change = { (key: String) in (values[key] ?? -1_000) - (self.baseline[key] ?? 0) }
+        let change = { (key: String) in (values[key] ?? -1000) - (self.baseline[key] ?? 0) }
         let seen = "\(step): \(label), from \(baselineLabel)"
         XCTAssertEqual(change("shows"), shows, "keyboard shows, \(seen)", line: line)
-        XCTAssertEqual(change("hides"), hides, "keyboard hides, \(seen)", line: line)
+        if let hides {
+            XCTAssertEqual(change("hides"), hides, "keyboard hides, \(seen)", line: line)
+        } else {
+            XCTAssertLessThanOrEqual(change("hides"), 1, "keyboard hides, \(seen)", line: line)
+        }
         XCTAssertEqual(change("strayShows"), 0, "keyboard shown with no box open, \(seen)", line: line)
         XCTAssertEqual(values["strayNow"], 0, "keyboard up now with no box open, \(seen)", line: line)
         XCTAssertLessThan(change("strayMs"), strayLimit, "keyboard left up after the box closed, \(seen)", line: line)

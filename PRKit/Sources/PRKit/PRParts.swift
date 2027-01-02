@@ -352,12 +352,15 @@ public struct InlineComposer: View {
     public var lines = 3 ... 10
     /// Reviews reserve space for the buttons below their scrolling editor.
     var reviewHeight: CGFloat?
+    /// The host's focus for the field, when the host puts the keyboard away itself (the PR page's review box,
+    /// jai/prhub#230); otherwise the box's own.
+    var focus: FocusState<Bool>.Binding?
     public var alternate: Alternate?
     /// Takes the words to the PR's AI agent instead.
     public var ask: ((String) -> Void)?
     public let send: (String) async throws -> Void
     public let cancel: () -> Void
-    @FocusState private var isFocused: Bool
+    @FocusState private var ownFocus: Bool
     #if os(macOS)
         @State private var reviewFocused = false
         @State private var reviewComposing = false
@@ -400,7 +403,11 @@ public struct InlineComposer: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
         }
         .sensoryFeedback(.success, trigger: posted)
-        .onAppear { isFocused = text.isEmpty }
+        .onAppear { isFocused.wrappedValue = text.isEmpty }
+    }
+
+    private var isFocused: FocusState<Bool>.Binding {
+        focus ?? $ownFocus
     }
 
     private func field(lines: ClosedRange<Int>) -> some View {
@@ -408,8 +415,8 @@ public struct InlineComposer: View {
             .font(.appFootnote)
             .lineSpacing(PRStyle.bodyLineSpacing)
             .lineLimit(lines)
-            .focused($isFocused)
-            .prField(isFocused: isFocused)
+            .focused(isFocused)
+            .prField(isFocused: isFocused.wrappedValue)
             .accessibilityIdentifier("inline-composer-field")
     }
 

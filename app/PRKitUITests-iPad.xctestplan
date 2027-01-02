@@ -30,7 +30,7 @@
         "PRKitHandednessUITests/testUnfoldedSplitPaneMirrorsQueueAndDetailWhilePreservingSelection()",
         "PRKitIssue184TextSelectionUITests/testIssue184DraggingTheSelectionHandleAcrossWrappedLines()",
         "PRKitIssue184TextSelectionUITests/testIssue184MarkdownDescriptionSelectionCrossesWrappedLines()",
-        "PRKitIssue200MotionUITests/testIssue200ReopenBelowTheFoldWithoutKeyboard()",
+        "PRKitIssue200MotionUITests/testIssue200ADraftWaitsWholeInTheBoxWithTheKeyboardAway()",
         "PRKitIssue200MotionUITests/testIssue200ReviewMotion()",
         "PRKitIssue200OverflowUITests/testIssue200KeepsTypedReviewText()",
         "PRKitIssue200OverflowUITests/testIssue200LargeTextInLandscape()",

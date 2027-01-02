@@ -2,8 +2,8 @@ import PRKitCore
 import PRKitDesign
 import SwiftUI
 
-/// What a review button opens in place: Approve, Request changes or Comment. The PR's page and its diff send a review
-/// through these, the one way.
+/// What a review button opens in the bottom bar: Approve, Request changes or Comment. The PR's page and its diff send a
+/// review through these, the one way.
 enum PRReviewAction {
     case approve, requestChanges, comment
 
@@ -160,7 +160,9 @@ struct PRReviewBar: View {
     }
 }
 
-/// The review's place on a PR's page and on its diff: what goes with it, the bar, and what GitHub said.
+/// The review's place on a PR's page and on its diff: what goes with it, the bar, and what GitHub said. A button opens
+/// its box, or switches the open box to it; it never closes it, as a second tap on Approve did just above the box's own
+/// Approve (jai/prhub#230). Cancel and Send close it.
 struct PRReviewActions: View {
     let session: PRSession
     let isAuthor: Bool
@@ -172,7 +174,7 @@ struct PRReviewActions: View {
         VStack(alignment: .leading, spacing: Space.sm) {
             PRPendingComments(session: session)
             PRReviewBar(isAuthor: isAuthor, yourReview: session.yourReview) { next in
-                withAnimation(AppMotion.fold) { action = action == next ? nil : next }
+                withAnimation(AppMotion.fold) { action = next }
             }
             if showsNotice, let notice = session.notice {
                 PRNoticeText(notice: notice)
@@ -197,8 +199,10 @@ struct PRApprovalComposer {
     }
 }
 
-/// The words for the review the bar opened, in place. Cancel closes it; sending it locks the words and closes it at
-/// once, and the review goes on in the background with its toast (`PRReviewToast`).
+/// The words for the review the bar opened, in the bottom bar. Cancel closes it; sending it locks the words and closes
+/// it at once, and the review goes on in the background with its toast (`PRReviewToast`). Either way the keyboard goes
+/// first, with the close: left to the box's removal, it stayed up over the page for half a second after the box had
+/// gone, and after Send it came back up (jai/prhub#230).
 struct PRReviewComposer: View {
     let session: PRSession
     let action: PRReviewAction
@@ -206,6 +210,8 @@ struct PRReviewComposer: View {
     /// it already does.
     var showsPending = true
     var heightLimit: CGFloat
+    /// The host's focus for the words, when it puts the keyboard away itself (the PR page).
+    var focus: FocusState<Bool>.Binding?
     /// After the review has gone to the toast, once the box has closed.
     var sent: () -> Void = {}
     let close: () -> Void
@@ -271,7 +277,8 @@ struct PRReviewComposer: View {
                 for: handedness,
                 isApproveAction: action == .approve
             ),
-            reviewHeight: editorAndControlsHeight
+            reviewHeight: editorAndControlsHeight,
+            focus: focus
         ) { text in
             guard !isSent else { return }
             if action == .approve {
@@ -287,10 +294,12 @@ struct PRReviewComposer: View {
             }
             isSent = true
             session.discardText(for: target)
+            PRPlatform.endEditing()
             close()
             sent()
         } cancel: {
             session.discardText(for: target)
+            PRPlatform.endEditing()
             close()
         }
         .disabled(isSent)

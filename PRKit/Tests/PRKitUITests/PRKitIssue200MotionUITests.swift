@@ -48,8 +48,11 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
         XCTAssertTrue(motionFailures.isEmpty, motionFailures.joined(separator: ", "))
     }
 
-    /// A retained draft reopens without taking focus, just like typing with the software keyboard hidden.
-    func testIssue200ReopenBelowTheFoldWithoutKeyboard() throws {
+    /// A long draft stays in the box, whole, with the keyboard put away, and comes back to the keyboard with Send on it.
+    /// It replaces testIssue200ReopenBelowTheFoldWithoutKeyboard (jai/prhub#230): the box now sits in the bottom bar,
+    /// so it can no longer open below the fold, and a second tap on the bar no longer closes it to keep the draft.
+    /// Putting the keyboard away is how a draft waits now.
+    func testIssue200ADraftWaitsWholeInTheBoxWithTheKeyboardAway() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "The landscape iPad review page")
         XCUIDevice.shared.orientation = .landscapeLeft
         app.launch([
@@ -67,22 +70,18 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         let draft = (1 ... 15).map { "Review line \($0)" }.joined(separator: "\n")
         type(draft, into: field)
-        closeKeepingDraft(request, field: field, keyboard: keyboard)
+        putKeyboardAway(keyboard)
 
-        // Back at the top of the page, there is room for the action row but not the editor below it.
-        app.swipeDown(velocity: .fast)
-        XCTAssertTrue(app.reveal(request))
-        let before = request.frame.minY
-        let bottom = app.windows.firstMatch.frame.maxY
-        request.tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertTrue(send.waitForExistence(timeout: 5))
         app.waitForStill(send)
-        recordScreenshot("issue-200-retained-review")
-        XCTAssertFalse(keyboard.exists, "the retained draft is not auto-focused")
+        recordScreenshot("issue-200-waiting-review")
         XCTAssertEqual(field.value as? String, draft)
-        XCTAssertGreaterThan(before + send.frame.maxY - request.frame.minY, bottom, "the box started below the fold")
         XCTAssertTrue(app.isClearOfBars(send), "the whole editor, including Send, is visible")
+        field.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+        app.waitForStill(keyboard)
+        waitForSend(send, above: keyboard)
+        XCTAssertEqual(field.value as? String, draft)
+        XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY, "Send on the keyboard again")
     }
 
     func testIssue200LargeTextSendStaysAboveKeyboard() throws {
@@ -125,19 +124,15 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
         }
         XCTAssertEqual(field.frame.height, cappedHeight, accuracy: 1)
 
-        closeKeepingDraft(request, field: field, keyboard: keyboard)
-        XCTAssertTrue(app.reveal(request))
-        request.tap()
-        XCTAssertTrue(field.waitForExistence(timeout: 5))
-        XCTAssertTrue(send.waitForExistence(timeout: 5))
+        putKeyboardAway(keyboard)
         app.waitForStill(send)
         XCTAssertEqual(field.value as? String, draft)
-        XCTAssertFalse(keyboard.exists, "the retained draft opens without focus")
+        XCTAssertTrue(send.exists, "the box stays with the keyboard away")
         field.tap()
         XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         app.waitForStill(keyboard)
         waitForSend(send, above: keyboard)
-        recordScreenshot("large-review-reopened")
+        recordScreenshot("large-review-refocused")
         XCTAssertEqual(field.value as? String, draft)
         XCTAssertLessThanOrEqual(send.frame.maxY, keyboard.frame.minY, "Send after refocusing the retained draft")
         XCTAssertTrue(send.isHittable, "Send after refocusing the retained draft")
@@ -150,23 +145,21 @@ final class PRKitIssue200MotionUITests: PRHubUITestCase {
         }
     }
 
-    private func closeKeepingDraft(_ request: XCUIElement, field: XCUIElement, keyboard: XCUIElement) {
-        // Drag the page margin, which stays outside the editor's own scroll region.
+    /// A drag down the page from just under the nav bar, which puts the keyboard away (`.dismissesKeyboard`). The page
+    /// always keeps a strip there above the box, however long the draft.
+    private func putKeyboardAway(_ keyboard: XCUIElement) {
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
         let window = app.windows.firstMatch
-        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.2))
-        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.39))
-        for _ in 0 ..< 4 {
-            // XCTest can report a covered button as hittable while it is behind the navigation bar.
-            guard !app.holdsOnceStill(request, {
-                app.isClearOfBars(request) && (!keyboard.exists || request.frame.maxY <= keyboard.frame.minY)
-            }) else { break }
-            start.press(forDuration: 0.05, thenDragTo: end)
-            app.waitForStill(request)
+        let bar = app.navigationBars.firstMatch
+        let top = (bar.exists ? bar.frame.maxY : window.frame.minY) + 12
+        let origin = window.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: window.frame.width * 0.97, dy: top))
+        let end = origin.withOffset(CGVector(dx: window.frame.width * 0.97, dy: keyboard.frame.minY + 40))
+        for _ in 0 ..< 3 {
+            guard keyboard.exists else { break }
+            start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            _ = keyboard.waitForNonExistence(timeout: 2)
         }
-        XCTAssertTrue(app.isClearOfBars(request))
-        XCTAssertTrue(!keyboard.exists || request.frame.maxY <= keyboard.frame.minY)
-        request.tap()
-        XCTAssertTrue(field.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(keyboard.exists, "the keyboard is put away")
     }
 }

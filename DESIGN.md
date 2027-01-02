@@ -569,10 +569,10 @@ antiPatterns:
 
 ```text
 name: PRReviewToastView
-purpose: A review on its way after its box closed. It follows the review to GitHub's answer, over whatever is open,
-  under the nav bar.
+purpose: A review on its way after its box closed. It follows the review to GitHub's answer, at the top of whatever is
+  open, under the nav bar, in a place of its own: the screen moves down under it (jai/prhub#230).
 parts:
-  box:    { holds: "groundCard, Radius.md, hairline, ToastStyle's shadow, ToastStyle.maxWidth at most", place: "top of each screen's safe area, just under the nav bar, centred, Space.lg from the sides" }
+  box:    { holds: "groundCard, Radius.md, hairline, ToastStyle's shadow, ToastStyle.maxWidth at most", place: "a top safe-area inset of each screen, just under the nav bar, centred, Space.lg from the sides" }
   mark:   { holds: "AppIcon.done toneGood, .offline toneWaiting, .problem toneBad" }
   words:  { font: appFootnote semibold, lines: 3, holds: "Submitting review… (Posting comment…), Approved, Changes requested, Comment posted, Saved on this phone…, Review not sent. <why>" }
   bar:    { holds: "ToastStyle.progressHeight along its foot, moving segment while sending, full width and toneGood after GitHub confirms the send", only: "sending, done" }
@@ -589,6 +589,8 @@ rules:
   - Opaque, never glass: glass let the title's words show through its own. One at a time; a new review replaces it.
   - Never over the nav bar: there it covered Back (Jai's feedback, build 305). Each screen of a PR stack, the list's
     included, draws it under its own bar.
+  - Never over the screen's content either: as an overlay it covered the PR's title on an iPad (jai/prhub#230). It is a
+    top safe-area inset, so what scrolls moves down under it and back up when it goes; with no toast it takes no room.
   - A review sent from the diff's review bar leaves the diff and its PR for the list, where the toast follows it. A
     line's Comment now stays on the diff.
   - Success and failure each have their .sensoryFeedback.
@@ -699,7 +701,14 @@ rules:
     so none shouts over the primary coral Review changes CTA. The author sees Comment alone.
   - Your standing review (Approved, Changes requested) is chosen: its icon and what you did ("Approved"), with
     `.isSelected`. It shows the moment you send it, ahead of the Worker. A tap opens its box again.
-  - What a button opens (PRReviewComposer) opens in place: under the bar on the page, in the bar's place under the diff.
+  - What a button opens (PRReviewComposer) sits in the screen's bottom bar, on the keyboard, the same on the page and
+    under the diff; under the diff it takes the bar's place, and on the page the bar stays where it is. The system's
+    safe area places it: no scrolling to it, no measuring of the page (jai/prhub#230). On an iPhone it takes the thumb
+    triage bar's place while open; on the Mac it sits below the page.
+  - A button opens its box or switches the open box to it, keeping the words; a second tap never closes it (it sat just
+    above the box's own Approve). Cancel and Send close it, and the keyboard goes with the close, not after it.
+    A drag or a tap on the page puts the keyboard away (`.dismissesKeyboard`, as in Ask) and leaves the box and its
+    words. On the page the box always leaves a finger-high strip of the page above it (PRStyle.rowHeight) for that.
   - The Request changes composer shows a Request changes heading and uses the toneBad tint.
   - On the page it sits under `PRChangesCard`, both straight after the header: above the fold on a phone, before the PR
     at a glance, the status and the description.
