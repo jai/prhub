@@ -114,11 +114,15 @@ struct PRKeyLineMarksTests {
         #expect(PRKeyLinesStrip.reviewedWords(0, of: 2) == "0 of 2 reviewed")
     }
 
-    @Test func onAPhoneTheStripStepsAsideAtAnAccessibilityTextSize() {
-        #expect(PRKeyLinesStrip.isShown(textSize: .large, isRegularWidth: false))
-        #expect(PRKeyLinesStrip.isShown(textSize: .xxxLarge, isRegularWidth: false), "the largest size before accessibility")
-        #expect(!PRKeyLinesStrip.isShown(textSize: .accessibility1, isRegularWidth: false))
-        #expect(!PRKeyLinesStrip.isShown(textSize: .accessibility5, isRegularWidth: false))
-        #expect(PRKeyLinesStrip.isShown(textSize: .accessibility5, isRegularWidth: true), "an iPad or the Mac keeps it")
+    @Test func theStripStepsAsideAtAnAccessibilityTextSizeWhereWidthOrHeightIsCompact() {
+        let shown = PRKeyLinesStrip.isShown
+        #expect(shown(.large, false, true), "a phone upright")
+        #expect(shown(.xxxLarge, false, true), "the largest size before accessibility")
+        #expect(shown(.large, true, false), "a big phone on its side, at a usual size")
+        #expect(!shown(.accessibility1, false, true), "a phone upright at an accessibility size")
+        #expect(!shown(.accessibility5, false, true))
+        #expect(!shown(.accessibility1, false, false), "a phone on its side")
+        #expect(!shown(.accessibility1, true, false), "a Plus or Pro Max on its side: regular width, compact height")
+        #expect(shown(.accessibility5, true, true), "an iPad or the Mac keeps it")
     }
 }

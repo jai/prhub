@@ -254,9 +254,15 @@
         func scrollTable(toY top: CGFloat) {
             // As far as the last row's foot above the room kept for the floating controls.
             let end = max(table.bounds.height + contentInsets.bottom - contentView.bounds.height, 0)
+            let target = min(max(top, 0), end)
+            // Already there: no glide, which would hold the list in place for its length and take back a scroll made
+            // in it (test-ui-mac, jai/prhub#214).
+            guard abs(target - contentView.bounds.minY) >= 1 else {
+                return
+            }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.3
-                contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: min(max(top, 0), end)))
+                contentView.animator().setBoundsOrigin(NSPoint(x: 0, y: target))
             }
             reflectScrolledClipView(contentView)
         }

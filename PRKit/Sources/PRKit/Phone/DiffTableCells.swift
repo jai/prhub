@@ -12,6 +12,8 @@
         let newNumber = UILabel()
         /// A key line's number cell, behind its numbers (DESIGN.md, A key line).
         private let keyCell = UIView()
+        /// The key line's mark down the cell's leading edge, where the note's bar runs on from it.
+        private let keyEdge = UIView(frame: CGRect(x: 0, y: 0, width: DiffStyle.keyLineEdgeWidth, height: 0))
         private var numberWidth: CGFloat = 0
         private var signWidth: CGFloat = 0
         private var lineNumbers: DiffLineNumbers = .standard
@@ -31,7 +33,10 @@
             selectionStyle = .none
             label.lineBreakMode = .byClipping
             sign.textAlignment = .center
-            keyCell.backgroundColor = DiffStyle.keyLineMark
+            keyCell.backgroundColor = DiffStyle.keyLineCell
+            keyEdge.backgroundColor = DiffStyle.keyLineMark
+            keyEdge.autoresizingMask = .flexibleHeight
+            keyCell.addSubview(keyEdge)
             keyCell.isHidden = true
             contentView.addSubview(keyCell)
             for number in [oldNumber, newNumber] {
@@ -120,8 +125,8 @@
             setNeedsLayout()
         }
 
-        /// Marks the row a key line's, or not: the orange cell behind its numbers, which turn `on-accent` and bold.
-        /// After `configure`, which sets the numbers' font.
+        /// Marks the row a key line's, or not: the tinted cell behind its numbers with the accent down its edge; the
+        /// numbers turn ink and bold. After `configure`, which sets the numbers' font.
         func setKeyLine(_ isKeyLine: Bool) {
             keyCell.isHidden = !isKeyLine
             for number in [oldNumber, newNumber] {

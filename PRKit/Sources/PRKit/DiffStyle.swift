@@ -26,17 +26,20 @@ enum DiffStyle {
         /// The key lines strip's fill where it reaches up behind the clock: `ground-card`, the strip's own.
         static let stripBackground = UIColor.secondarySystemGroupedBackground
     #endif
-    /// A key line's number cell, its note's edge and its number in the key lines strip: the host's accent, as the
-    /// open PR's card edge is (DESIGN.md, A key line).
+    /// A key line's marks that are not words: its number cell's edge, the bar down its note, and the strip's square and
+    /// ring. The host's accent, as the open PR's card edge is (DESIGN.md, A key line). Words never take it: small
+    /// words in it, or white on it, read at 3.3:1 in light.
     static let keyLineMark = PlatformColor(named: "AccentColor") ?? .systemOrange
+    /// How much of the accent a key line's number cell takes over its row's ground.
+    static let keyLineCellTint: CGFloat = 0.25
+    /// A key line's number cell: the accent, tinted, so its numbers in ink read at 7:1 or more on any row, light or dark.
+    static let keyLineCell = keyLineMark.withAlphaComponent(keyLineCellTint)
     #if os(iOS)
-        /// A key line's numbers on its cell: `on-accent`, white in light and black in dark.
-        static let keyLineNumber = UIColor { $0.userInterfaceStyle == .dark ? .black : .white }
+        /// A key line's numbers on its cell: the diff's ink (`Color.ink`), bold.
+        static let keyLineNumber = UIColor.label
     #else
-        /// A key line's numbers on its cell: `on-accent`, white in light and black in dark.
-        static let keyLineNumber = NSColor(name: nil) {
-            $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
-        }
+        /// A key line's numbers on its cell: the diff's ink (`Color.ink`), bold.
+        static let keyLineNumber = NSColor.labelColor
     #endif
     /// The bar down a key line's note, from the cell's leading edge: the card edge's width.
     static let keyLineEdgeWidth = PRStyle.accentStripeWidth

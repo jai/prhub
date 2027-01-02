@@ -14,13 +14,13 @@ struct PRDiffPage: View {
     @State private var reviewAction: PRReviewAction?
     @State private var containerWidth: CGFloat = 0
     @State private var reviewViewport: CGFloat = .greatestFiniteMagnitude
-    /// The key lines strip's height, measured: the table's pinned file header sits under it.
     @Environment(\.openURL) private var openURL
     @Environment(\.pullRequestOpener) private var opener
     @Environment(\.handedness) private var handedness
     @Environment(\.dynamicTypeSize) private var textSize
     #if os(iOS)
         @Environment(\.horizontalSizeClass) private var sizeClass
+        @Environment(\.verticalSizeClass) private var verticalSizeClass
     #endif
     @AppStorage(diffFontIn: nil) private var diffFont
     @AppStorage(diffLineNumbersIn: nil) private var diffLineNumbers
@@ -105,6 +105,14 @@ struct PRDiffPage: View {
     private var isRegularWidth: Bool {
         #if os(iOS)
             sizeClass == .regular
+        #else
+            true
+        #endif
+    }
+
+    private var isRegularHeight: Bool {
+        #if os(iOS)
+            verticalSizeClass != .compact
         #else
             true
         #endif
@@ -523,7 +531,7 @@ private extension PRDiffPage {
 private extension PRDiffPage {
     /// The key lines strip, once there are key lines, where it fits (PRKeyLinesStrip.isShown).
     var showsStrip: Bool {
-        !session.keyLineItems.isEmpty && PRKeyLinesStrip.isShown(textSize: textSize, isRegularWidth: isRegularWidth)
+        !session.keyLineItems.isEmpty && PRKeyLinesStrip.isShown(textSize, isRegularWidth, isRegularHeight)
     }
 
     var keyLinesStrip: some View {
