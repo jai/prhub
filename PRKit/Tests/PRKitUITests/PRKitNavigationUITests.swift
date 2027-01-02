@@ -471,10 +471,6 @@ final class PRKitNavigationUITests: PRHubUITestCase {
         return frame.minX >= window.minX && frame.maxX < window.midX
     }
 
-    private func waitForHittable(_ element: XCUIElement) -> Bool {
-        waitFor { element.exists && element.isHittable }
-    }
-
     private func picture(_ name: String) throws {
         let look = XCUIDevice.shared.appearance == .dark ? "dark" : "light"
         recordScreenshot("\(name)-\(look)")
@@ -584,5 +580,41 @@ extension PRKitNavigationUITests {
 
     private func flattenedSnapshot(_ node: any XCUIElementSnapshot) -> [any XCUIElementSnapshot] {
         [node] + node.children.flatMap { flattenedSnapshot($0) }
+    }
+}
+
+/// Waiting for an element to take a tap.
+private extension PRKitNavigationUITests {
+    /// Hittable, asked once the element holds its frame across two snapshots 0.2 s apart. Asked while the page still
+    /// moved in, XCTest recorded "Failed to determine hittability … Activation point invalid" as a failure, not as
+    /// false (test-ui-prkit 53306183863, iPad Pro 13). A timeout attaches the frame, the window and the tree.
+    func waitForHittable(_ element: XCUIElement, timeout: TimeInterval = 10) -> Bool {
+        var last: CGRect?
+        let isHittable = waitFor(timeout: timeout) {
+            guard let frame = try? element.snapshot().frame, !frame.isEmpty else {
+                last = nil
+                return false
+            }
+            defer { last = frame }
+            guard frame == last else {
+                // With waitFor's own 0.1 s, the next snapshot comes 0.2 s after this one.
+                RunLoop.current.run(until: Date.now.addingTimeInterval(0.1))
+                return false
+            }
+            return element.isHittable
+        }
+        if !isHittable {
+            let frame = (try? element.snapshot().frame).map { "\($0)" } ?? "no snapshot"
+            let tree = XCTAttachment(string: """
+            \(element)
+            frame \(frame), window \(app.windows.firstMatch.frame)
+
+            \(app.debugDescription)
+            """)
+            tree.name = "not hittable"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
+        return isHittable
     }
 }
