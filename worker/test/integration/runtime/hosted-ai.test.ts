@@ -250,17 +250,44 @@ test("issue213 logs the response status for accepted and rejected approvals only
   }
 });
 
-/** A write route fixture whose clock moves only at its fake GitHub: 100 ms a review or comment post, 300 ms a read. */
-function issue109Fixture(github: (url: string) => Response) {
+/**
+ * A write route fixture whose clock moves only at its fake GitHub, when each answer is given: 100 ms a review or
+ * comment post, 300 ms a read. It records the PRs marked for their urgent full read; `index` replaces the PR index.
+ */
+function issue109Fixture(
+  github: (url: string) => Response | Promise<Response>,
+  index?: Env["PR_INDEX"],
+) {
   const fixture = hostedFixture();
+  const marks: unknown[][] = [];
+  const namespace = index ?? fixture.requestEnv.PR_INDEX;
+  fixture.requestEnv.PR_INDEX = {
+    idFromName: (name: string) => namespace.idFromName(name),
+    get: (...args: Parameters<Env["PR_INDEX"]["get"]>) => {
+      const stub = namespace.get(...args);
+      // An RPC stub's methods are called on the stub itself; only `mark` is recorded on its way through.
+      return new Proxy(stub, {
+        get: (target, key) =>
+          key === "mark"
+            ? (...markArgs: Parameters<typeof target.mark>) => {
+                marks.push(markArgs);
+                return target.mark(...markArgs);
+              }
+            : Reflect.get(target, key),
+      });
+    },
+  } as unknown as Env["PR_INDEX"];
   const log = vi.spyOn(console, "info").mockImplementation(() => {});
   let now = Date.now();
   vi.spyOn(Date, "now").mockImplementation(() => now);
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
     // Other requests (the re-read's optional extras, refused by the fixture) take no time, so the split stays exact.
-    now += url.endsWith("/graphql") ? 300 : /\/(reviews|comments)$/.test(url) ? 100 : 0;
-    return github(url);
+    try {
+      return await github(url);
+    } finally {
+      now += url.endsWith("/graphql") ? 300 : /\/(reviews|comments)$/.test(url) ? 100 : 0;
+    }
   });
   const background: Promise<unknown>[] = [];
   const context = {
@@ -279,18 +306,20 @@ function issue109Fixture(github: (url: string) => Response) {
       fixture.requestEnv,
       context,
     );
-  const results = () =>
-    log.mock.calls.filter(([event]) => event === "write_result").map(([, fields]) => fields);
+  const lines = (name: string) =>
+    log.mock.calls.filter(([event]) => event === name).map(([, fields]) => fields);
+  const results = () => lines("write_result");
+  const readbacks = () => lines("write_readback");
   const done = () => {
     expect(JSON.stringify(log.mock.calls)).not.toMatch(/acme|app\/|private|APPROVE|1002|octocat/);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   };
-  /** Runs what the Worker left for after its answer: the re-read of a confirmed write. */
-  const settle = async () => {
-    await Promise.all(background.splice(0));
-  };
-  return { post, results, done, settle, now: () => now };
+  /** Runs what the Worker left for after its answer (a confirmed write's read-back); how each went. */
+  const settle = async () =>
+    (await Promise.allSettled(background.splice(0))).map((result) => result.status);
+  const waiting = () => background.length;
+  return { post, results, readbacks, marks, done, settle, waiting };
 }
 
 const detailRead = () => Response.json({ data: { p0: { pullRequest: prNode() } } });
@@ -427,33 +456,44 @@ test("issue109 a write that throws before or after GitHub takes it logs once, as
 });
 
 test("issue109 a confirmed answer comes when GitHub takes the write, and the PR is read back after it", async () => {
-  let reads = 0;
-  let refused = false;
-  const { post, results, done, settle } = issue109Fixture((url) => {
-    if (url.endsWith("/pulls/7/reviews")) {
-      return refused
-        ? Response.json({ message: "private refusal" }, { status: 403 })
-        : Response.json({ id: 1 }, { status: 201 });
-    }
-    if (url.endsWith("/graphql")) {
-      reads += 1;
-      return detailRead();
-    }
-    throw new Error("Unexpected fixture request");
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
   });
+  let refused = false;
+  const { post, results, readbacks, marks, done, settle, waiting } = issue109Fixture(
+    async (url) => {
+      if (url.endsWith("/pulls/7/reviews")) {
+        return refused
+          ? Response.json({ message: "private refusal" }, { status: 403 })
+          : Response.json({ id: 1 }, { status: 201 });
+      }
+      if (url.endsWith("/graphql")) {
+        await held;
+        return detailRead();
+      }
+      throw new Error("Unexpected fixture request");
+    },
+  );
   try {
     const approve = { kind: "review", event: "APPROVE", commit: "c", body: "private note" };
+    // The read is held until after the answer: the answer cannot have waited for it.
     const answered = await post(approve, "confirmed");
     expect(answered.status).toBe(200);
     expect(await answered.json()).toEqual({ confirmed: true });
-    expect(reads).toBe(0);
-    await settle();
-    expect(reads).toBe(1);
+    expect(waiting()).toBe(1);
+    expect(readbacks()).toEqual([]);
+    release();
+    expect(await settle()).toEqual(["fulfilled"]);
+    expect(readbacks()).toEqual([
+      { kind: "review", status: 200, outcome: "answered", reread_ms: 300 },
+    ]);
+    // The fixture's PR is on no list, so a read-back that went well marks nothing, as before.
+    expect(marks).toEqual([]);
     refused = true;
     const refusal = await post(approve, "confirmed");
     expect(refusal.status).toBe(403);
-    await settle();
-    expect(reads).toBe(1);
+    expect(waiting()).toBe(0);
     expect(results()).toEqual([
       {
         kind: "review",
@@ -479,6 +519,70 @@ test("issue109 a confirmed answer comes when GitHub takes the write, and the PR 
   }
 });
 
+test("issue109 a read-back that throws after a confirmed answer is logged and still marks the PR", async () => {
+  const { post, results, readbacks, marks, done, settle } = issue109Fixture((url) => {
+    if (url.endsWith("/pulls/7/reviews")) {
+      return Response.json({ id: 1 }, { status: 201 });
+    }
+    if (url.endsWith("/graphql")) {
+      throw new Error("private network failure");
+    }
+    throw new Error("Unexpected fixture request");
+  });
+  try {
+    const approve = { kind: "review", event: "APPROVE", commit: "c", body: "private note" };
+    const answered = await post(approve, "confirmed");
+    expect(await answered.json()).toEqual({ confirmed: true });
+    expect(await settle()).toEqual(["rejected"]);
+    expect(results().map((line) => [line.answer, line.status, line.outcome])).toEqual([
+      ["confirmed", 200, "answered"],
+    ]);
+    expect(readbacks()).toEqual([
+      { kind: "review", status: 500, outcome: "threw", reread_ms: 300 },
+    ]);
+    expect(marks).toEqual([["acme/app", 7, true, true]]);
+  } finally {
+    done();
+  }
+});
+
+test("issue109 a limit and a busy copy answer as before when the app asks for a confirmed answer", async () => {
+  let claim: "go" | "busy" = "go";
+  const index = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      claimWrite: async () => claim,
+      finishWrite: async () => {},
+      consumeLimits: async () => ({
+        allowed: false,
+        name: "writes_per_minute",
+        retryAfterMs: 1000,
+      }),
+    }),
+  } as unknown as Env["PR_INDEX"];
+  const { post, results, readbacks, done, waiting } = issue109Fixture(() => {
+    throw new Error("Neither may reach GitHub");
+  }, index);
+  try {
+    const comment = { kind: "comment", body: "private comment", client_ref: "c-109-limits" };
+    const limited = await post(comment, "confirmed");
+    expect(limited.status).toBe(429);
+    expect(await limited.json()).not.toHaveProperty("confirmed");
+    claim = "busy";
+    const busy = await post(comment, "confirmed");
+    expect(busy.status).toBe(503);
+    expect(busy.headers.get("Retry-After")).toBe("10");
+    expect(waiting()).toBe(0);
+    expect(readbacks()).toEqual([]);
+    expect(results().map((line) => [line.answer, line.status, line.github_ms])).toEqual([
+      ["confirmed", 429, null],
+      ["confirmed", 503, null],
+    ]);
+  } finally {
+    done();
+  }
+});
+
 test("issue109 older apps and unknown answers still get the PR's detail, and a confirmed copy is not read again", async () => {
   let reads = 0;
   const { post, results, done, settle } = issue109Fixture((url) => {
@@ -498,13 +602,20 @@ test("issue109 older apps and unknown answers still get the PR's detail, and a c
     const comment = { kind: "comment", body: "private comment", client_ref: "c-109-confirmed" };
     expect(await (await post(comment, "confirmed")).json()).toEqual({ confirmed: true });
     await settle();
+    expect(reads).toBe(2);
     expect(await (await post(comment, "confirmed")).json()).toEqual({ confirmed: true });
     await settle();
     expect(reads).toBe(2);
+    // The same copy from an app that asks for no answer in particular gets the detail, read live.
+    const replayed = await post(comment);
+    expect(replayed.status).toBe(200);
+    expect(await replayed.json()).toMatchObject({ title: expect.any(String) });
+    expect(reads).toBe(3);
     expect(results().map((line) => [line.answer, line.github_ms, line.reread_ms])).toEqual([
       ["detail", 100, 300],
       ["confirmed", 100, null],
       ["confirmed", null, null],
+      ["detail", null, null],
     ]);
   } finally {
     done();
